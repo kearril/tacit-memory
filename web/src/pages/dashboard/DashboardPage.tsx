@@ -11,7 +11,7 @@ import {
   Unlink,
 } from "lucide-react";
 import { Link } from "react-router";
-import { useActivity } from "../../api/activity";
+import { useActivity } from "../../api/memory";
 import { useBackups } from "../../api/backups";
 import { type StatusReport, useStatus } from "../../api/status";
 import { useScrollToHash } from "../../app/use-scroll-to-hash";
@@ -25,16 +25,6 @@ import { HeatmapCard } from "./HeatmapCard";
 import { BackupsCard, ClientsCard, IndexCard, LogsCard, ModelsCard, ServiceCard, SyncCard } from "./StatusCards";
 import { targetOf, type Todo, todosOf } from "./todos";
 
-/**
- * The dashboard. On a wide screen it is a bento grid of twelve columns: the overview (the status sentence and the to-dos)
- * and the memory activity each across the whole width, then a row of four small cards (models, backups, index and
- * consolidation, logs), then the service's addresses beside the sync (six columns each), and last the clients across
- * the whole width so their card never stretches empty beside taller neighbours and expands cleanly as clients grow. On
- * a narrower screen the cards stack in one column in the order of the markup, which puts what to act on (the to-dos,
- * models and backups) before the activity.
- * The status report is fetched every 30 seconds, the activity and the backups when the window regains focus; when a fetch
- * fails, the cards keep what they last had and a notice at the top says so, with the time of the oldest data shown.
- */
 export function DashboardPage() {
   const dictionary = useDictionary();
   const session = useSessionStatus();
@@ -94,11 +84,6 @@ export function DashboardPage() {
   );
 }
 
-/**
- * The overview across the top: the one sentence of the overall state on the left (all is well, with the uptime and the last
- * consolidation, or how many things need the user), and the to-dos beside it as compact cards in a row that wraps, each a
- * link to where it is fixed. On a narrow screen the to-dos go under the sentence.
- */
 function OverviewCard({
   report,
   locale,
@@ -156,7 +141,6 @@ function OverviewCard({
   );
 }
 
-/** One to-do as a compact card that links to where it is fixed: its icon, what it is, and one line on what to do. */
 function TodoItem({ todo, locale }: { readonly todo: Todo; readonly locale: string }) {
   const dictionary = useDictionary();
   const view = viewOf(todo, dictionary, locale);
@@ -180,11 +164,9 @@ interface TodoView {
   readonly icon: LucideIcon;
   readonly title: string;
   readonly detail: string | null;
-  /** Whether something failed (shown in the error tone) rather than is missing (shown in the warning tone). */
   readonly failure: boolean;
 }
 
-/** The icon and words of a to-do. An unconfigured model or a missing binding is not an error, so it takes the warning tone. */
 function viewOf(todo: Todo, dictionary: Dictionary, locale: string): TodoView {
   const text = dictionary.dashboard.todos;
   switch (todo.kind) {

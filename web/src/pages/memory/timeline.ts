@@ -1,16 +1,9 @@
 import type { ActivityDayView, ActivityMonthView, ActivitySummaryView } from "../../api/memory";
 
-/** One entry of a month's timeline: a day with its activities, or a summary between the days. */
 export type TimelineEntry =
   | { readonly kind: "day"; readonly date: string; readonly activities: ActivityDayView["activities"] }
   | { readonly kind: "summary"; readonly summary: ActivitySummaryView };
 
-/**
- * A month's timeline: the month summary at the start, then the days newest first, each week summary right before the
- * last day of its week (or, when none of its days is listed, before every day up to its end), so it heads its week.
- * With a workstream, only its activities are kept and the days left empty are dropped; the summaries stay, as they
- * speak for every workstream.
- */
 export function timelineOf(view: ActivityMonthView, workstream: string | null): TimelineEntry[] {
   const days = view.days
     .map((day) => ({
@@ -23,33 +16,30 @@ export function timelineOf(view: ActivityMonthView, workstream: string | null): 
   const months = view.summaries.filter((summary) => summary.kind !== "week");
   const weeks = view.summaries.filter((summary) => summary.kind === "week");
 
-  // Laid out oldest first, each week after its last day, then turned around.
+  // Laid out oldest first, each week after its last day, then reversed so each week summary heads its week.
   const oldestFirst: TimelineEntry[] = [];
   let next = 0;
   for (const day of days) {
-    while (next < weeks.length && weeks[next]!.last < day.date) {
-      oldestFirst.push({ kind: "summary", summary: weeks[next++]! });
+    while (next < weeks.length && weeks[next].last < day.date) {
+      oldestFirst.push({ kind: "summary", summary: weeks[next++] });
     }
     oldestFirst.push(day);
   }
   for (; next < weeks.length; next++) {
-    oldestFirst.push({ kind: "summary", summary: weeks[next]! });
+    oldestFirst.push({ kind: "summary", summary: weeks[next] });
   }
   return [...months.map((summary): TimelineEntry => ({ kind: "summary", summary })), ...oldestFirst.reverse()];
 }
 
-/** A day of the day strip, with its activity count. */
-export interface CalendarDay {
+interface CalendarDay {
   readonly date: string;
   readonly count: number;
 }
 
-/** A `yyyy-MM-dd` date from its parts. */
 function dateOf(year: number, month: number, day: number): string {
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-/** Every day of a `yyyy-MM` month from the first, each with its count from `counts` (none when missing). */
 export function monthDays(month: string, counts: ReadonlyMap<string, number>): CalendarDay[] {
   const [year, number] = month.split("-").map(Number) as [number, number];
   const length = new Date(Date.UTC(year, number, 0)).getUTCDate();
@@ -59,7 +49,6 @@ export function monthDays(month: string, counts: ReadonlyMap<string, number>): C
   });
 }
 
-/** The `yyyy-MM` month `delta` months after `month`. */
 export function shiftMonth(month: string, delta: number): string {
   const [year, number] = month.split("-").map(Number) as [number, number];
   const shifted = new Date(Date.UTC(year, number - 1 + delta, 1));

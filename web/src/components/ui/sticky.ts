@@ -1,27 +1,15 @@
 import { type RefObject, useEffect } from "react";
 import { scrollBehavior } from "../../lib/motion";
 
-// Where the floating top bar ends is `--sticky-bar-bottom` on the document. The stylesheet gives it the bottom of a bar
-// of one row, for a page without a bar and until a bar measures itself; a bar's own measure overrides it.
-
-/**
- * Clears the sticky bar floating under the top, and the top bar too on a narrow screen, when something is scrolled to:
- * it starts where the bar ends.
- */
+// --sticky-bar-bottom defaults in CSS to a single-row bar height until a mounted StickyBar measures itself.
 export const BELOW_BARS = "scroll-mt-(--sticky-bar-bottom)";
 
-/** Pins a `sticky` element just under the floating top bar, following it as it folds and unfolds. */
 export const UNDER_BAR = "top-(--sticky-bar-bottom)";
 
 const listeners = new Set<() => void>();
 
-/** The gap the page leaves under the bar, kept with its bottom. */
 let barGap = 0;
 
-/**
- * Publishes where the floating top bar ends on screen, with the gap the page leaves under it, in `--sticky-bar-bottom`
- * on the document, and tells what is placed under it; `null` takes it away when the bar goes, back to the default.
- */
 export function publishBarBottom(bottom: number | null, gap = 0) {
   const root = document.documentElement.style;
   barGap = bottom === null ? 0 : gap;
@@ -35,12 +23,10 @@ export function publishBarBottom(bottom: number | null, gap = 0) {
   }
 }
 
-/** Where the floating top bar ends on screen, with the gap under it; with no bar, where a bar of one row would end. */
 export function barBottom(): number {
   return parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sticky-bar-bottom")) || 0;
 }
 
-/** Scrolls the page smoothly so that `element` starts under the floating top bar, jumping under reduced motion. */
 export function scrollUnderBar(element: HTMLElement) {
   window.scrollTo({
     top: element.getBoundingClientRect().top + window.scrollY - barBottom(),
@@ -48,11 +34,7 @@ export function scrollUnderBar(element: HTMLElement) {
   });
 }
 
-/**
- * Places a `sticky` element under the floating top bar while `enabled`, as the bar folds and unfolds; an element taller
- * than the room left under the bar sticks with its bottom the bar's gap above the window's instead, so its end stays
- * in reach.
- */
+// Clamps top so an element taller than the remaining viewport keeps its bottom above the window bottom.
 export function useStickUnderBar(element: RefObject<HTMLElement | null>, enabled: boolean) {
   useEffect(() => {
     const target = element.current;

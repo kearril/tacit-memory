@@ -1,11 +1,9 @@
 import { createContext, useContext } from "react";
 
-/** Shows a short success message as a toast. */
-export type ShowToast = (message: string) => void;
+type ShowToast = (message: string) => void;
 
 export const ToastContext = createContext<ShowToast | undefined>(undefined);
 
-/** The function that shows a toast; read only below the toaster. */
 export function useToast(): ShowToast {
   const show = useContext(ToastContext);
   if (show === undefined) {

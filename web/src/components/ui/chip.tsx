@@ -2,7 +2,6 @@ import * as React from "react";
 import { cn } from "cn";
 import { chipVariants } from "./chip-variants";
 
-/** A pill that is pressed or not, as one of a group of filters; a pill of another tone or element takes `chipVariants`. */
 function Chip({
   className,
   pressed,

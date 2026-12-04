@@ -11,18 +11,13 @@ import {
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 
-/** What the question before leaving says: its title, the line under it, and the two buttons. */
-export interface LeaveText {
+interface LeaveText {
   readonly title: string;
   readonly body: string;
   readonly confirm: string;
   readonly cancel: string;
 }
 
-/**
- * Keeps unsaved changes from being lost: a move to another address of the interface asks first, and closing or reloading
- * the tab is met with the browser's own question. A move within the same address, such as to a hash, is let through.
- */
 export function LeaveGuard({ dirty, text }: { readonly dirty: boolean; readonly text: LeaveText }) {
   // Leaving closes the dialog too; that close must not reset the navigation it just let through.
   const leaving = useRef(false);

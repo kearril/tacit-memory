@@ -3,12 +3,6 @@ import { Eye, EyeOff } from "lucide-react";
 import { cn } from "cn";
 import { Input } from "./input";
 
-/**
- * The one input for a password or a secret: masked by default, with a show/hide toggle inside its right edge that only
- * switches what the box itself holds between plain text and the mask. The toggle names what it does next and reports its
- * state with aria-pressed; it comes right after the input in the Tab order. Submitting the form the input sits in masks
- * it again, so the browser does not keep the plain text as an ordinary field's entry.
- */
 function PasswordInput({
   className,
   showLabel,
@@ -19,6 +13,7 @@ function PasswordInput({
   const wrapper = React.useRef<HTMLDivElement>(null);
   const Icon = revealed ? EyeOff : Eye;
 
+  // Re-mask on submit so the browser does not save plain text in regular form history.
   React.useEffect(() => {
     const form = wrapper.current?.closest("form");
     const mask = () => setRevealed(false);

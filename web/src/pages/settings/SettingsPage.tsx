@@ -17,13 +17,12 @@ import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
-  AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
+  ConfirmDialog,
 } from "../../components/ui/alert-dialog";
 import { LeaveGuard } from "../../components/leave-guard";
 import { classifyFailure, type CommandFailure } from "../../components/command-failure";
@@ -49,22 +48,13 @@ import {
   restoreDefault,
   restoreDefaults,
 } from "./form";
-import { AdvancedSection } from "./AdvancedSection";
-import { BackupSection } from "./BackupSection";
 import { BindingsSection } from "./BindingsSection";
-import { ConsolidationSection } from "./ConsolidationSection";
 import { JudgmentSection } from "./JudgmentSection";
-import { MachineSection } from "./MachineSection";
 import { ModelsSection } from "./ModelsSection";
 import { RemoteAccessSection } from "./RemoteAccessSection";
-import { SyncSection } from "./SyncSection";
+import { AdvancedSection, BackupSection, ConsolidationSection, MachineSection, SyncSection } from "./SimpleSections";
 import { usePublishProblems, useScrollSpy } from "./section-nav";
 
-/**
- * The settings page: one column of sections, read from top to bottom, whose list sits in the sidebar under the page's
- * name; and a bar that rises from the bottom once anything is changed, to save the whole page at once or discard it. The
- * page heading is for screen readers only, as the sidebar already shows which page this is.
- */
 export function SettingsPage() {
   const dictionary = useDictionary();
   const config = useConfig();
@@ -92,11 +82,6 @@ export function SettingsPage() {
   );
 }
 
-/**
- * What the page shows when it cannot read the settings. A `config.yaml` broken by hand, or restored broken from a backup,
- * names each key that is wrong, says the service runs on with the config it last loaded, and offers to read the file again
- * once it is fixed; any other failure gives the service's explanation.
- */
 function ConfigLoadFailed({ error, retry }: { readonly error: Error; readonly retry: Retry }) {
   const dictionary = useDictionary();
   const text = dictionary.settings;
@@ -122,7 +107,6 @@ function ConfigLoadFailed({ error, retry }: { readonly error: Error; readonly re
   );
 }
 
-/** A failed save the bar shows: any but one refused with problems, which are shown at their fields. */
 type Failure = Exclude<CommandFailure, { readonly kind: "rejected" }>;
 
 function SettingsEditor({
@@ -276,15 +260,10 @@ function SettingsEditor({
   );
 }
 
-/** Whether a problem at `problem` is about the setting or pair at `path`, so an edit there clears it. */
 function touches(problem: string, path: string): boolean {
   return fieldsAt(path).some((field) => field.path === problem || field.group === problem);
 }
 
-/**
- * The bar at the bottom while anything is changed: how many changes and how many of them wait for a restart, discard
- * (after a confirmation) and save. Problems no field answers to, and a failed save, show above it.
- */
 function SaveBar({
   count,
   restarts,
@@ -326,25 +305,19 @@ function SaveBar({
           <AlertDescription>{errorTextOf(failure.error, dictionary)}</AlertDescription>
           {failure.kind === "changed" ? (
             <div className="col-start-2 pt-xs">
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
+              <ConfirmDialog
+                trigger={
                   <Button type="button" variant="outline">
                     {text.reload}
                   </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>{text.reloadTitle}</AlertDialogTitle>
-                    <AlertDialogDescription>{text.reloadBody}</AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>{text.cancel}</AlertDialogCancel>
-                    <AlertDialogAction variant="destructive" onClick={onReload}>
-                      {text.reloadConfirm}
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
+                }
+                title={text.reloadTitle}
+                body={text.reloadBody}
+                cancel={text.cancel}
+                confirm={text.reloadConfirm}
+                variant="destructive"
+                onConfirm={onReload}
+              />
             </div>
           ) : null}
         </Alert>
@@ -361,25 +334,19 @@ function SaveBar({
           )}
         </p>
         <div className="flex gap-sm">
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
+          <ConfirmDialog
+            trigger={
               <Button type="button" variant="outline" disabled={saving}>
                 {text.discard}
               </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>{text.discardTitle}</AlertDialogTitle>
-                <AlertDialogDescription>{text.discardBody}</AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>{text.cancel}</AlertDialogCancel>
-                <AlertDialogAction variant="destructive" onClick={onDiscard}>
-                  {text.discardConfirm}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+            }
+            title={text.discardTitle}
+            body={text.discardBody}
+            cancel={text.cancel}
+            confirm={text.discardConfirm}
+            variant="destructive"
+            onConfirm={onDiscard}
+          />
           <Button type="button" disabled={saving} onClick={onSave}>
             {saving ? text.saving : text.save}
           </Button>
@@ -389,10 +356,6 @@ function SaveBar({
   );
 }
 
-/**
- * After a save that changed settings which wait for a restart: each with its running and its saved value, and that the
- * rest is in effect. It only informs, so its one button closes it.
- */
 function RestartDialog({
   changes,
   onClose,

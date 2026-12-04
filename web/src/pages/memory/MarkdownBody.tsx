@@ -3,10 +3,6 @@ import type { SourceCommentView } from "../../api/memory";
 import { type MdBlock, type MdInline, parseMarkdown } from "./markdown";
 import { SourceNote } from "./parts";
 
-/**
- * A page section's Markdown, typeset. It is read into blocks first, so no HTML in the text ever reaches the page; the
- * sources a comment records show as small muted notes. Loaded on its own, with the parser, when a page is opened.
- */
 export default function MarkdownBody({
   text,
   sources,
@@ -26,7 +22,6 @@ function Blocks({ blocks }: { readonly blocks: readonly MdBlock[] }) {
   return blocks.map((block, index) => <Block key={index} block={block} />);
 }
 
-/** Heading sizes under a section's own heading: a page's sections are the second level, so their headings start at the third. */
 const HEADING_CLASSES = ["text-base font-semibold", "text-sm font-semibold", "text-sm font-semibold text-ink-muted"];
 
 function Block({ block }: { readonly block: MdBlock }) {

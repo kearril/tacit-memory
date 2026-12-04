@@ -2,11 +2,6 @@ import type { SyntaxNode } from "@lezer/common";
 import { GFM, parser } from "@lezer/markdown";
 import type { SourceCommentView, SourceView } from "../../api/memory";
 
-/**
- * A page's Markdown read into blocks the page view renders itself. Nothing in it is HTML: HTML in the text is kept as
- * text, a comment that records a source becomes a source, and any other comment is left out, as the agent's text leaves
- * it out.
- */
 export type MdBlock =
   | { readonly type: "paragraph"; readonly inlines: readonly MdInline[] }
   | { readonly type: "heading"; readonly level: number; readonly inlines: readonly MdInline[] }
@@ -27,8 +22,7 @@ export type MdBlock =
       readonly rows: readonly (readonly (readonly MdInline[])[])[];
     };
 
-/** A list item; `task` is whether a task item is ticked, `null` for an item that is not a task. */
-export interface MdListItem {
+interface MdListItem {
   readonly task: boolean | null;
   readonly blocks: readonly MdBlock[];
 }
@@ -43,7 +37,6 @@ export type MdInline =
 
 const markdown = parser.configure(GFM);
 
-/** The marks of the syntax, which the blocks and inlines they belong to stand for. */
 const MARKS = new Set([
   "HeaderMark",
   "EmphasisMark",
@@ -60,28 +53,21 @@ const MARKS = new Set([
   "URL",
 ]);
 
-/** The link targets the view follows; any other scheme stays text. */
+// Allow only safe link targets; other schemes (e.g. javascript:) render as plain text.
 const SAFE_HREF = /^(?:https?:|mailto:|#|\/)/iu;
 
-/** A character of the scripts that are written without spaces between words. */
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u{3000}-\u{303f}\u{ff00}-\u{ffef}]/u;
 
-/** The text being read, and the sources the service read from its comments, by the comment as written. */
 interface Doc {
   readonly text: string;
   readonly sources: ReadonlyMap<string, SourceView>;
 }
 
-/**
- * Reads `text` into blocks. A comment is shown as a source when `sources`, the section's source comments as the service
- * read them, holds it; the view never reads a comment's words itself.
- */
 export function parseMarkdown(text: string, sources: readonly SourceCommentView[]): readonly MdBlock[] {
   const doc: Doc = { text, sources: new Map(sources.map((found) => [found.comment, found.source])) };
   return blocksOf(markdown.parse(text).topNode, doc);
 }
 
-/** The source a comment records, or `null` for a comment that records none. */
 function sourceOf(raw: string, doc: Doc): SourceView | null {
   return doc.sources.get(raw.trim()) ?? null;
 }
@@ -174,7 +160,6 @@ function tableOf(node: SyntaxNode, doc: Doc): MdBlock {
   };
 }
 
-/** The inlines of a node: the text between its children, and each child read by its kind. */
 function inlinesOf(parent: SyntaxNode, doc: Doc): MdInline[] {
   const inlines: MdInline[] = [];
   let at = parent.from;
@@ -252,7 +237,6 @@ function inlinesOf(parent: SyntaxNode, doc: Doc): MdInline[] {
   return joinLines(trimEnds(inlines));
 }
 
-/** Leading and trailing whitespace of the first and last text, which the block's indentation and line ends leave. */
 function trimEnds(inlines: MdInline[]): MdInline[] {
   const first = inlines[0];
   if (first?.type === "text") {
@@ -265,10 +249,7 @@ function trimEnds(inlines: MdInline[]): MdInline[] {
   return inlines.filter((inline) => inline.type !== "text" || inline.text !== "");
 }
 
-/**
- * The line breaks inside the text, as a reader sees them: a space between words, nothing between two characters of a
- * script written without spaces. The indentation of a continuation line goes with its break.
- */
+// Collapse soft line breaks without inserting a space between adjacent CJK characters.
 function joinLines(inlines: MdInline[]): MdInline[] {
   return inlines.map((inline) =>
     inline.type !== "text"

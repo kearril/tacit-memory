@@ -1,7 +1,6 @@
 import * as React from "react";
 import { cn } from "cn";
 
-// Structure and behaviour follow shadcn/ui. The colours, sizes and motion are the project's tokens (see styles/tokens.css).
 function Input({ className, type, ...props }: React.ComponentProps<"input">) {
   return (
     <input

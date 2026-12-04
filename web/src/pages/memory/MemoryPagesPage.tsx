@@ -15,22 +15,14 @@ import { filterPages, type PageSort, sortPages, TOPICS } from "./pages";
 import { PAGE_TYPE_ICONS, PageTypeBadge } from "./parts";
 import { PAGE_TYPES, type PageFilter, pageFilterOf, pageFilterParams, pagePathOf } from "../../lib/routes";
 
-/** The table's columns: type, title, workstream, changed and uses on a wide screen; the title and uses on a narrow one. */
 const COLUMNS = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto]";
 const ROW = "col-span-2 grid grid-cols-subgrid md:col-span-5";
 
-/**
- * The pages view of the memory page: every detail page in one table, in a reading column. A sticky bar above holds the
- * keyword, the workstream and the type as chips with their counts; all three are kept in the address, so a filtered list
- * can be bookmarked. A click on a column head orders the table by workstream, the day changed or uses; by workstream,
- * each workstream starts under its name.
- */
 export function MemoryPagesPage() {
   const dictionary = useDictionary();
   const text = dictionary.memory.pages;
   const pages = usePages();
   const [search, setSearch] = useSearchParams();
-  // Read once per change of the address, so the lists worked out from it below are not worked out again on every render.
   const filter = useMemo(() => pageFilterOf(search), [search]);
   const [keyword, setKeyword] = useState(filter.q);
   const [sort, setSort] = useState<PageSort>("workstream");
@@ -88,7 +80,6 @@ export function MemoryPagesPage() {
         <TypeChips pages={untyped} type={filter.type} onChange={(type) => update({ type })} />
       </FilterBar>
 
-      {/* The list is filtered and sorted above, from the same data. */}
       <QueryResult query={pages} title={text.failed}>
         {(data) =>
           data.pages.length === 0 ? (
@@ -107,7 +98,6 @@ export function MemoryPagesPage() {
   );
 }
 
-/** The sticky bar the filters sit in. */
 function FilterBar({ children }: { readonly children: React.ReactNode }) {
   const text = useDictionary().memory.pages;
   return (
@@ -117,7 +107,6 @@ function FilterBar({ children }: { readonly children: React.ReactNode }) {
   );
 }
 
-/** The type filter as chips, each with how many of the pages the other filters keep are of that type. */
 function TypeChips({
   pages,
   type,
@@ -150,11 +139,6 @@ function TypeChips({
   );
 }
 
-/**
- * The pages as a table aligned on a subgrid, each row opening its page with its aliases shown on hover. The heads of
- * the workstream, changed and uses columns order the table, and a second click goes back to the workstream order; by
- * workstream, each one starts under its name.
- */
 function PageTable({
   pages,
   sort,

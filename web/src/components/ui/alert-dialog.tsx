@@ -4,9 +4,6 @@ import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
 
 import { Button } from "./button";
 
-// Structure and behaviour follow shadcn/ui. The colours, sizes, layers and motion are the project's tokens (see
-// styles/tokens.css). The entrance motion of the component defaults is left out: the interface has no motion design yet.
-
 function AlertDialog({ ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Root>) {
   return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
 }
@@ -106,6 +103,42 @@ function AlertDialogCancel({
   );
 }
 
+function ConfirmDialog({
+  trigger,
+  title,
+  body,
+  cancel,
+  confirm,
+  variant = "default",
+  onConfirm,
+}: {
+  readonly trigger: React.ReactElement;
+  readonly title: string;
+  readonly body: string;
+  readonly cancel: string;
+  readonly confirm: string;
+  readonly variant?: React.ComponentProps<typeof Button>["variant"];
+  readonly onConfirm: () => void;
+}) {
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{body}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{cancel}</AlertDialogCancel>
+          <AlertDialogAction variant={variant} onClick={onConfirm}>
+            {confirm}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 export {
   AlertDialog,
   AlertDialogAction,
@@ -114,8 +147,6 @@ export {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
-  AlertDialogOverlay,
-  AlertDialogPortal,
   AlertDialogTitle,
-  AlertDialogTrigger,
+  ConfirmDialog,
 };

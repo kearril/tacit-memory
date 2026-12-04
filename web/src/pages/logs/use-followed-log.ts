@@ -1,20 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import type { ServiceLogDay, ServiceLogEntry } from "../../api/logs";
-import { getLogDay } from "../../api/logs";
+import { getLogDay, type ServiceLogDay, type ServiceLogEntry } from "../../api/logs";
 import { appendPage, dayTurned, FOLLOW_INTERVAL, type HeldLog } from "./follow";
 
-/** What a followed day holds, and whether the last read for new events failed. */
-export interface FollowedLog {
+interface FollowedLog {
   readonly held: HeldLog | undefined;
   readonly offline: boolean;
 }
 
-/**
- * A day's events, kept growing while `active`: every two seconds, and at once when the tab is shown again, the page asks
- * for the events past those it holds and adds them. Nothing is asked while the tab is hidden. A failed read keeps what is
- * held and is tried again on the next tick. `onFresh` hears each batch of new events; `onDayTurned` hears the new day once
- * the service's today has moved past this one, after the last events of this day have been added.
- */
 export function useFollowedLog(
   base: ServiceLogDay | undefined,
   active: boolean,

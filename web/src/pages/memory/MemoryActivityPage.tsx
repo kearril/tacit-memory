@@ -23,18 +23,10 @@ import { CodePill, FilePath, FileProblems, QuoteList, QuoteToggle, WorkstreamPil
 import { monthDays, type TimelineEntry, timelineOf } from "./timeline";
 import { activityParams, type ActivityQuery, activityQueryOf, dayAnchor } from "../../lib/routes";
 
-/** Scrolls a day of the timeline to the top, below the sticky bars. */
 function scrollToDay(date: string) {
   document.getElementById(dayAnchor(date))?.scrollIntoView({ block: "start" });
 }
 
-/**
- * The activity view of the memory page: one month at a time in a reading column. The month, the day to go to and the
- * workstream to keep are in the address, so the dashboard heatmap and the workstream briefs can link to them. A sticky
- * bar holds the month, the counts and the workstream above a strip of the month's days shaded as the heatmap shades
- * them; the month summary follows, then the timeline newest first: each day's date beside a rail with a dot for every
- * activity, and each week summary heading its week. The month's file closes it.
- */
 export function MemoryActivityPage() {
   const dictionary = useDictionary();
   const text = dictionary.memory.activity;
@@ -57,7 +49,6 @@ function MonthView({ months, current }: { readonly months: readonly string[]; re
   const query = activityQueryOf(search, current);
   const view = useActivityMonth(query.month);
 
-  // Every month with a file, the current one, and the one in the address, newest first.
   const choices = useMemo(
     () => [...new Set([...months, current, query.month])].sort().reverse(),
     [months, current, query.month],
@@ -119,11 +110,6 @@ function MonthView({ months, current }: { readonly months: readonly string[]; re
   );
 }
 
-/**
- * The sticky bar: the month with the months before and after it, how many days and activities are shown, the workstream
- * (given as `children`), then a strip of the month's days, each shaded as the heatmap shades it; a day with activities
- * goes to them.
- */
 function MonthBar({
   choices,
   month,
@@ -154,7 +140,7 @@ function MonthBar({
             size="icon"
             aria-label={text.previous}
             disabled={position >= choices.length - 1}
-            onClick={() => onMonth(choices[position + 1]!)}
+            onClick={() => onMonth(choices[position + 1])}
           >
             <ChevronLeft aria-hidden />
           </Button>
@@ -170,7 +156,7 @@ function MonthBar({
             size="icon"
             aria-label={text.next}
             disabled={position <= 0}
-            onClick={() => onMonth(choices[position - 1]!)}
+            onClick={() => onMonth(choices[position - 1])}
           >
             <ChevronRight aria-hidden />
           </Button>
@@ -215,7 +201,6 @@ function MonthBar({
   );
 }
 
-/** The month summary above, then the days and week summaries in one card, then the month's file. */
 function Timeline({
   view,
   timeline,
@@ -253,7 +238,6 @@ function Timeline({
   );
 }
 
-/** A day: its date and weekday in a column beside a rail that carries a dot for each of its activities. */
 function DaySection({ date, activities }: { readonly date: string; readonly activities: readonly ActivityItemView[] }) {
   const locale = useSessionStatus().language === "zh" ? "zh-CN" : "en";
   return (
@@ -278,11 +262,6 @@ function DaySection({ date, activities }: { readonly date: string; readonly acti
   );
 }
 
-/**
- * An activity, marked by a dot on the rail. Above its text, its workstream (or a mark that it has none), the machine it
- * was written on when it names one, a button that opens the user's words when they were kept, and its short code, which
- * shows on hover or focus.
- */
 function ActivityRow({ item }: { readonly item: ActivityItemView }) {
   const text = useDictionary().memory.activity;
   const quotesId = useId();
@@ -323,7 +302,6 @@ function ActivityRow({ item }: { readonly item: ActivityItemView }) {
   );
 }
 
-/** A summary: the month's on the accent above the timeline, a week's in a dashed box heading its week. */
 function Summary({ summary }: { readonly summary: ActivitySummaryView }) {
   const text = useDictionary().memory.activity;
   const week = summary.kind === "week";

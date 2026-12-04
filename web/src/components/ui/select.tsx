@@ -3,11 +3,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { Select as SelectPrimitive } from "radix-ui";
 import { FIELD_TRIGGER } from "./field-trigger";
 
-// Structure and behaviour follow shadcn/ui's select: a button in the look of the inputs that opens a list in the look of
-// the dropdown menu, used with the keyboard as well as the pointer. It takes the choices as a list; an empty value, which
-// the primitive cannot hold, stands for "no choice" (such as "all"), so callers keep their empty strings.
-
-/** The value the primitive holds for an empty choice. */
+// Radix Select rejects empty-string item values; map "" to a sentinel so callers keep empty strings.
 const EMPTY = "\u0000";
 
 interface SelectOption {
@@ -76,4 +72,4 @@ function Select({
   );
 }
 
-export { Select, type SelectOption };
+export { Select };

@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import {
   Archive,
   Cpu,
@@ -34,23 +35,17 @@ import {
 } from "./form";
 import { type SectionId, sectionIdOf } from "../../lib/routes";
 
-/** What a section needs to show and edit its settings: the view, the inputs, what changed, and where the problems are. */
 export interface SettingsForm {
   readonly view: ConfigView;
   readonly drafts: Drafts;
   readonly changed: ReadonlySet<string>;
   readonly problems: PlacedProblems;
-  /** The settings saved with a value the service takes only when it restarts, by key path. */
   readonly pending: ReadonlyMap<string, Pending>;
   readonly edit: (path: string, text: string) => void;
   readonly restore: (path: string) => void;
   readonly restoreMany: (paths: readonly string[]) => void;
 }
 
-/**
- * The icon of each section, in the head of its card; the models, the backups and the sync take the dashboard's icons for
- * them.
- */
 const SECTION_ICONS: Readonly<Record<SectionId, LucideIcon>> = {
   machine: Monitor,
   models: Cpu,
@@ -63,10 +58,6 @@ const SECTION_ICONS: Readonly<Record<SectionId, LucideIcon>> = {
   advanced: Wrench,
 };
 
-/**
- * One section of the settings page, as an outline card: its icon on a soft tile and its name set into the top border,
- * then its content. A section whose actions happen at once, without the save bar, says so beside its name.
- */
 export function SettingsSection({
   section,
   immediate = false,
@@ -103,11 +94,9 @@ export function SettingsSection({
   );
 }
 
-/** Focus indicator shared by focusable non-input triggers wrapped in `Explaining`. */
 export const EXPLAIN_FOCUS =
   "rounded-xs outline-none focus-visible:ring-(length:--tk-border-thick) focus-visible:ring-accent";
 
-/** The mark of something that happens at once rather than on save, explained on hover. */
 export function Immediate() {
   const dictionary = useDictionary();
   return (
@@ -119,10 +108,6 @@ export function Immediate() {
   );
 }
 
-/**
- * A group of rows inside a section: a small heading of its own when it has one, a note under it when it needs one, then the
- * rows. The group has no box and no lines; the section's card is the only one.
- */
 export function SettingsGroup({
   title,
   note,
@@ -151,15 +136,10 @@ export function SettingsGroup({
   );
 }
 
-/** Rows one under another, set apart by space alone. */
 export function Rows({ children }: { readonly children: React.ReactNode }) {
   return <div className="grid gap-md">{children}</div>;
 }
 
-/**
- * A row of a section: the name on the left and what sets it on the right, stacked on a narrow screen. Anything under the
- * control (a note, the problems) lines up with the control.
- */
 export function SettingRow({
   name,
   control,
@@ -180,10 +160,6 @@ export function SettingRow({
   );
 }
 
-/**
- * The settings whose names carry a mark that they explain themselves: only those whose explanation says something the name
- * and the input do not, so the marks stay few. Every name still explains itself on hover.
- */
 const EXPLAINED = new Set([
   "server.host",
   "server.port",
@@ -192,12 +168,6 @@ const EXPLAINED = new Set([
   "backup.keep",
 ]);
 
-/**
- * A setting's name: hovering it explains the setting and gives its key path in `config.yaml`; the few whose explanation
- * matters carry a small mark that says so. A setting that takes effect
- * only when the service restarts has a small mark after it; one saved with a value still waiting for a restart has a badge
- * with the running value instead.
- */
 export function SettingName({
   form,
   path,
@@ -232,11 +202,6 @@ export function SettingName({
   );
 }
 
-/**
- * One setting: its name, the input, and once the value differs from the default a button that restores it, naming the
- * default. Below the input, a number outside its limits and the service's problems with the setting. `placeholder` says
- * what an empty input means, for a setting whose default is the absence of a value.
- */
 export function Setting({
   form,
   path,
@@ -252,12 +217,9 @@ export function Setting({
   readonly path: string;
   readonly text: Explained;
   readonly placeholder?: string;
-  /** Whether the input takes the whole width, for an address rather than a number. */
   readonly wide?: boolean;
-  /** Whether the setting has no default to restore, so it must be filled in. */
   readonly required?: boolean;
   readonly disabled?: boolean;
-  /** Optional extra element id to append to the input's `aria-describedby` (such as an example line under it). */
   readonly describedBy?: string;
   readonly children?: React.ReactNode;
 }) {
@@ -303,10 +265,6 @@ export function Setting({
   );
 }
 
-/**
- * A setting the page shows but does not change, as a plain row of its name and value. The service's problems with it
- * show as with any setting.
- */
 export function ReadOnlySetting({
   form,
   path,
@@ -338,11 +296,7 @@ export function ReadOnlySetting({
   );
 }
 
-/**
- * After a setting's name: a badge with the running value while a saved value waits for a restart, else a quiet mark for
- * a setting that takes effect only on a restart, explained on hover.
- */
-export function RestartMark({ form, path }: { readonly form: SettingsForm; readonly path: string }) {
+function RestartMark({ form, path }: { readonly form: SettingsForm; readonly path: string }) {
   const dictionary = useDictionary();
   const text = dictionary.settings;
   const pending = form.pending.get(path);
@@ -363,7 +317,6 @@ export function RestartMark({ form, path }: { readonly form: SettingsForm; reado
   ) : null;
 }
 
-/** The input of one setting: the text as typed, outlined in the accent colour once it differs from the saved value. */
 export function SettingInput({
   form,
   path,
@@ -383,7 +336,6 @@ export function SettingInput({
   readonly label: string;
   readonly help: string;
   readonly placeholder?: string;
-  /** Whether the value is an address or a path, set in the monospaced face. */
   readonly mono?: boolean;
   readonly disabled?: boolean;
   readonly describedBy?: string;
@@ -420,10 +372,40 @@ export function SettingInput({
   );
 }
 
-/**
- * Compact icon-only button that restores a setting (or threshold pair) to its default, revealing the default value in a
- * tooltip on hover or focus so resting rows stay quiet. Returns keyboard focus to the setting's input as the button unmounts.
- */
+const RESTORE_BUTTON_CLASS =
+  "inline-flex min-h-(--tk-size-icon-tile) shrink-0 lift cursor-pointer items-center rounded-sm text-ink-muted outline-none hover:bg-surface-raised hover:text-ink focus-visible:bg-surface-raised focus-visible:text-ink focus-visible:ring-(length:--tk-border-thick) focus-visible:ring-accent focus-visible:ring-offset-(length:--tk-border-thick) focus-visible:ring-offset-surface pointer-coarse:min-h-control";
+
+// Returns focus to `focusId` because restoring hides the button itself.
+function RestoreActionButton({
+  label,
+  focusId,
+  className,
+  onRestore,
+  onClick,
+  children,
+  ...props
+}: Omit<React.ComponentProps<"button">, "type" | "aria-label"> & {
+  readonly label: string;
+  readonly focusId: string;
+  readonly onRestore: () => void;
+}) {
+  return (
+    <button
+      {...props}
+      type="button"
+      aria-label={label}
+      className={cn(RESTORE_BUTTON_CLASS, className)}
+      onClick={(event) => {
+        onClick?.(event);
+        onRestore();
+        document.getElementById(focusId)?.focus();
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function RestoreButton({
   name,
   value,
@@ -439,24 +421,20 @@ export function RestoreButton({
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={dictionary.settings.restoreDefaultLabel(name, value)}
-          className="inline-flex min-h-(--tk-size-icon-tile) min-w-(--tk-size-icon-tile) shrink-0 lift cursor-pointer items-center justify-center rounded-sm text-ink-muted outline-none hover:bg-surface-raised hover:text-ink focus-visible:bg-surface-raised focus-visible:text-ink focus-visible:ring-(length:--tk-border-thick) focus-visible:ring-accent focus-visible:ring-offset-(length:--tk-border-thick) focus-visible:ring-offset-surface pointer-coarse:min-h-control pointer-coarse:min-w-(--tk-size-control)"
-          onClick={() => {
-            onClick();
-            document.getElementById(focusId)?.focus();
-          }}
+        <RestoreActionButton
+          label={dictionary.settings.restoreDefaultLabel(name, value)}
+          focusId={focusId}
+          onRestore={onClick}
+          className="min-w-(--tk-size-icon-tile) justify-center pointer-coarse:min-w-(--tk-size-control)"
         >
           <RotateCcw aria-hidden className="size-(--tk-font-size-sm)" />
-        </button>
+        </RestoreActionButton>
       </TooltipTrigger>
       <TooltipContent>{dictionary.settings.restoreDefaultHint(value)}</TooltipContent>
     </Tooltip>
   );
 }
 
-/** Quiet button in a tuning group's header that restores every setting in the group back to its default at once. */
 export function RestoreGroupButton({
   group,
   focusId,
@@ -468,22 +446,18 @@ export function RestoreGroupButton({
 }) {
   const dictionary = useDictionary();
   return (
-    <button
-      type="button"
-      aria-label={dictionary.settings.restoreGroupDefaultLabel(group)}
-      className="inline-flex min-h-(--tk-size-icon-tile) shrink-0 lift cursor-pointer items-center gap-xs rounded-sm px-sm text-xs font-medium whitespace-nowrap text-ink-muted outline-none hover:bg-surface-raised hover:text-ink focus-visible:bg-surface-raised focus-visible:text-ink focus-visible:ring-(length:--tk-border-thick) focus-visible:ring-accent focus-visible:ring-offset-(length:--tk-border-thick) focus-visible:ring-offset-surface pointer-coarse:min-h-control"
-      onClick={() => {
-        onClick();
-        document.getElementById(focusId)?.focus();
-      }}
+    <RestoreActionButton
+      label={dictionary.settings.restoreGroupDefaultLabel(group)}
+      focusId={focusId}
+      onRestore={onClick}
+      className="gap-xs px-sm text-xs font-medium whitespace-nowrap"
     >
       <RotateCcw aria-hidden className="size-(--tk-font-size-xs)" />
       {dictionary.settings.restoreGroupDefault}
-    </button>
+    </RestoreActionButton>
   );
 }
 
-/** A name that explains itself on hover, with the key path in `config.yaml` under the explanation when there is one. */
 export function Explaining({
   help,
   keyPath,
@@ -509,7 +483,6 @@ export function Explaining({
   );
 }
 
-/** The problems with a setting: the service's, in its words, and any the page finds before saving. */
 export function Problems({ id, messages }: { readonly id: string; readonly messages: readonly string[] }) {
   return messages.length === 0 ? null : (
     <div id={id} role="alert" className="grid gap-xs text-sm text-danger">

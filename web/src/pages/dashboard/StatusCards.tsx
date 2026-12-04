@@ -39,17 +39,7 @@ import { CHOOSES_SIDE, runSync, SIDE_COMMANDS, SYNC_AFFECTS, type SyncRecord, ty
 import { useDictionary } from "../../app/session-context";
 import { AgentLogo } from "../../components/agent-logo";
 import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "../../components/ui/alert-dialog";
+import { ConfirmDialog } from "../../components/ui/alert-dialog";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card, CardTitle } from "../../components/ui/card";
@@ -73,7 +63,6 @@ import { BusyIcon } from "../../components/ui/busy-icon";
 import { ProbeLine } from "../../components/probe-line";
 import { IconAction, InfoRow } from "./parts";
 import { RestoreDialog } from "./RestoreDialog";
-import { scheduleInstruction } from "./schedule-instruction";
 import {
   BACKUPS_ANCHOR,
   CANDIDATES_ANCHOR,
@@ -89,11 +78,6 @@ interface CardProps {
   readonly className: string;
 }
 
-/**
- * The head of a status card: its icon on a soft tile, its name, on the right a badge when there is something to say, and
- * at the end the card's commands. The commands sit beside the name rather than at the bottom, so nothing is pinned to the
- * foot of a card and a short card in a row of taller ones simply ends sooner.
- */
 function CardHeading({
   id,
   icon: Icon,
@@ -119,13 +103,11 @@ function CardHeading({
   );
 }
 
-/** What a card shows in place of a column the status report left out because it could not be read. */
 function Unreadable() {
   const dictionary = useDictionary();
   return <p className="text-sm text-ink-muted">{dictionary.dashboard.unreadable}</p>;
 }
 
-/** The current time, moving on every second while `running` is true. */
 function useNow(running: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -138,7 +120,15 @@ function useNow(running: boolean): number {
   return now;
 }
 
-/** A failure shown in a card: what did not succeed, and the service's explanation as it is. */
+function useCardFailure() {
+  const [failure, setFailure] = useState<TitledFailure | null>(null);
+  return {
+    failure,
+    clear: () => setFailure(null),
+    fail: (title: string, error: Error) => setFailure({ title, failure: classifyFailure(error) }),
+  };
+}
+
 function FailureAlert({ failure }: { readonly failure: TitledFailure | null }) {
   const dictionary = useDictionary();
   return failure === null ? null : (
@@ -149,12 +139,6 @@ function FailureAlert({ failure }: { readonly failure: TitledFailure | null }) {
   );
 }
 
-/**
- * The three auxiliary models, each available, cooling down or not configured; the three look different in icon and words,
- * not only in colour, and not configured is not an error. A cooldown counts down every second from the report; when one
- * reaches zero the report is fetched again. While a model cools down, the card is outlined in the warning colour. The
- * models can be probed from the card's head; what each probe found shows under its model.
- */
 export function ModelsCard({
   report,
   fetchedAt,
@@ -166,12 +150,12 @@ export function ModelsCard({
   const items = report.models?.items;
   const cooling = items?.some((model) => model.state === "coolingDown") ?? false;
   const now = Math.max(useNow(cooling), fetchedAt);
-  const [failure, setFailure] = useState<TitledFailure | null>(null);
+  const failed = useCardFailure();
   const probe = useMutation({
     mutationFn: runProbe,
-    onMutate: () => setFailure(null),
+    onMutate: failed.clear,
     onSuccess: () => afterCommand(queryClient, PROBE_AFFECTS),
-    onError: (error) => setFailure({ title: dictionary.probe.failedTitle, failure: classifyFailure(error) }),
+    onError: (error) => failed.fail(dictionary.probe.failedTitle, error),
   });
 
   const remaining = (items ?? []).map((model) =>
@@ -248,18 +232,11 @@ export function ModelsCard({
           })}
         </ul>
       )}
-      <FailureAlert failure={failure} />
+      <FailureAlert failure={failed.failure} />
     </Card>
   );
 }
 
-/**
- * How long ago the memory was last consolidated, with the day once it is more than a day ago, and what waits for the next
- * consolidation in words: candidates, files with format problems, weeks to summarize, each only when there is any, or one
- * line that all is well. The index can be rebuilt from here after a confirmation; the result shows as a toast, a failure (a
- * maintenance operation already running among them) as the service's explanation in the card. Beside it, a button copies
- * the instruction that has a local agent set up a daily check of whether a consolidation is due.
- */
 export function IndexCard({ report, locale, className }: CardProps) {
   const dictionary = useDictionary();
   const text = dictionary.dashboard.index;
@@ -267,15 +244,15 @@ export function IndexCard({ report, locale, className }: CardProps) {
   const pending = report.pending;
   const showToast = useToast();
   const queryClient = useQueryClient();
-  const [failure, setFailure] = useState<TitledFailure | null>(null);
+  const failed = useCardFailure();
   const reindex = useMutation({
     mutationFn: runReindex,
-    onMutate: () => setFailure(null),
+    onMutate: failed.clear,
     onSuccess: (result) => {
       showToast(dictionary.dashboard.reindex.done(result.files, result.units));
       void afterCommand(queryClient, REINDEX_AFFECTS);
     },
-    onError: (error) => setFailure({ title: dictionary.dashboard.reindex.failed, failure: classifyFailure(error) }),
+    onError: (error) => failed.fail(dictionary.dashboard.reindex.failed, error),
   });
 
   return (
@@ -309,15 +286,24 @@ export function IndexCard({ report, locale, className }: CardProps) {
         </div>
       )}
       {pending == null ? null : <Waiting pending={pending} />}
-      <FailureAlert failure={failure} />
+      <FailureAlert failure={failed.failure} />
     </Card>
   );
 }
 
-/**
- * Copies the scheduled-reminder instruction. Its address is the service's loopback address, never the page's own, since a
- * page opened from another device reaches the service by an address a local task would have to log in through.
- */
+// Written in English for the local agent regardless of UI language.
+function scheduleInstruction(consolidationUrl: string): string {
+  return [
+    "Set up a scheduled task in your environment that checks whether my TacitMemory memory needs consolidating:",
+    "",
+    "1. The task must run on this computer: the TacitMemory service accepts only local connections, so a task that runs in the cloud cannot reach it. If you have no way to schedule a task that runs on this computer, tell me so and do not set one up another way.",
+    "2. Ask me what time of day it should run, and run it once a day at that time. Do not pick a time yourself.",
+    `3. Each run: send \`GET ${consolidationUrl}\`. If the JSON response has \`"due": true\`, remind me to run the tacit-consolidate skill. If it has \`"due": false\`, do nothing. Never start a consolidation yourself.`,
+    "4. When it is set up, tell me the task's name, when it runs, and how to see and remove it.",
+  ].join("\n");
+}
+
+// Always uses the service's loopback `webAddress`, never `location.origin`, since a remote device's URL requires auth.
 function ScheduleButton({ webAddress }: { readonly webAddress: string }) {
   const dictionary = useDictionary();
   const text = dictionary.dashboard.index;
@@ -337,10 +323,6 @@ function ScheduleButton({ webAddress }: { readonly webAddress: string }) {
   );
 }
 
-/**
- * The service log at a glance: how many warnings and errors today's file holds. The link in the head opens the logs page
- * showing only those when there are any, and the whole day otherwise. When today's file cannot be read, the card says so.
- */
 export function LogsCard({ report, className }: Omit<CardProps, "locale">) {
   const dictionary = useDictionary();
   const text = dictionary.dashboard.logs;
@@ -385,13 +367,8 @@ export function LogsCard({ report, className }: Omit<CardProps, "locale">) {
   );
 }
 
-/** Where the candidates line leads: the candidates on the persona view. */
 const CANDIDATES_PATH = personaPathOf(CANDIDATES_ANCHOR);
 
-/**
- * What waits for the next consolidation, a line for each kind there is any of; format problems in the warning colour.
- * The candidates line leads to the candidates on the persona view.
- */
 function Waiting({ pending }: { readonly pending: NonNullable<StatusReport["pending"]> }) {
   const dictionary = useDictionary();
   const text = dictionary.dashboard.index;
@@ -423,56 +400,39 @@ function Waiting({ pending }: { readonly pending: NonNullable<StatusReport["pend
   );
 }
 
-/** The rebuild button and its confirmation, whose confirm button names the action itself. */
 function ReindexButton({ busy, onConfirm }: { readonly busy: boolean; readonly onConfirm: () => void }) {
   const dictionary = useDictionary();
   const text = dictionary.dashboard.reindex;
   return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
+    <ConfirmDialog
+      trigger={
         <IconAction type="button" label={text.button} disabled={busy}>
           <BusyIcon busy={busy} icon={RefreshCw} />
         </IconAction>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{text.title}</AlertDialogTitle>
-          <AlertDialogDescription>{text.body}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{text.cancel}</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>{text.confirm}</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      }
+      title={text.title}
+      body={text.body}
+      cancel={text.cancel}
+      confirm={text.confirm}
+      onConfirm={onConfirm}
+    />
   );
 }
 
-/**
- * The backups: when the latest local backup was made, with its kind and its size, how many there are, and the last cloud
- * backup; while the cloud backup is not configured, a link leads to it in the settings. In the card's head, the backup
- * button opens a menu of the local and the cloud backup, the latter dimmed while it is not configured; the one chosen runs
- * at once, without a confirmation. While it runs, the button waits; the result shows as a toast, a failure as the service's
- * explanation in the card. Beside it, the restore dialog restores a backup.
- */
 export function BackupsCard({ locale, className }: { readonly locale: string; readonly className: string }) {
   const dictionary = useDictionary();
   const text = dictionary.dashboard.backups;
   const backups = useBackups();
   const showToast = useToast();
   const queryClient = useQueryClient();
-  const [failure, setFailure] = useState<TitledFailure | null>(null);
+  const failed = useCardFailure();
   const backup = useMutation({
     mutationFn: (target: BackupTarget) => runBackup(target),
-    onMutate: () => setFailure(null),
+    onMutate: failed.clear,
     onSuccess: (result, target) => {
       showToast(target === "remote" ? text.cloudBackedUp : text.backedUp(fileNameOf(result.location)));
     },
-    onError: (error, target) =>
-      setFailure({
-        title: target === "remote" ? text.cloudFailedTitle : text.failed,
-        failure: classifyFailure(error),
-      }),
+    onError: (error, target) => failed.fail(target === "remote" ? text.cloudFailedTitle : text.failed, error),
     onSettled: () => afterCommand(queryClient, BACKUP_AFFECTS),
   });
   const list = backups.data;
@@ -573,7 +533,7 @@ export function BackupsCard({ locale, className }: { readonly locale: string; re
                 </span>
               )}
             </div>
-            <FailureAlert failure={failure} />
+            <FailureAlert failure={failed.failure} />
           </>
         )}
       </QueryResult>
@@ -581,10 +541,8 @@ export function BackupsCard({ locale, className }: { readonly locale: string; re
   );
 }
 
-/** Where the sync is set up: the sync section of the settings. */
 const SYNC_SETTINGS_PATH = settingsPathOf("sync");
 
-/** The tone of each outcome's badge and words: a pause or a hold-back needs the user, a failure is retried on its own. */
 const OUTCOME_TONES: Readonly<Record<SyncRecord["outcome"], "success" | "warning" | "danger">> = {
   synced: "success",
   failed: "danger",
@@ -594,26 +552,18 @@ const OUTCOME_TONES: Readonly<Record<SyncRecord["outcome"], "success" | "warning
   restorePaused: "warning",
 };
 
-/**
- * The sync of the memory repository: when it last synced and how, the remote, and how many commits the remote does not
- * have yet. A sync that did not succeed says why under them; one paused until a side is chosen gives the two commands that
- * choose it, to copy and run in a terminal, as the interface never chooses a side itself. In the head, the sync button
- * syncs at once, without a confirmation: a success shows its report as a toast; any other outcome shows its report in the
- * card until the status reports a later sync; a failed call shows the service's explanation. While the sync is off, the
- * card says so and leads to it in the settings.
- */
 export function SyncCard({ report, locale, className }: CardProps) {
   const dictionary = useDictionary();
   const text = dictionary.dashboard.sync;
   const sync = report.sync;
   const showToast = useToast();
   const queryClient = useQueryClient();
-  const [failure, setFailure] = useState<TitledFailure | null>(null);
+  const failed = useCardFailure();
   const [result, setResult] = useState<SyncResult | null>(null);
   const run = useMutation({
     mutationFn: runSync,
     onMutate: () => {
-      setFailure(null);
+      failed.clear();
       setResult(null);
     },
     onSuccess: (answer) => {
@@ -623,7 +573,7 @@ export function SyncCard({ report, locale, className }: CardProps) {
         setResult(answer);
       }
     },
-    onError: (error) => setFailure({ title: text.runFailed, failure: classifyFailure(error) }),
+    onError: (error) => failed.fail(text.runFailed, error),
     onSettled: () => afterCommand(queryClient, SYNC_AFFECTS),
   });
 
@@ -702,12 +652,11 @@ export function SyncCard({ report, locale, className }: CardProps) {
           {record !== null && CHOOSES_SIDE[record.outcome] ? <SideCommands /> : null}
         </>
       )}
-      <FailureAlert failure={failure} />
+      <FailureAlert failure={failed.failure} />
     </Card>
   );
 }
 
-/** Why a sync did not succeed, in the interface's words; `null` for one that did. */
 function explanationOf(record: SyncRecord, text: Dictionary["dashboard"]["sync"]): string | null {
   switch (record.outcome) {
     case "synced":
@@ -725,7 +674,6 @@ function explanationOf(record: SyncRecord, text: Dictionary["dashboard"]["sync"]
   }
 }
 
-/** The two commands that choose a side, each with what it takes as the truth and a button that copies it. */
 function SideCommands() {
   const text = useDictionary().dashboard.sync;
   const commands = [
@@ -751,10 +699,6 @@ function SideCommands() {
   );
 }
 
-/**
- * An address of the service, with a button that copies it. The address takes the rest of the row and the button ends it,
- * so the copy buttons of the rows line up; a state that belongs to the address goes between them.
- */
 function Address({
   value,
   label,
@@ -780,11 +724,9 @@ function Address({
   );
 }
 
-/** Shared pill geometry for the service card header's version, update, and check-update controls. */
 const SERVICE_PILL_BASE =
   "inline-flex shrink-0 items-center gap-xs rounded-full px-sm py-xs text-xs leading-(--tk-line-height-tight) font-medium whitespace-nowrap [&_svg]:size-(--tk-font-size-sm) [&_svg]:shrink-0";
 
-/** The service: its version in the head, the MCP and web addresses, each with a copy button, and the extra listener. */
 export function ServiceCard({ report, className }: Omit<CardProps, "locale">) {
   const dictionary = useDictionary();
   const text = dictionary.dashboard.service;
@@ -886,13 +828,8 @@ export function ServiceCard({ report, className }: Omit<CardProps, "locale">) {
   );
 }
 
-/** Where the bindings are kept: the bindings section of the settings. */
 const BINDINGS_PATH = settingsPathOf("bindings");
-
-/** How many chips the clients card shows; past it, the last chip counts the rest. */
 const SHOWN_CLIENTS = 12;
-
-/** What a client's binding is: sound, broken, or none (it only connected); in the order the legend lists them. */
 const CLIENT_STATES = ["bound", "broken", "unbound"] as const;
 type ClientState = (typeof CLIENT_STATES)[number];
 
@@ -906,19 +843,10 @@ const STATE_DOTS: Record<ClientState, string> = {
   unbound: "bg-ink-muted",
 };
 
-/** The dot of a binding's state, on a chip and in the legend; what it means is in the words beside it. */
 function StateDot({ state }: { readonly state: ClientState }) {
   return <span aria-hidden className={`size-(--tk-space-sm) shrink-0 rounded-full ${STATE_DOTS[state]}`} />;
 }
 
-/**
- * The clients: every binding and every client that connected, merged into one chip per agent with its logo and name, the
- * bound ones first and then those that only connected, the most recent first. A dot on the chip tells the binding's
- * state, and a legend in the heading names the states that occur; the state and when the client last connected are in
- * the chip's tooltip and read out with it. Past twelve, the last chip counts the rest and leads to the bindings in the
- * settings, as does the link in the head. With no binding, a line says what that means and a button leads there. When
- * the bindings cannot be read, the chips have no dot and a line says so, rather than showing every client as not bound.
- */
 export function ClientsCard({ report, locale, className }: CardProps) {
   const dictionary = useDictionary();
   const text = dictionary.dashboard.agents;
@@ -1017,7 +945,6 @@ export function ClientsCard({ report, locale, className }: CardProps) {
   );
 }
 
-/** A day as the date the service gave it, in the browser's own calendar: today, yesterday, or the date. */
 function seenText(
   day: string | null,
   locale: string,

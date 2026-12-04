@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, call, onUnauthorized } from "./client";
 
-/** Replaces the global fetch with one that answers with the given response, and returns the mock so calls can be read. */
 function answerWith(response: Response) {
   const fetchMock = vi.fn<(request: Request) => Promise<Response>>(async () => response);
   vi.stubGlobal("fetch", fetchMock);
@@ -12,7 +11,6 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-/** The request the client sent. */
 function sent(fetchMock: ReturnType<typeof answerWith>): Request {
   const request = fetchMock.mock.calls[0]?.[0];
   if (request === undefined) {

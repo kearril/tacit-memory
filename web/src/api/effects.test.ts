@@ -1,6 +1,5 @@
 import { QueryClient, type QueryKey } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import { ACTIVITY_QUERY_KEY } from "./activity";
 import { BACKUPS_QUERY_KEY, BACKUP_AFFECTS, REINDEX_AFFECTS, RESTORE_AFFECTS } from "./backups";
 import { BIND_AFFECTS, BINDINGS_QUERY_KEY } from "./bindings";
 import { CONFIG_QUERY_KEY, SAVE_CONFIG_AFFECTS } from "./config";
@@ -8,6 +7,7 @@ import { afterCommand, type Affects } from "./effects";
 import { LOGS_QUERY_KEY } from "./logs";
 import {
   ACTIVITY_MONTHS_QUERY_KEY,
+  ACTIVITY_QUERY_KEY,
   MEMORY_QUERY_KEY,
   PAGES_QUERY_KEY,
   PERSONA_QUERY_KEY,
@@ -20,7 +20,6 @@ import { SESSION_QUERY_KEY } from "./session";
 import { STATUS_QUERY_KEY } from "./status";
 import { SYNC_AFFECTS } from "./sync";
 
-/** One cached query of each kind the interface reads, with the parameters some of them take. */
 const CACHED: Readonly<Record<string, QueryKey>> = {
   status: STATUS_QUERY_KEY,
   backups: BACKUPS_QUERY_KEY,
@@ -37,7 +36,6 @@ const CACHED: Readonly<Record<string, QueryKey>> = {
   trace: [...RECALL_TRACE_QUERY_KEY, { query: "备份" }],
 };
 
-/** The names of the cached queries a command with `affects` leaves invalidated. */
 async function invalidatedBy(affects: Affects): Promise<string[]> {
   const client = new QueryClient();
   for (const key of Object.values(CACHED)) {

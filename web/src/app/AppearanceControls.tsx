@@ -25,10 +25,6 @@ import {
 import { REPOSITORY_URL, useUpdateCheck } from "../lib/update-check";
 import { useDictionary, useSessionStatus } from "./session-context";
 
-/**
- * The sidebar's appearance row, above the identity card: a palette button that opens a menu of the palettes and the
- * "follow the system" option, and a light/dark switch that turns to the other scheme from what is on screen.
- */
 export function AppearanceControls() {
   const text = useDictionary().appearance;
   const { version } = useSessionStatus();
@@ -120,7 +116,6 @@ export function AppearanceControls() {
   );
 }
 
-/** A palette's swatch, shown in whichever scheme the page is in. */
 function Swatch({ palette, className }: { readonly palette: Palette; readonly className: string }) {
   return <span aria-hidden data-palette={palette} className={`shrink-0 palette-swatch ${className}`} />;
 }

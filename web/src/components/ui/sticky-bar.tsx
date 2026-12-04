@@ -2,7 +2,6 @@ import { cn } from "cn";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { publishBarBottom } from "./sticky";
 
-/** The edge of the page a sticky bar keeps to. */
 type Edge = "top" | "bottom";
 
 /**
@@ -104,7 +103,6 @@ function usePublishBottom(element: RefObject<HTMLElement | null>, edge: Edge) {
   }, [element, edge]);
 }
 
-/** Publishes where `bar` ends on screen with its column's gap, unless that is what `published` says was published last. */
 function publishBottom(bar: HTMLElement, published: { current: string }) {
   const gap = bar.parentElement === null ? 0 : parseFloat(getComputedStyle(bar.parentElement).rowGap) || 0;
   const bottom = (parseFloat(getComputedStyle(bar).top) || 0) + bar.offsetHeight + gap;
@@ -114,12 +112,6 @@ function publishBottom(bar: HTMLElement, published: { current: string }) {
   }
 }
 
-/**
- * A bar that keeps to the top of the page as it scrolls (below the narrow screen's top bar), or to the bottom. In its
- * place it lies on the canvas, as wide as the column with the column's padding; once stuck it draws in to the column
- * and floats a little off the edge as a rounded surface with a raised shadow. Its content can take whether it has
- * stuck, to fold itself up. It keeps the column's gap above and below it.
- */
 function StickyBar({
   edge = "top",
   role,
@@ -130,7 +122,6 @@ function StickyBar({
   readonly edge?: Edge;
   readonly role?: "navigation" | "search" | "region";
   readonly "aria-label"?: string;
-  /** How the content is laid out inside the bar. */
   readonly className?: string;
   readonly children: ReactNode | ((stuck: boolean) => ReactNode);
 }) {

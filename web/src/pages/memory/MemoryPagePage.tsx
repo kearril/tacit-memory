@@ -25,11 +25,6 @@ import { memoryPathOf, pageOf, pagePathOf, pagesPathOf, sectionAnchor, sectionHa
 
 const MarkdownBody = lazy(() => import("./MarkdownBody"));
 
-/**
- * One detail page in a reading column: the trail back to the list, a head card with the page's facts, a sticky row of
- * its sections to jump to, then the sections numbered in dashed boxes, each typeset under its name, the day it changed
- * and how often it was recalled. The related pages follow by title, and the page's file closes it.
- */
 export function MemoryPagePage() {
   const dictionary = useDictionary();
   const text = dictionary.memory.pages;
@@ -92,13 +87,11 @@ function PageBody({ page }: { readonly page: PageView }) {
   );
 }
 
-/** Scrolls to the section the address names, once it is rendered with the sections before it. */
 function ScrollToHash() {
   useScrollToHash(true, "start");
   return null;
 }
 
-/** The page's head: its type and title, its aliases, then its workstream, dates, uses and how many sections it has. */
 function PageHead({ page }: { readonly page: PageView }) {
   const dictionary = useDictionary();
   const text = dictionary.memory.pages;
@@ -124,7 +117,6 @@ function PageHead({ page }: { readonly page: PageView }) {
   );
 }
 
-/** The sections' names in a sticky bar, wrapping when they do not fit in a row, each jumping to its section. */
 function SectionTabs({ sections }: { readonly sections: readonly PageSectionView[] }) {
   const text = useDictionary().memory.pages;
   return (
@@ -142,10 +134,6 @@ function SectionTabs({ sections }: { readonly sections: readonly PageSectionView
   );
 }
 
-/**
- * One section in a dashed box: its number and name, the day it changed and how often it was recalled, its short code on
- * hover or focus, then its text typeset.
- */
 function Section({ section, number }: { readonly section: PageSectionView; readonly number: number }) {
   const parts = useDictionary().memory.parts;
   const text = useDictionary().memory.pages;
@@ -184,9 +172,6 @@ function Section({ section, number }: { readonly section: PageSectionView; reado
   );
 }
 
-/**
- * Evolution and associative links (`Superseded by`, `Supersedes`, `Related`) shown as flat cards reusing one grid.
- */
 function Related({ page }: { readonly page: PageView }) {
   const dictionary = useDictionary();
   const text = dictionary.memory.pages;

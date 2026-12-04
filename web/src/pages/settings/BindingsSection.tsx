@@ -28,22 +28,14 @@ import { BusyIcon } from "../../components/ui/busy-icon";
 import { complete, EMPTY, presetsLeft } from "./bindings";
 import { Explaining, SettingsSection } from "./fields";
 
-/** The grid the large logo tiles wrap in: as many columns as fit, each a few logos wide. */
 const LOGO_TILES = "grid grid-cols-[repeat(auto-fill,minmax(calc(var(--tk-size-logo)*2.5),1fr))] gap-sm";
 
-/** The size of a binding's logo tile, larger than the dashboard's. */
 const LARGE_LOGO = { tileClassName: "size-(--tk-size-logo) rounded-lg", glyphClassName: "size-(--tk-size-icon-tile)" };
 
-/** The name a client goes by on the page: its agent's when the interface knows it, else the binding's own. */
 function nameOf(client: string): string {
   return knownAgentOf(client)?.label ?? client;
 }
 
-/**
- * The bindings section: each bound client a tile of its logo and name, with whether it is sound on the logo's corner; a
- * tile opens the client's details. The last tile adds a binding. Binding and unbinding happen at once; they are not
- * changes the page saves.
- */
 export function BindingsSection() {
   const dictionary = useDictionary();
   const text = dictionary.settings.bindings;
@@ -92,10 +84,6 @@ export function BindingsSection() {
   );
 }
 
-/**
- * One tile: a logo over a name, the whole of it a button that looks like one: outlined, and on hover it rises and the
- * outline takes the accent colour. The tile that adds a binding has a dashed outline.
- */
 function Tile({
   label,
   title,
@@ -130,10 +118,6 @@ type Step =
   | { readonly kind: "fill"; readonly known: boolean }
   | { readonly kind: "done"; readonly done: BindingDone };
 
-/**
- * The dialog that adds a binding, in steps: a client to start from (the known ones not bound yet, by logo, or another),
- * then its name and paths, filled in for a known client; once bound, the MCP server to register in the client.
- */
 function AddDialog({
   open,
   onOpenChange,
@@ -292,7 +276,6 @@ function AddDialog({
   );
 }
 
-/** A client to start a binding from, by logo and name. */
 function Choice({
   label,
   muted = false,
@@ -318,10 +301,6 @@ function Choice({
   );
 }
 
-/**
- * A bound client's details: what is wrong with it, its two paths, who shares them, the MCP server to register in the
- * client, and unbinding, which asks once more in place before it happens.
- */
 function Details({
   binding,
   mcp,
@@ -431,7 +410,6 @@ function Details({
   );
 }
 
-/** The MCP server to register in a client: its address with a copy button, its transport and the suggested name. */
 function McpServer({
   url,
   transport,

@@ -1,7 +1,6 @@
 import type { ProbeResult } from "../api/probe";
 import { useDictionary } from "../app/session-context";
 
-/** What the last probe of one model found, on a small line under the model: success, a skip, or how it failed. */
 export function ProbeLine({ result }: { readonly result: ProbeResult }) {
   const dictionary = useDictionary();
   const text = dictionary.probe;

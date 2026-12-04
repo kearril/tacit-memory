@@ -5,11 +5,6 @@ import type { Explained } from "../../i18n/messages";
 import { EXPLAIN_FOCUS, Explaining, Problems, SettingName, SettingRow, type SettingsForm } from "./fields";
 import { inputIdOf } from "./form";
 
-/**
- * A secret as a row of the section. One from its environment variable is read-only here: the row only names the variable,
- * and hovering it says how to change it. Otherwise it is an input like any setting's, masked: it holds what `config.yaml`
- * holds, a change counts as one of the page's until saved or discarded, and emptying it removes the secret on save.
- */
 export function SecretField({
   form,
   path,

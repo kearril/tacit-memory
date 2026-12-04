@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { api, call } from "./client";
 import type { components } from "./schema";
 
@@ -7,36 +7,27 @@ export type ServiceLogDay = components["schemas"]["ServiceLogDay"];
 export type ServiceLogEntry = components["schemas"]["ServiceLogEntry"];
 export type ServiceLogLevel = components["schemas"]["ServiceLogLevel"];
 
-/** The query key every query of the service log starts with, so one invalidation reaches them all. */
 export const LOGS_QUERY_KEY = ["logs"] as const;
 
-/** The days with a log file, newest first, and today on the service's machine. */
-export function getLogDays(): Promise<ServiceLogDays> {
-  return call(api.GET("/api/logs"));
-}
-
-/** The events of one day, `yyyy-MM-dd`, oldest first; with `after`, only those past that many. */
 export function getLogDay(date: string, after = 0): Promise<ServiceLogDay> {
   return call(
     api.GET("/api/logs/{date}", { params: { path: { date }, query: after === 0 ? {} : { after: String(after) } } }),
   );
 }
 
-/** The days with a log file, fetched when the page opens and again when the window regains focus. */
 export function useLogDays() {
-  return useQuery({ queryKey: [...LOGS_QUERY_KEY, "days"], queryFn: getLogDays, refetchOnWindowFocus: true });
+  return useQuery({
+    queryKey: [...LOGS_QUERY_KEY, "days"],
+    queryFn: () => call(api.GET("/api/logs")),
+    refetchOnWindowFocus: true,
+  });
 }
 
-/**
- * One day's events, fetched once the day is known. A day without a log is an answer, so a 404 is not retried. Read once
- * and kept: following asks only for the events past those held, and reading the whole day again on focus would drop
- * what following has added and miscount the new events.
- */
+// Read once and kept: live following appends incrementally via `after`, so refetching on focus would drop followed lines.
 export function useLogDay(date: string | undefined) {
   return useQuery({
     queryKey: [...LOGS_QUERY_KEY, "day", date],
-    queryFn: () => getLogDay(date ?? ""),
-    enabled: date !== undefined,
+    queryFn: date !== undefined ? () => getLogDay(date) : skipToken,
     retry: false,
     staleTime: Infinity,
     refetchOnWindowFocus: false,

@@ -1,11 +1,6 @@
 import { Bot, Check } from "lucide-react";
 import type { AgentIcon } from "../lib/agents";
 
-/**
- * An agent's logo on a soft tile: its own colours, a one-colour shape in the colour of the text, or a plain robot, on a tile of
- * the control's size unless `tileClassName` and `glyphClassName` give another. `sound`, when given, puts the binding's state on the tile's corner: a tick
- * on green while it is sound, an exclamation mark on red while something is wrong; its meaning is for the text around it.
- */
 export function AgentLogo({
   icon,
   sound,
@@ -14,9 +9,7 @@ export function AgentLogo({
 }: {
   readonly icon: AgentIcon | null;
   readonly sound?: boolean;
-  /** The tile's size and corners. */
   readonly tileClassName?: string;
-  /** The logo's size on the tile. */
   readonly glyphClassName?: string;
 }) {
   const glyph = glyphClassName;

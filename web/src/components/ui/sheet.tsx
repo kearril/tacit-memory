@@ -2,9 +2,6 @@ import * as React from "react";
 import { cn } from "cn";
 import { Dialog as DialogPrimitive } from "radix-ui";
 
-// Structure and behaviour follow shadcn/ui's sheet: a dialog that slides in from the left edge, over a visible scrim. The
-// dialog primitive keeps the focus inside while it is open, and closes it on Escape or a click on the scrim.
-
 function Sheet({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root data-slot="sheet" {...props} />;
 }

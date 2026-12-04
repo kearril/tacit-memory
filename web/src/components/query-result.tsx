@@ -9,18 +9,11 @@ import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { BusyIcon } from "./ui/busy-icon";
 import { Button } from "./ui/button";
 
-/** Reads a query again; `busy` while that read is on its way. */
 export interface Retry {
   readonly busy: boolean;
   readonly run: () => void;
 }
 
-/**
- * A query as a page shows it: `skeleton` while it loads, its data through `children` once read, and a failure with a
- * button to read again. A thing asked for that does not exist is shown by `missing`: a title over the service's
- * explanation, or what the function renders; without it, it is shown as any failure. `failure` replaces how a failure is
- * shown. Data once read stays shown when a read again fails in the background.
- */
 export function QueryResult<T>({
   query,
   title,
@@ -68,9 +61,6 @@ export function QueryResult<T>({
   );
 }
 
-/**
- * A read that failed: `title`, the service's explanation (or `children` in its place), and a button to read again.
- */
 export function QueryFailed({
   title,
   error,

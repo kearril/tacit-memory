@@ -11,27 +11,16 @@ import {
   MessageSquareQuote,
   Siren,
 } from "lucide-react";
-import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import type { FileProblem, PageType } from "../../api/memory";
+import type { FileProblem, PageType, SourceView } from "../../api/memory";
 import { useDictionary } from "../../app/session-context";
 import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { CopyButton } from "../../components/ui/copy-button";
-import { copyText } from "../../components/ui/copy-text";
-import { useToast } from "../../components/ui/toast-context";
+import { useCopy } from "../../components/ui/copy-text";
 import { TOPICS } from "./pages";
-import type { SourceView } from "../../api/memory";
 import { workstreamPathOf } from "../../lib/routes";
 
-/** How long a code pill shows its check mark after a copy. */
-const COPIED_MILLISECONDS = 1500;
-
-/**
- * A short code in a small monospace pill. A click copies it, so it can be handed to an agent that changes or removes what
- * it names; a copy that worked shows a check mark for a moment and a toast. With `reveal`, it shows only while the row it
- * sits in (a `group`) is hovered or holds the focus.
- */
 export function CodePill({
   code,
   reveal = false,
@@ -42,29 +31,14 @@ export function CodePill({
   readonly className?: string;
 }) {
   const dictionary = useDictionary();
-  const showToast = useToast();
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) {
-      return;
-    }
-    const timer = window.setTimeout(() => setCopied(false), COPIED_MILLISECONDS);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-
+  const { copied, copy } = useCopy();
   const label = dictionary.memory.parts.code(code);
   return (
     <button
       type="button"
       title={dictionary.dashboard.copy(label)}
       aria-label={dictionary.dashboard.copy(label)}
-      onClick={async () => {
-        if (await copyText(code)) {
-          setCopied(true);
-          showToast(dictionary.dashboard.copied(label));
-        }
-      }}
+      onClick={() => void copy(code, dictionary.dashboard.copied(label))}
       className={cn(
         "inline-flex shrink-0 cursor-pointer items-center gap-xs rounded-sm bg-surface-raised px-xs font-mono text-xs text-ink-muted outline-none hover:text-ink focus-visible:ring-(length:--tk-border-thick) focus-visible:ring-accent",
         copied && "text-success hover:text-success",
@@ -78,14 +52,12 @@ export function CodePill({
   );
 }
 
-/** The button above an entry that opens and folds the user's words kept with it. */
 export function QuoteToggle({
   open,
   controls,
   onToggle,
 }: {
   readonly open: boolean;
-  /** The id of the list it opens. */
   readonly controls: string;
   readonly onToggle: () => void;
 }) {
@@ -108,7 +80,6 @@ export function QuoteToggle({
   );
 }
 
-/** The user's words kept with an entry, each behind a bar, with its day when there are several. */
 export function QuoteList({ id, sources }: { readonly id: string; readonly sources: readonly SourceView[] }) {
   const quoted = sources.filter((source) => source.quote !== null);
   return (
@@ -128,7 +99,6 @@ export function QuoteList({ id, sources }: { readonly id: string; readonly sourc
   );
 }
 
-/** Where an entry came from, in small muted type on a line of its own: the day, then the user's words when they were kept. */
 export function SourceNote({ source, inline = false }: { readonly source: SourceView; readonly inline?: boolean }) {
   const text = useDictionary().memory.parts;
   const Tag = inline ? "span" : "p";
@@ -141,7 +111,6 @@ export function SourceNote({ source, inline = false }: { readonly source: Source
   );
 }
 
-/** A memory file's full path in monospace, cut short with an ellipsis when it does not fit, and a button that copies it. */
 export function FilePath({ path }: { readonly path: string }) {
   const dictionary = useDictionary();
   const label = dictionary.memory.parts.path;
@@ -159,7 +128,6 @@ export function FilePath({ path }: { readonly path: string }) {
   );
 }
 
-/** Each page type's icon; the types are told apart by icon and name, never by a state colour. */
 export const PAGE_TYPE_ICONS: Readonly<Record<PageType, LucideIcon>> = {
   incident: Siren,
   decision: Gavel,
@@ -167,7 +135,6 @@ export const PAGE_TYPE_ICONS: Readonly<Record<PageType, LucideIcon>> = {
   work: Hammer,
 };
 
-/** A page's type as a neutral badge with its icon; a type that is not a page type is shown as `written` gives it. */
 export function PageTypeBadge({
   type,
   written = null,
@@ -185,7 +152,6 @@ export function PageTypeBadge({
   );
 }
 
-/** A workstream's name in a pill on the soft accent colour, the same for every workstream; it leads to the workstream. */
 export function WorkstreamPill({ name }: { readonly name: string }) {
   const text = useDictionary().memory.parts;
   const label = name === TOPICS ? text.topics : name;
@@ -207,7 +173,6 @@ export function WorkstreamPill({ name }: { readonly name: string }) {
   );
 }
 
-/** A memory file's problems in a warning, each on a line in the consolidation report's words: where, what kind, what is wrong. */
 export function FileProblems({ problems }: { readonly problems: readonly FileProblem[] }) {
   const text = useDictionary().memory.parts;
   if (problems.length === 0) {

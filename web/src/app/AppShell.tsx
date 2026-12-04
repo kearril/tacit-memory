@@ -15,7 +15,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { usePrompts } from "../api/prompts";
 import { logout, SESSION_QUERY_KEY } from "../api/session";
@@ -55,12 +55,6 @@ const navItems: readonly {
   { to: MEMORY_PATH, key: "memory", icon: Library },
 ];
 
-/**
- * The frame of every page once the session allows it: a sidebar on the left with the brand, the five navigation items
- * (on the settings page, the list of its sections under its name; on the prompts page, the list of its documents; on the
- * memory page, the list of its views), the appearance controls and who the connection is, and the page centred in the
- * space to its right. On a narrow screen the sidebar becomes a drawer that a menu button in the page header opens.
- */
 export function AppShell() {
   const dictionary = useDictionary();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -110,7 +104,6 @@ export function AppShell() {
   );
 }
 
-/** The content of the sidebar, shared by the fixed sidebar and the drawer. */
 function SidebarBody({ onNavigate }: { readonly onNavigate: () => void }) {
   const dictionary = useDictionary();
   return (
@@ -149,7 +142,47 @@ function SidebarBody({ onNavigate }: { readonly onNavigate: () => void }) {
   );
 }
 
-/** On the memory page, the list of its five views under its name in the sidebar: each opens its view, the open one is marked. */
+interface SubNavItem {
+  readonly key: string;
+  readonly to: string;
+  readonly label: string;
+  readonly active: boolean;
+  readonly onClick: () => void;
+  readonly trailing?: ReactNode;
+}
+
+function SidebarSubNav({
+  id,
+  label,
+  current = "page",
+  items,
+}: {
+  readonly id?: string;
+  readonly label: string;
+  readonly current?: "page" | "location";
+  readonly items: readonly SubNavItem[];
+}) {
+  return (
+    <ul id={id} aria-label={label} className="mt-xs ml-lg grid gap-xs border-l-(length:--tk-border-thin) border-line">
+      {items.map((item) => (
+        <li key={item.key}>
+          <Link
+            to={item.to}
+            aria-current={item.active ? current : undefined}
+            onClick={item.onClick}
+            className={`-ml-(--tk-border-thin) flex items-center justify-between gap-sm border-l-(length:--tk-border-thick) py-xs pr-sm pl-md text-sm transition-colors outline-none focus-visible:ring-(length:--tk-border-thick) focus-visible:ring-accent ${
+              item.active ? "border-accent font-medium text-accent" : "border-transparent text-ink-muted hover:text-ink"
+            }`}
+          >
+            {item.label}
+            {item.trailing}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function MemoryViews({ onNavigate }: { readonly onNavigate: () => void }) {
   const dictionary = useDictionary();
   const { pathname } = useLocation();
@@ -158,39 +191,24 @@ function MemoryViews({ onNavigate }: { readonly onNavigate: () => void }) {
   }
 
   return (
-    <ul
-      aria-label={dictionary.memory.viewsNav}
-      className="mt-xs ml-lg grid gap-xs border-l-(length:--tk-border-thin) border-line"
-    >
-      {MEMORY_VIEWS.map((view) => {
+    <SidebarSubNav
+      label={dictionary.memory.viewsNav}
+      items={MEMORY_VIEWS.map((view) => {
         const path = memoryPathOf(view);
-        const active = pathname === path || pathname.startsWith(`${path}/`);
-        return (
-          <li key={view}>
-            <Link
-              to={path}
-              aria-current={active ? "page" : undefined}
-              onClick={onNavigate}
-              className={`-ml-(--tk-border-thin) flex items-center gap-sm border-l-(length:--tk-border-thick) py-xs pr-sm pl-md text-sm transition-colors outline-none focus-visible:ring-(length:--tk-border-thick) focus-visible:ring-accent ${
-                active ? "border-accent font-medium text-accent" : "border-transparent text-ink-muted hover:text-ink"
-              }`}
-            >
-              {dictionary.memory.views[view]}
-            </Link>
-          </li>
-        );
+        return {
+          key: view,
+          to: path,
+          label: dictionary.memory.views[view],
+          active: pathname === path || pathname.startsWith(`${path}/`),
+          onClick: onNavigate,
+        };
       })}
-    </ul>
+    />
   );
 }
 
 const SECTIONS_OPEN_KEY = "tacit.settingsSectionsOpen";
 
-/**
- * On the settings page, the list of its sections under its name in the sidebar: each scrolls to its section and shows how
- * many problems the section has, and the one being read is marked. A button on the page's row folds the list away; the
- * browser remembers whether it is folded.
- */
 function SettingsSections({ onNavigate }: { readonly onNavigate: () => void }) {
   const dictionary = useDictionary();
   const text = dictionary.settings;
@@ -212,7 +230,7 @@ function SettingsSections({ onNavigate }: { readonly onNavigate: () => void }) {
     try {
       window.localStorage.setItem(SECTIONS_OPEN_KEY, String(!open));
     } catch {
-      // Without storage the list just opens again on the next visit.
+      // Storage may be disabled; the list simply reopens on the next visit.
     }
   };
 
@@ -231,54 +249,40 @@ function SettingsSections({ onNavigate }: { readonly onNavigate: () => void }) {
         <ChevronDown aria-hidden className={`transition-transform ${open ? "" : "-rotate-90"}`} />
       </Button>
       {open ? (
-        <ul
+        <SidebarSubNav
           id="settings-sections"
-          aria-label={text.sectionsNav}
-          className="mt-xs ml-lg grid gap-xs border-l-(length:--tk-border-thin) border-line"
-        >
-          {SECTIONS.map((section) => {
-            const active = nav.active === section;
+          label={text.sectionsNav}
+          current="location"
+          items={SECTIONS.map((section) => {
             const problems = nav.problems[section] ?? 0;
-            return (
-              <li key={section}>
-                <Link
-                  to={settingsPathOf(section)}
-                  aria-current={active ? "location" : undefined}
-                  onClick={() => {
-                    document
-                      .getElementById(sectionIdOf(section))
-                      ?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
-                    onNavigate();
-                  }}
-                  className={`-ml-(--tk-border-thin) flex items-center justify-between gap-sm border-l-(length:--tk-border-thick) py-xs pr-sm pl-md text-sm transition-colors outline-none focus-visible:ring-(length:--tk-border-thick) focus-visible:ring-accent ${
-                    active
-                      ? "border-accent font-medium text-accent"
-                      : "border-transparent text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  {text.sections[section]}
-                  {problems > 0 ? (
-                    <span
-                      aria-label={text.problemsIn(problems)}
-                      className="rounded-full bg-danger-soft px-sm text-xs text-danger"
-                    >
-                      {problems}
-                    </span>
-                  ) : null}
-                </Link>
-              </li>
-            );
+            return {
+              key: section,
+              to: settingsPathOf(section),
+              label: text.sections[section],
+              active: nav.active === section,
+              onClick: () => {
+                document
+                  .getElementById(sectionIdOf(section))
+                  ?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+                onNavigate();
+              },
+              trailing:
+                problems > 0 ? (
+                  <span
+                    aria-label={text.problemsIn(problems)}
+                    className="rounded-full bg-danger-soft px-sm text-xs text-danger"
+                  >
+                    {problems}
+                  </span>
+                ) : null,
+            };
           })}
-        </ul>
+        />
       ) : null}
     </>
   );
 }
 
-/**
- * On the prompts page, the list of its four documents under its name in the sidebar: each opens its document, the open one
- * is marked, and a pencil marks the documents the user has a file for.
- */
 function PromptDocuments({ onNavigate }: { readonly onNavigate: () => void }) {
   const dictionary = useDictionary();
   const text = dictionary.prompts;
@@ -289,45 +293,35 @@ function PromptDocuments({ onNavigate }: { readonly onNavigate: () => void }) {
   }
 
   return (
-    <ul
-      aria-label={text.documentsNav}
-      className="mt-xs ml-lg grid gap-xs border-l-(length:--tk-border-thin) border-line"
-    >
-      {PROMPT_NAMES.map((name) => {
+    <SidebarSubNav
+      label={text.documentsNav}
+      items={PROMPT_NAMES.map((name) => {
         const path = promptPathOf(name);
-        const active = pathname === path;
         const document = prompts.data?.documents.find((candidate) => candidate.name === name);
         const customized = document?.builtIn === false;
         const invalid = document?.problem != null;
-        return (
-          <li key={name}>
-            <Link
-              to={path}
-              aria-current={active ? "page" : undefined}
-              onClick={onNavigate}
-              className={`-ml-(--tk-border-thin) flex items-center justify-between gap-sm border-l-(length:--tk-border-thick) py-xs pr-sm pl-md text-sm transition-colors outline-none focus-visible:ring-(length:--tk-border-thick) focus-visible:ring-accent ${
-                active ? "border-accent font-medium text-accent" : "border-transparent text-ink-muted hover:text-ink"
-              }`}
+        return {
+          key: name,
+          to: path,
+          label: text.documents[name].title,
+          active: pathname === path,
+          onClick: onNavigate,
+          trailing: invalid ? (
+            <TriangleAlert
+              role="img"
+              aria-label={text.invalid}
+              className="size-(--tk-font-size-sm) shrink-0 text-danger"
             >
-              {text.documents[name].title}
-              {invalid ? (
-                <TriangleAlert
-                  role="img"
-                  aria-label={text.invalid}
-                  className="size-(--tk-font-size-sm) shrink-0 text-danger"
-                >
-                  <title>{text.invalid}</title>
-                </TriangleAlert>
-              ) : customized ? (
-                <PencilLine role="img" aria-label={text.customized} className="size-(--tk-font-size-sm) shrink-0">
-                  <title>{text.customized}</title>
-                </PencilLine>
-              ) : null}
-            </Link>
-          </li>
-        );
+              <title>{text.invalid}</title>
+            </TriangleAlert>
+          ) : customized ? (
+            <PencilLine role="img" aria-label={text.customized} className="size-(--tk-font-size-sm) shrink-0">
+              <title>{text.customized}</title>
+            </PencilLine>
+          ) : null,
+        };
       })}
-    </ul>
+    />
   );
 }
 
@@ -341,10 +335,6 @@ function Brand() {
   );
 }
 
-/**
- * Who the interface is talking to: the machine's name, with its description on hover when it has one, and how this
- * connection reaches it: this computer, which needs no login, or another device that has logged in and can log out.
- */
 function Connection() {
   const dictionary = useDictionary();
   const session = useSessionStatus();

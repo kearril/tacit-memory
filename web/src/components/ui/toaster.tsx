@@ -3,7 +3,6 @@ import { CircleCheck, X } from "lucide-react";
 import { Toast as ToastPrimitive } from "radix-ui";
 import { ToastContext } from "./toast-context";
 
-// How long a toast stays before it leaves by itself. Hovering or focusing it pauses the count.
 const TOAST_DURATION = 5000;
 
 interface ToastItem {
@@ -11,9 +10,6 @@ interface ToastItem {
   readonly message: string;
 }
 
-// Structure and behaviour follow Radix's toast: a polite announcement in the lower right corner that leaves by itself, can
-// be swiped away to the right or closed, and is reached from the keyboard with F8. Toasts carry successes only; a failure
-// stays in place as an alert beside what failed.
 function Toaster({
   closeLabel,
   viewportLabel,

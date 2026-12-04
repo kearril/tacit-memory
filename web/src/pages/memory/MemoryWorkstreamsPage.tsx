@@ -11,9 +11,9 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { useActivity } from "../../api/activity";
 import {
   type BriefPageGroup,
+  useActivity,
   useWorkstreamBrief,
   useWorkstreams,
   type WorkstreamBriefView,
@@ -33,11 +33,6 @@ import { PersonaEntryCard, SectionChip } from "./PersonaSections";
 import { type DirectorySort, directoryRows, MINI_WEEKS, openItemText, weekLevel, workstreamWeeks } from "./workstreams";
 import { activityPathOf, pagePathOf, workstreamNameOf, workstreamPathOf } from "../../lib/routes";
 
-/**
- * The workstreams view of the memory page, in a reading column. A sticky strip above holds every workstream as a small
- * card (name, pages, last activity, weekly bar) that folds to a pill once the strip sticks; the chosen workstream's
- * brief follows, and the path of `workstreams.md` closes the page.
- */
 export function MemoryWorkstreamsPage() {
   const dictionary = useDictionary();
   const text = dictionary.memory.workstreams;
@@ -75,10 +70,6 @@ export function MemoryWorkstreamsPage() {
   );
 }
 
-/**
- * Every workstream in a strip, the established ones in file order, then the names in use that are not, dashed; the
- * cards wrap to show them all. Once the strip sticks they fold to pills, which wrap as well.
- */
 function WorkstreamStrip({ list, selected }: { readonly list: WorkstreamList; readonly selected: string | null }) {
   const text = useDictionary().memory.workstreams;
   const activity = useActivity();
@@ -106,7 +97,6 @@ function WorkstreamStrip({ list, selected }: { readonly list: WorkstreamList; re
   );
 }
 
-/** A workstream in the strip: a small card with its name, pages, last activity and weekly bar, or a pill once stuck. */
 function StripItem({
   item,
   current,
@@ -160,10 +150,6 @@ function StripItem({
   );
 }
 
-/**
- * A workstream's activities per week over about half a year, one cell a week packed tight to fit a card, on the
- * dashboard heatmap's colours. On the chosen card's accent background an empty week takes the surface colour.
- */
 function WeekBar({
   weeks,
   onAccent,
@@ -194,7 +180,6 @@ function WeekBar({
   );
 }
 
-/** The chosen workstream's brief, whole. */
 function Brief({ name, item }: { readonly name: string; readonly item: WorkstreamListItem | undefined }) {
   const dictionary = useDictionary();
   const text = dictionary.memory.workstreams;
@@ -206,7 +191,6 @@ function Brief({ name, item }: { readonly name: string; readonly item: Workstrea
   );
 }
 
-/** A card's head: the section's icon in the accent colour, its name, then what goes beside it. */
 function CardHead({
   id,
   icon: Icon,
@@ -378,11 +362,6 @@ function BriefBody({
   );
 }
 
-/**
- * The page directory as a table that a click on a column head sorts: by type as the brief groups it, by the day
- * changed, or by uses. Each row opens its page; its aliases show on hover. On a narrow screen only the title and uses
- * stay.
- */
 function Directory({ groups }: { readonly groups: readonly BriefPageGroup[] }) {
   const dictionary = useDictionary();
   const text = dictionary.memory.workstreams;

@@ -3,9 +3,6 @@ import { Check } from "lucide-react";
 import { cn } from "cn";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 
-// Structure and behaviour follow shadcn/ui's dropdown menu: a list of actions that opens from a button and is used with the
-// keyboard as well as the pointer. It floats above everything, dialogs included, at the layer of the tooltips.
-
 function DropdownMenu({ ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
   return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
 }
@@ -39,7 +36,6 @@ function DropdownMenuContent({
 const itemClass =
   "flex cursor-pointer items-center gap-sm rounded-sm px-sm py-xs text-sm outline-none select-none data-disabled:cursor-not-allowed data-disabled:opacity-(--tk-opacity-disabled) data-highlighted:bg-surface-raised [&_svg]:size-(--tk-font-size-sm) [&_svg]:shrink-0";
 
-/** One action of the menu. A disabled item stays in the list, dimmed, with `hint` saying why it cannot be chosen. */
 function DropdownMenuItem({
   className,
   hint,
@@ -54,7 +50,6 @@ function DropdownMenuItem({
   );
 }
 
-/** A small heading over a group of items, in secondary text. */
 function DropdownMenuLabel({ className, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Label>) {
   return (
     <DropdownMenuPrimitive.Label
@@ -79,7 +74,6 @@ function DropdownMenuRadioGroup({ ...props }: React.ComponentProps<typeof Dropdo
   return <DropdownMenuPrimitive.RadioGroup data-slot="dropdown-menu-radio-group" {...props} />;
 }
 
-/** The check that ends a chosen radio item or an option that is on, in the accent colour. */
 function ItemCheck() {
   return (
     <DropdownMenuPrimitive.ItemIndicator className="ml-auto pl-md text-accent">
@@ -88,7 +82,6 @@ function ItemCheck() {
   );
 }
 
-/** One choice of a radio group; the chosen one ends with a check. */
 function DropdownMenuRadioItem({
   className,
   children,
@@ -106,7 +99,6 @@ function DropdownMenuRadioItem({
   );
 }
 
-/** An option that is on or off; when on it ends with a check. */
 function DropdownMenuCheckboxItem({
   className,
   children,
