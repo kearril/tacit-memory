@@ -5,38 +5,17 @@ using TacitMemory.Core.Pages;
 
 namespace TacitMemory.Core.Workstreams;
 
-/// <summary>An established workstream: its name, its background line, and its recent line when the file has one.</summary>
-/// <param name="Name">The workstream name, as the file writes it.</param>
-/// <param name="Background">What the workstream is; always present.</param>
-/// <param name="Recent">The summary of its recent phase, or <c>null</c> when the file gives none.</param>
 internal sealed record WorkstreamEntry(string Name, string Background, string? Recent);
 
-/// <summary>
-/// The result of reading <c>workstreams.md</c>: the established workstreams, the format problems of the file, and every name
-/// the file writes under a workstream heading, established or not, in file order.
-/// </summary>
 internal sealed record WorkstreamParse(IReadOnlyList<WorkstreamEntry> Entries, IReadOnlyList<FormatIssue> Problems, IReadOnlyList<string> Names);
 
-/// <summary>
-/// <c>workstreams.md</c>, the file that decides which workstreams are established. Under one <c>## Workstream</c>
-/// heading, each workstream has a <c>### name</c> heading, a <c>Background:</c> line, and an optional <c>Recent:</c>
-/// line. A name with a complete entry is established; a name that only appears in a
-/// page folder or an activity label is not, and the service leaves it alone. Only the user establishes a workstream, by
-/// having the consolidation write its entry.
-/// </summary>
 internal static class WorkstreamFile
 {
-    /// <summary>The file as the repository holds it now; an empty parse when the file is missing.</summary>
     public static WorkstreamParse Read(string memoryPath) =>
         Parse(TextFile.Read(MemoryLayout.Full(memoryPath, MemoryLayout.Workstreams))?.Text ?? "");
 
-    /// <summary>The established workstreams in file order; empty when the file is missing.</summary>
     public static IReadOnlyList<WorkstreamEntry> Established(string memoryPath) => Read(memoryPath).Entries;
 
-    /// <summary>
-    /// Reads the file text. An entry is established when its name is valid, appears once in the file, and has a
-    /// background line. Every other entry, and every line the reader does not recognize, is a format problem.
-    /// </summary>
     public static WorkstreamParse Parse(string text)
     {
         var entries = new List<Candidate>();
@@ -108,7 +87,6 @@ internal static class WorkstreamFile
     private static FormatIssue Unrecognized(string at, string line) =>
         new("", at, "Unrecognized line", $"The line \"{line}\" is neither a workstream heading, a workstream name, nor a background or recent line.", FormatHandling.FixDirectly);
 
-    /// <summary>An entry as the file gives it, before the checks decide whether it is established.</summary>
     private sealed class Candidate(string name, int line)
     {
         public string Name { get; } = name;

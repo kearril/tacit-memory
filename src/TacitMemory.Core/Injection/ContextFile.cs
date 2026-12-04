@@ -2,18 +2,9 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Injection;
 
-/// <summary>
-/// Puts the resident block into a client context file and takes it out again, leaving every byte outside the block
-/// as it was. The block uses the file's line endings.
-/// </summary>
-/// <remarks>
-/// Appending puts one blank line before the block. A file that ended without a line break gets one before that blank
-/// line, and the block then also ends without one, so removal can tell the two cases apart and restore either.
-/// </remarks>
+// When appending to a file without a trailing newline, omit the trailing newline after the block too so removal restores the exact original ending.
 internal static class ContextFile
 {
-    /// <summary>Writes <paramref name="block"/> (LF line breaks) into the file; <c>false</c> when the file already had it.</summary>
-    /// <exception cref="TacitException">The file is not UTF-8, or its markers are broken.</exception>
     public static bool Put(string path, string block, MemoryLanguage language)
     {
         var (text, hasBom) = ReadOrRefuse(path, language);
@@ -36,11 +27,6 @@ internal static class ContextFile
         return true;
     }
 
-    /// <summary>
-    /// Removes the block with the line breaks put around it. Returns the remaining text, or <c>null</c> when the file
-    /// had no block.
-    /// </summary>
-    /// <exception cref="TacitException">The file is not UTF-8, or its markers are broken.</exception>
     public static string? Remove(string path, MemoryLanguage language)
     {
         var (text, hasBom) = ReadOrRefuse(path, language);
@@ -69,17 +55,11 @@ internal static class ContextFile
         return updated;
     }
 
-    /// <summary>Refuses, without writing, a context file that is not UTF-8 or whose markers are broken.</summary>
-    /// <exception cref="TacitException">The file is not UTF-8, or its markers are broken.</exception>
     public static void Check(string path, MemoryLanguage language) => FindBlock(path, ReadOrRefuse(path, language).Text, language);
 
     private static (string Text, bool HasBom) ReadOrRefuse(string path, MemoryLanguage language) =>
         TextFile.Read(path) ?? throw new TacitException(TacitError.FileNotUtf8, Messages.FileNotUtf8.Format(language, path));
 
-    /// <summary>
-    /// The block's span, from the start of the begin marker line to the end of the end marker (its line break
-    /// excluded); <c>null</c> when there are no markers at all.
-    /// </summary>
     internal static (int Start, int End)? FindBlock(string path, string text, MemoryLanguage language)
     {
         var begins = new List<(int Line, int Offset)>();

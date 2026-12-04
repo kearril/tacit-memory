@@ -1,10 +1,5 @@
 namespace TacitMemory.Core.Skills;
 
-/// <summary>
-/// The <c>tacit-remember</c> memory command: the steps for writing the session into memory. It carries no data: an
-/// activity written earlier in the session is in the context, a same-topic reply names today's activity on that matter
-/// with its code.
-/// </summary>
 internal static class RememberSkill
 {
     public const string Name = "tacit-remember";
@@ -27,6 +22,5 @@ internal static class RememberSkill
         5. List what you wrote, one line each: pages by page ID, activities and persona entries by short code, candidates by their text (or say nothing needed recording).
         """;
 
-    /// <summary>The whole file. It depends on the code alone, so every installation gets the same text.</summary>
     public static string Compose() => CommandSkill.Compose(Name, Description, Body);
 }

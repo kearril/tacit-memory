@@ -6,17 +6,10 @@ using TacitMemory.Core.Workstreams;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The material of the summary categories in part A: the completed ISO weeks and calendar months that have activities but no
-/// summary line yet, and the workstream material. Everything is read from the memory repository as it is now and nothing is
-/// written: the agent writes the summaries and the workstream entries itself.
-/// </summary>
 internal static class SummaryMaterial
 {
-    /// <summary>The group of the activities that have no workstream.</summary>
     private const string OtherGroup = "Other";
 
-    /// <summary>Each completed week that lacks a summary, oldest first, with all of its activities grouped by workstream.</summary>
     public static ConsolidationSection Weeks(ConsolidationContext context) =>
         new(ConsolidationTitles.WeeksToSummarize,
             SummaryCalendar.Unsummarized(context.Config.MemoryPath, context.Today)
@@ -24,7 +17,6 @@ internal static class SummaryMaterial
                 .Select(WeekFinding)
                 .ToList());
 
-    /// <summary>Each completed month that lacks a summary, oldest first, with the week summaries written in its file.</summary>
     public static ConsolidationSection Months(ConsolidationContext context)
     {
         var summaries = ReadSummaries(context.Config.MemoryPath);
@@ -49,11 +41,6 @@ internal static class SummaryMaterial
         return new ConsolidationSection(ConsolidationTitles.MonthsToSummarize, findings);
     }
 
-    /// <summary>
-    /// The established workstreams that have activities since the baseline, the in-progress week included, each with its
-    /// current entry and those activities, oldest first. A workstream without new activity is not listed. With no established
-    /// workstream the section says so in one line.
-    /// </summary>
     public static async Task<ConsolidationSection> WorkstreamAsync(ConsolidationContext context, CancellationToken cancellationToken)
     {
         var established = WorkstreamFile.Established(context.Config.MemoryPath);
@@ -89,10 +76,6 @@ internal static class SummaryMaterial
         return ConsolidationSection.OfIncrements(ConsolidationTitles.WorkstreamMaterial, findings);
     }
 
-    /// <summary>
-    /// One week as a finding: its label and dates, the month file its summary goes into, and its activities grouped by workstream,
-    /// the workstreams in name order and the activities that have none last. Each activity is its text as the log holds it.
-    /// </summary>
     private static string WeekFinding(UnsummarizedPeriod period)
     {
         var lines = new List<string>
@@ -112,7 +95,6 @@ internal static class SummaryMaterial
         return string.Join('\n', lines);
     }
 
-    /// <summary>Every summary line of every month file, in file order.</summary>
     private static List<Summary> ReadSummaries(string memoryPath)
     {
         var summaries = new List<Summary>();

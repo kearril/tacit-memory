@@ -7,7 +7,6 @@ using YamlDotNet.RepresentationModel;
 
 namespace TacitMemory.Core.Configuration;
 
-/// <summary>Loads <c>config.yaml</c> (schema and defaults as documented) and the prompt documents from <c>TACIT_HOME</c>.</summary>
 internal static class ConfigLoader
 {
     public static TacitConfig Load(TacitOptions options)
@@ -18,14 +17,9 @@ internal static class ConfigLoader
         return config;
     }
 
-    /// <summary>
-    /// Reads and validates <c>config.yaml</c> and the prompt documents, without checking that the memory repository exists:
-    /// a restored config may name a repository that is not here yet, and the restore reports that rather than failing.
-    /// </summary>
     internal static TacitConfig Read(TacitOptions options) =>
         Read(options, Path.Combine(options.TacitHome, "config.yaml"));
 
-    /// <summary>Reads the config file at <paramref name="path"/>; its prompt documents still come from <c>TACIT_HOME</c>.</summary>
     internal static TacitConfig Read(TacitOptions options, string path)
     {
         var fallbackLanguage = LanguageCodes.WithoutConfig;
@@ -38,10 +32,6 @@ internal static class ConfigLoader
         return Read(options, path, text);
     }
 
-    /// <summary>
-    /// Validates <paramref name="text"/> as the content of <c>config.yaml</c>, naming the file <paramref name="path"/> in
-    /// messages; its prompt documents come from <c>TACIT_HOME</c>. Lets a config be checked before it is written.
-    /// </summary>
     internal static TacitConfig Read(TacitOptions options, string path, string text)
     {
         var fallbackLanguage = LanguageCodes.WithoutConfig;
@@ -105,7 +95,6 @@ internal static class ConfigLoader
         };
     }
 
-    /// <summary>The memory language for messages: the config's language, or English when the config does not load.</summary>
     public static MemoryLanguage LanguageOf(TacitOptions options)
     {
         try
@@ -118,11 +107,6 @@ internal static class ConfigLoader
         }
     }
 
-    /// <summary>
-    /// Reads the port and the language from <c>config.yaml</c> without validating anything else, for the status report of a
-    /// config that does not load. Reads no secret. Each value falls back on its own: the default port, and English
-    /// for the language, when the file is missing or cannot be parsed, or when the key is absent or not a valid value.
-    /// </summary>
     internal static LooseSettings ReadLoose(TacitOptions options)
     {
         var fallbackLanguage = LanguageCodes.WithoutConfig;
@@ -177,11 +161,6 @@ internal static class ConfigLoader
         };
     }
 
-    /// <summary>
-    /// <c>server.host</c>: one IP address literal, or none. <c>127.0.0.1</c>, the address the service always listens on, means
-    /// none; every other address is an extra listener, loopback ones included. Anything else, host names included, is reported
-    /// with its key path.
-    /// </summary>
     private static IPAddress? ReadExtraAddress(ConfigReader reader, YamlMappingNode? server)
     {
         var text = reader.Text(server, "server", "host");
@@ -193,10 +172,7 @@ internal static class ConfigLoader
         return null;
     }
 
-    /// <summary>
-    /// Whether <paramref name="text"/> is written as an IP address and nothing else. <see cref="IPAddress.TryParse(string?, out IPAddress?)"/>
-    /// also takes forms such as <c>1</c> or <c>127.1</c>, and a port or a zone is not part of an address; those are refused here.
-    /// </summary>
+    // IPAddress.TryParse accepts shorthand forms like "1" or "127.1" and ports/zones; require a strict IP literal.
     private static bool IsIpAddressLiteral(string text, out IPAddress address)
     {
         address = IPAddress.None;
@@ -212,12 +188,6 @@ internal static class ConfigLoader
         return true;
     }
 
-    /// <summary>
-    /// The <c>models</c> section. A model whose mapping is absent is unconfigured, and so is every model when the section is
-    /// absent or empty. A mapping that is present needs a non-empty <c>url</c> and <c>model</c>, and takes an optional
-    /// <c>apiKey</c> and an optional <c>provider</c>; no other key is known. Every problem is reported, and a model with one
-    /// is left out of the result.
-    /// </summary>
     private static ModelsConfig ReadModels(ConfigReader reader, YamlMappingNode root, IReadOnlyDictionary<string, string> secrets)
     {
         var models = reader.Mapping(root, "", "models");
@@ -240,10 +210,6 @@ internal static class ConfigLoader
         return new ModelsConfig(Model(ConfigKeys.Embedding), Model(ConfigKeys.Reranker), Model(ConfigKeys.Decision));
     }
 
-    /// <summary>
-    /// The <c>provider</c> of a model: absent means the generic protocol, <c>cloudflare</c> in any letter case means
-    /// Cloudflare's. Any other value is reported with the values it may take, and the generic protocol is used meanwhile.
-    /// </summary>
     private static ModelProvider ReadProvider(ConfigReader reader, YamlMappingNode? map, string path)
     {
         var text = reader.Text(map, path, "provider");
@@ -347,7 +313,6 @@ internal static class ConfigLoader
         return new SyncConfig(string.IsNullOrWhiteSpace(remote) ? null : remote.Trim(), reader.Integer(sync, ConfigKeys.Sync.PullMinutes));
     }
 
-    /// <summary>The <c>backup.webdav</c> section, or <c>null</c> when absent or wrong (all reported).</summary>
     private static WebDavConfig? ReadWebDav(ConfigReader reader, YamlMappingNode? backup, IReadOnlyDictionary<string, string> secrets)
     {
         const string path = "backup.webdav";
@@ -364,15 +329,9 @@ internal static class ConfigLoader
             : new WebDavConfig(AsDirectory(url), username, password, file is not null && CloudFileName.IsValid(file) ? file : CloudFileName.Default);
     }
 
-    /// <summary>The URL as a directory: a <c>/</c> is appended when its path does not end in one.</summary>
     private static Uri AsDirectory(Uri url) =>
         url.AbsolutePath.EndsWith('/') ? url : new UriBuilder(url) { Path = url.AbsolutePath + "/" }.Uri;
 
-    /// <summary>
-    /// A secret: the environment variable's value when it is set and not blank, otherwise the plain-text value at
-    /// <paramref name="entry"/>. A <paramref name="required"/> secret that has neither is reported with its key path and
-    /// the variable's name.
-    /// </summary>
     private static SecretValue? ReadSecret(
         ConfigReader reader, YamlMappingNode? map, ConfigEntry entry, IReadOnlyDictionary<string, string> secrets, bool required)
     {

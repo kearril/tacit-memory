@@ -3,11 +3,6 @@ using System.Text;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The text of the consolidation report resource: the repository's absolute path with how to run git there, today's date, and
-/// the consolidation report. Everything is computed from the repository as it is when the resource is read; the steps that use
-/// it are in the tacit-consolidate skill.
-/// </summary>
 internal static class ConsolidationResource
 {
     public static async Task<string> RenderAsync(TacitOptions options, TacitConfig config, ConsolidationServices services, CancellationToken cancellationToken)

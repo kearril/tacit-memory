@@ -6,14 +6,8 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Recent;
 
-/// <summary>
-/// The format problems of a month file of the activity log: entries outside a date heading, headings that are not
-/// dates, dates that look like dates but are not in <c>yyyy-MM-dd</c>, source comments whose machine is not a machine
-/// name, and lines of the summary section that are not summaries of their file's month.
-/// </summary>
 internal static partial class RecentFormatCheck
 {
-    /// <summary>Finds the problems in <paramref name="text"/> of the file at <paramref name="relative"/>; the text must already be valid UTF-8.</summary>
     public static IReadOnlyList<FormatIssue> Check(string text, string relative)
     {
         var fileMonth = FileMonth(relative);
@@ -67,7 +61,6 @@ internal static partial class RecentFormatCheck
         return issues;
     }
 
-    /// <summary>The problem with one line of the summary section, or null when it is a summary of a real period in this file's month.</summary>
     private static FormatIssue? SummaryIssue(string line, int index, DateOnly? fileMonth)
     {
         var location = $"line {index + 1}";
@@ -99,7 +92,6 @@ internal static partial class RecentFormatCheck
         return null;
     }
 
-    /// <summary>The first day of the month a month file is for, from its name <c>recent/yyyy-MM.md</c>; null when the name is not one.</summary>
     private static DateOnly? FileMonth(string relative)
     {
         var stem = Path.GetFileNameWithoutExtension(relative);

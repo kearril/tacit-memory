@@ -4,13 +4,8 @@ using TacitMemory.Core.Configuration;
 
 namespace TacitMemory.Core.Backup;
 
-/// <summary>
-/// The local backups in <c>TACIT_HOME/backups/</c>: the files whose names a backup of some kind is written under. The
-/// status report's latest backup and the dashboard's list both read them here.
-/// </summary>
 internal static partial class LocalBackups
 {
-    /// <summary>The local backups, newest first by when each file was last written, then by name; none when the folder is missing.</summary>
     public static IReadOnlyList<LocalBackup> Read(TacitOptions options)
     {
         var directory = Path.Combine(options.TacitHome, "backups");
@@ -27,7 +22,6 @@ internal static partial class LocalBackups
             .ToList();
     }
 
-    /// <summary>The backups for the dashboard: the local ones, whether the cloud backup is configured, and its last attempt.</summary>
     public static BackupList List(TacitOptions options, TacitConfig config)
     {
         CloudBackupRecord? last = null;
@@ -45,7 +39,6 @@ internal static partial class LocalBackups
         return new BackupList(Read(options), config.Backup.WebDav is not null, last);
     }
 
-    /// <summary>The kind a file name belongs to, or <c>null</c> when it is not the name of a local backup.</summary>
     public static LocalBackupKind? KindOf(string fileName)
     {
         var match = Name().Match(fileName);

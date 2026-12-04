@@ -2,12 +2,8 @@ using TacitMemory.Core.Persona;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The deterministic domain checks listed under "Domain hygiene" that are not format problems: a domain with only one entry.
-/// </summary>
 internal static class DomainHygiene
 {
-    /// <summary>One finding per domain of <c>persona.md</c> that holds exactly one entry; empty when the persona cannot be read.</summary>
     public static IReadOnlyList<string> Findings(TacitConfig config)
     {
         var persona = PersonaDocument.Read(MemoryLayout.Full(config.MemoryPath, MemoryLayout.Persona));

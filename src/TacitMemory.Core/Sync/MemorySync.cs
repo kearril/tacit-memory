@@ -7,45 +7,24 @@ using TacitMemory.Core.Logging;
 
 namespace TacitMemory.Core.Sync;
 
-/// <summary>What started a sync; the automatic ones wait while the sync is paused.</summary>
 internal enum SyncTrigger
 {
-    /// <summary><c>tacit sync</c> or the management API: tries again even after a conflict.</summary>
     Manual,
 
     BeforeWrite,
     AfterWrite,
     Timer,
 
-    /// <summary>The consolidation report, which pulls before it reads the repository.</summary>
     Report,
 }
 
-/// <summary>
-/// The sync of the memory repository with the git remote in <c>sync.remote</c>; every network operation of the sync goes
-/// through here. One sync fetches, then fast-forwards when this machine has no commits of its own, or rebases its commits
-/// onto the remote's when it has, then pushes what the remote lacks. It never touches a file with changes nobody has
-/// committed, never forces a push, and after a failed rebase puts the repository back as it was. The caller holds the
-/// write slot, so a sync never runs beside a write.
-/// <para>
-/// The last sync is kept in <c>sync.json</c> in <c>TACIT_HOME</c>, which no backup takes. A conflict, unrelated histories
-/// or a restore pause the automatic syncs until a sync on request succeeds, or a side is chosen.
-/// </para>
-/// </summary>
-/// <param name="pulled">Called once a sync has brought commits from the remote into the files, still in the write slot.</param>
 internal sealed class MemorySync(TacitOptions options, TacitConfig config, ServiceLog log, Action pulled)
 {
-    /// <summary>The name of the remote tacit keeps in the memory repository.</summary>
     public const string RemoteName = "tacit";
 
-    /// <summary>The state file's name under <c>TACIT_HOME</c>.</summary>
     public const string StateFileName = "sync.json";
 
-    /// <summary>
-    /// The attributes the sync gives the repository in <c>.git/info/attributes</c>, which applies to every git command run
-    /// there and is never committed: LF in every working tree whatever <c>core.autocrlf</c> says, and a union merge of the
-    /// files that only grow, so two machines adding activities on one day, or occurrences under one candidate, keep both.
-    /// </summary>
+    // Written to .git/info/attributes (untracked): enforces LF and union-merges append-only logs across machines.
     public const string Attributes = "* text=auto eol=lf\n/recent/*.md merge=union\n/candidates.md merge=union\n";
 
     private static readonly JsonSerializerOptions StateJson = new(JsonSerializerDefaults.Web)
@@ -59,23 +38,14 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
 
     private MemoryLanguage Language => config.Language;
 
-    /// <summary>Whether <c>sync.remote</c> is set.</summary>
     public bool Enabled => config.Sync.Remote is not null;
 
-    /// <summary>The last sync, or <c>null</c> when there was none.</summary>
-    /// <exception cref="IOException">The record cannot be read.</exception>
-    /// <exception cref="JsonException">The record is not valid JSON of the expected shape.</exception>
     public static SyncRecord? ReadLast(TacitOptions options)
     {
         var path = StatePath(options);
         return File.Exists(path) ? JsonSerializer.Deserialize(File.ReadAllText(path), StateJson.For<SyncRecord>()) : null;
     }
 
-    /// <summary>
-    /// Syncs once, unless the sync is off, or <paramref name="trigger"/> is automatic and the sync is paused. A sync on
-    /// request after a restore does nothing either: it waits for a side to be chosen. Failures of git end up in the record
-    /// and the result, never as an exception.
-    /// </summary>
     public async Task<SyncResult> RunAsync(SyncTrigger trigger, CancellationToken cancellationToken)
     {
         if (config.Sync.Remote is not { } remote)
@@ -95,18 +65,12 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
         return result;
     }
 
-    /// <summary>Puts the sync on pause after a restore, until a side is chosen. Only called while the sync is on.</summary>
     public void PauseAfterRestore()
     {
         Save(new SyncRecord(options.Time.GetUtcNow(), SyncOutcome.RestorePaused, null));
         log.Record(LogLevel.Warning, LogMessages.SyncPausedAfterRestore);
     }
 
-    /// <summary>
-    /// Fetches and says where the two sides stand, for choosing one. Works in the middle of an unfinished rebase too: the
-    /// branch is the one being rebased, and this machine's side is that branch as it was before the rebase. Refused while
-    /// the sync is off; a remote that cannot be reached is a git failure.
-    /// </summary>
     public async Task<SidePosition> FetchSidesAsync(CancellationToken cancellationToken)
     {
         var remote = config.Sync.Remote ?? throw new TacitException(TacitError.RequestInvalid, SyncMessages.OffRefused.In(Language));
@@ -123,7 +87,6 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
         return new SidePosition(remote, branch, (await _git.RunAsync(cancellationToken, "rev-parse", tracking)).Trim(), ahead, behind);
     }
 
-    /// <summary>What choosing <paramref name="side"/> replaces; refused for the remote's side when the remote has no branch to take.</summary>
     public SyncSidePreview Preview(SyncSide side, SidePosition position)
     {
         var report = side == SyncSide.Local
@@ -136,20 +99,13 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
             SyncMessages.SidePrompt.In(Language), SyncMessages.SideCancelled.In(Language));
     }
 
-    /// <summary>
-    /// Refuses the choice when the remote's branch is no longer where the preview saw it, so nothing another machine pushed
-    /// since is dropped without being shown.
-    /// </summary>
     public void RequireUnchanged(SidePosition position, string? previewedRemoteHead)
     {
         if (position.RemoteHead != previewedRemoteHead)
             throw new TacitException(TacitError.RemoteMoved, SyncMessages.RemoteMoved.Format(Language, position.Remote, position.Branch));
     }
 
-    /// <summary>
-    /// Replaces the remote's branch with this machine's history, dropping an unfinished rebase first. The push is forced only
-    /// over the commit the fetch saw, so a commit pushed in between is refused rather than lost.
-    /// </summary>
+    // Force-push uses --force-with-lease against the fetched commit so concurrent pushes are never silently dropped.
     public async Task<SyncResult> UseLocalAsync(SidePosition position, CancellationToken cancellationToken)
     {
         await AbortRebaseAsync(cancellationToken);
@@ -159,10 +115,6 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
         return Chosen(SyncMessages.UsedLocal.Format(Language, position.Remote, position.Branch), "local");
     }
 
-    /// <summary>
-    /// Resets this machine's repository to the remote's branch, dropping an unfinished rebase first. The caller has written
-    /// the backup and rebuilds the index after.
-    /// </summary>
     public async Task<SyncResult> UseRemoteAsync(SidePosition position, string backup, CancellationToken cancellationToken)
     {
         RequireRemoteBranch(position);
@@ -171,7 +123,6 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
         return Chosen(SyncMessages.UsedRemote.Format(Language, position.Remote, position.Branch, backup), "remote");
     }
 
-    /// <summary>Refuses to take the remote's side when the remote has no branch to take.</summary>
     public void RequireRemoteBranch(SidePosition position)
     {
         if (position.RemoteHead is null)
@@ -192,10 +143,6 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
         return new SyncResult(true, record, report);
     }
 
-    /// <summary>
-    /// How many commits of this branch the remote does not have yet, as the last fetch saw it; every commit of the branch
-    /// when it has never been pushed. Touches no network.
-    /// </summary>
     public static async Task<int> UnpushedAsync(TacitConfig config, CancellationToken cancellationToken)
     {
         var git = new GitCli(config.MemoryPath, config.Language);
@@ -207,10 +154,6 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
         return Count(await git.RunAsync(cancellationToken, "rev-list", "--count", range));
     }
 
-    /// <summary>
-    /// The branch the repository is on, or, in the middle of a rebase, the branch being rebased; <c>null</c> when it is on
-    /// no branch.
-    /// </summary>
     public static async Task<string?> BranchAsync(GitCli git, CancellationToken cancellationToken)
     {
         var (code, branch, _) = await git.TryRunAsync(cancellationToken, "symbolic-ref", "--quiet", "--short", "HEAD");
@@ -225,9 +168,6 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
         return null;
     }
 
-    /// <summary>
-    /// Writes <see cref="Attributes"/> to the repository's <c>.git/info/attributes</c>, unless it already says exactly that.
-    /// </summary>
     public static async Task WriteAttributesAsync(GitCli git, CancellationToken cancellationToken)
     {
         var path = await GitPathAsync(git, "info/attributes", cancellationToken);
@@ -237,7 +177,6 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
         File.WriteAllText(path, Attributes);
     }
 
-    /// <summary>The last sync, or <c>null</c> when there was none or its record cannot be read, which pauses nothing.</summary>
     public static SyncRecord? TryReadLast(TacitOptions options)
     {
         try
@@ -308,7 +247,6 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
         return (Record(SyncOutcome.Synced, null), behind, ahead);
     }
 
-    /// <summary>The commits only <paramref name="local"/> has, and those only <paramref name="tracking"/> has.</summary>
     private static async Task<(int Ahead, int Behind)> DivergenceAsync(GitCli git, string tracking, string local, CancellationToken cancellationToken)
     {
         var counts = (await git.RunAsync(cancellationToken, "rev-list", "--count", "--left-right", $"{local}...{tracking}"))
@@ -316,7 +254,6 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
         return (Count(counts[0]), Count(counts[1]));
     }
 
-    /// <summary>Adds the remote under <see cref="RemoteName"/>, or points it at the configured address when it names another.</summary>
     private async Task PointRemoteAsync(string remote, CancellationToken cancellationToken)
     {
         var (code, current, _) = await _git.TryRunAsync(cancellationToken, "remote", "get-url", RemoteName);
@@ -338,14 +275,9 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
 
     private static readonly string[] RebaseFolders = ["rebase-merge", "rebase-apply"];
 
-    /// <summary>The full path of a file or folder inside the repository's git directory.</summary>
     private static async Task<string> GitPathAsync(GitCli git, string name, CancellationToken cancellationToken) =>
         Path.GetFullPath((await git.RunAsync(cancellationToken, "rev-parse", "--git-path", name)).Trim(), git.WorkingDirectory);
 
-    /// <summary>
-    /// The files with changes nobody has committed that the sync would have to change: those the remote changed since the
-    /// common commit, and, for a rebase, which git refuses over any tracked change, every tracked file with changes.
-    /// </summary>
     private async Task<IReadOnlyList<string>> BlockingEditsAsync(string tracking, bool rebasing, CancellationToken cancellationToken)
     {
         var incoming = (await _git.RunAsync(cancellationToken, "diff", "--name-only", "-z", $"HEAD...{tracking}"))
@@ -370,10 +302,6 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
         return blocked;
     }
 
-    /// <summary>
-    /// Rebases this machine's commits onto <paramref name="tracking"/>. On a conflict the rebase is undone and the files in
-    /// conflict are returned; <c>null</c> when it went through. A rebase that failed without stopping is a git failure.
-    /// </summary>
     private async Task<string?> RebaseAsync(string tracking, CancellationToken cancellationToken)
     {
         var (code, _, error) = await _git.TryRunAsync(cancellationToken, "-c", "rebase.autoStash=false", "rebase", "--quiet", tracking);
@@ -412,7 +340,6 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
             _ => SyncMessages.RestorePaused.In(Language),
         });
 
-    /// <summary>Writes the record. One that cannot be written is logged: the sync's own result stands.</summary>
     private void Save(SyncRecord record)
     {
         try
@@ -441,8 +368,4 @@ internal sealed class MemorySync(TacitOptions options, TacitConfig config, Servi
     private static string StatePath(TacitOptions options) => Path.Combine(options.TacitHome, StateFileName);
 }
 
-/// <summary>Where the two sides stand after a fetch, for choosing one.</summary>
-/// <param name="RemoteHead">The commit of the remote's branch; <c>null</c> when the remote has no such branch.</param>
-/// <param name="LocalOnly">Commits only this machine has.</param>
-/// <param name="RemoteOnly">Commits only the remote has.</param>
 internal sealed record SidePosition(string Remote, string Branch, string? RemoteHead, int LocalOnly, int RemoteOnly);

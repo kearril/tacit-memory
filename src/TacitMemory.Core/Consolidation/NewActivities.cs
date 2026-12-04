@@ -4,11 +4,6 @@ using TacitMemory.Core.Recent;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The activities added since the baseline, each with the quote of its source comment written <c>quote「…」</c>, or null when
-/// it has none. An activity is new when its short code is missing from its month file as the baseline commit has it; without
-/// a baseline, every activity is new. Read once per report through <see cref="ConsolidationContext.NewActivitiesAsync"/>.
-/// </summary>
 internal static class NewActivities
 {
     public static async Task<IReadOnlyList<(RecentFile.Activity Activity, string? Comment)>> ReadAsync(ConsolidationContext context, CancellationToken cancellationToken)

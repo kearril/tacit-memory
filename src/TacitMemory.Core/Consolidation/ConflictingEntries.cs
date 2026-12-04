@@ -4,16 +4,10 @@ using TacitMemory.Core.Persona;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The persona entries that are new or rewritten since the last consolidation, each judged against the other entries of the
-/// persona with the live rule-conflict question. A sure or unsure conflict, duplicate or supersession is listed once per
-/// unordered pair of entries, with both entries' sections, texts, short codes and the tier.
-/// </summary>
 internal static class ConflictingEntries
 {
     public const string NotReadable = "Not checked: persona.md is not valid UTF-8.";
 
-    /// <summary>Reads the persona and submits a judgment for each changed entry; the result is awaited with the budget.</summary>
     public static async Task<AwaitAnswers<ConsolidationSection>> StartAsync(
         ConsolidationContext context, ConsolidationServices services, JudgmentSession judgments, CancellationToken cancellationToken)
     {
@@ -57,10 +51,6 @@ internal static class ConflictingEntries
         };
     }
 
-    /// <summary>
-    /// The short codes of the persona as the last consolidation saw it, or <c>null</c> when there is no consolidation or init commit:
-    /// then every entry counts as changed. A persona file absent from the baseline commit has no codes.
-    /// </summary>
     private static async Task<HashSet<string>?> BaselineCodesAsync(ConsolidationContext context, CancellationToken cancellationToken)
     {
         if (context.Baseline.Commit is not { } commit)
@@ -69,11 +59,6 @@ internal static class ConflictingEntries
         return PersonaDocument.Parse(text ?? "").CodesByLine().Values.ToHashSet(StringComparer.Ordinal);
     }
 
-    /// <summary>
-    /// The entry's question: the nearest other persona entries by embedding, the rule-conflict question as the live check
-    /// asks it. Nothing is asked when the persona has no other entry, and the question is not prepared when the embedding
-    /// model is not reachable.
-    /// </summary>
     private static async Task<PreparedChoice<ConflictingEntry>> PrepareAsync(
         TacitConfig config, ConsolidationServices services, PersonaDocument persona, int entryCount, ConflictingEntry entry, CancellationToken cancellationToken)
     {
@@ -103,10 +88,6 @@ internal static class ConflictingEntries
         return new PreparedChoice<ConflictingEntry>(question, null);
     }
 
-    /// <summary>
-    /// An entry as the report names it: its short code, its text, its section, and its scope when it
-    /// is not the global one.
-    /// </summary>
     private static string Describe(ConflictingEntry entry) =>
         $"[{entry.Code}] \"{entry.Entry.JudgmentText.ReplaceLineEndings(" ")}\" in section {PersonaDocument.HeadingOf(entry.Section)}"
         + (entry.Scope.IsGlobal ? "" : $" of {entry.Scope}");

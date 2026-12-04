@@ -5,10 +5,6 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Host.Localization;
 
-/// <summary>
-/// Human-facing text of the host, in the memory language: the lines <c>tacit serve</c> prints, the refusals of the
-/// management API's guards and connection rule, and the answers to a request or a failure no operation words itself.
-/// </summary>
 public static class HostMessages
 {
     public static readonly Localized ServiceListening = new(
@@ -18,7 +14,6 @@ public static class HostMessages
         "端口 {0} 已被占用，常驻服务无法启动。请在 {1} 中修改 server.port。",
         "Port {0} is already in use, so the memory service cannot start. Change server.port in {1}.");
 
-    /// <summary>The answers <c>tacit consolidation</c> prints.</summary>
     public static readonly Localized ConsolidationDueLine = new("该整理了", "A consolidation is due");
     public static readonly Localized ConsolidationNotDueLine = new("暂不需要整理", "No consolidation is due");
 
@@ -70,7 +65,6 @@ public static class HostMessages
         "服务内部出错，详情见 logs 目录中的日志。",
         "The service failed unexpectedly; the details are in the logs folder.");
 
-    /// <summary>The message for a request the host refuses: the management API's guards, its connection rule, or the MCP endpoint's.</summary>
     public static string Refusal(TacitError error, MemoryLanguage language) => error switch
     {
         TacitError.ApiOriginRefused => ApiOriginRefused.In(language),
@@ -82,7 +76,6 @@ public static class HostMessages
         _ => throw new ArgumentOutOfRangeException(nameof(error), error, "Not a host refusal."),
     };
 
-    /// <summary>Why the extra listener at <paramref name="address"/> and <paramref name="port"/> did not bind: the system's error, put in words where it can be.</summary>
     public static string ExtraListenerFailure(Exception failure, IPAddress address, int port, MemoryLanguage language) => failure is SocketException socket
         ? socket.SocketErrorCode switch
         {

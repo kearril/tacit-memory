@@ -13,11 +13,6 @@ using TacitMemory.Core.Upkeep;
 
 namespace TacitMemory.Core;
 
-/// <summary>
-/// The backups and the maintenance operations: the backup list, a backup made now, the preview of a restore, the restore
-/// itself, the rebuild of the derived index and the sync with the git remote. The restore and the rebuild have the memory to
-/// themselves while they run.
-/// </summary>
 public sealed class ServiceMaintenance
 {
     private readonly TacitOptions _options;
@@ -28,7 +23,6 @@ public sealed class ServiceMaintenance
     private readonly Func<MaintenanceRuntime> _runtime;
     private readonly Func<IReadOnlyList<RestartChange>> _reload;
 
-    /// <param name="reload">Opens the runtime again with <c>config.yaml</c> as it is now; called inside a maintenance operation.</param>
     internal ServiceMaintenance(
         TacitOptions options, MaintenanceGate gate, DerivedUpkeep upkeep, MaintenanceRunner runner, ServiceLog log,
         Func<MaintenanceRuntime> runtime, Func<IReadOnlyList<RestartChange>> reload)
@@ -44,20 +38,8 @@ public sealed class ServiceMaintenance
 
     private MemoryLanguage Language => _runtime().Config.Language;
 
-    /// <summary>
-    /// The local backups, newest first, whether the cloud backup is configured, and its last attempt. Reads the backup
-    /// folder and <c>remote.json</c> only: no network is touched, and it does not wait for a maintenance operation.
-    /// </summary>
     public BackupList Backups() => LocalBackups.List(_options, _runtime().Config);
 
-    /// <summary>
-    /// Makes a backup now. A local one waits in the write queue like a write does, so the archive holds the repository as
-    /// the last write left it, and it is never pruned. A cloud one packs the same way under the write gate, then uploads
-    /// outside it and replaces the remote backup.
-    /// </summary>
-    /// <param name="target">Where the backup goes.</param>
-    /// <param name="directory">The absolute directory to write a local backup into, created when missing; <c>null</c> means <c>TACIT_HOME/backups/</c>. Not allowed with the cloud target.</param>
-    /// <param name="cancellationToken">Cancels the wait and the backup.</param>
     public async Task<BackupResult> BackupAsync(BackupTarget target, string? directory = null, CancellationToken cancellationToken = default)
     {
         if (directory is not null && !Path.IsPathFullyQualified(directory))
@@ -73,11 +55,6 @@ public sealed class ServiceMaintenance
         return await _runtime().Manual.CreateAsync(directory, cancellationToken);
     }
 
-    /// <summary>
-    /// Rebuilds the derived index from the memory files: the full-text table, the units, the vectors and the judgment
-    /// cache. It waits until the vectors are filled in; when the embedding model cannot be reached, the vectors wait for
-    /// it and the background fill takes them over. Runs as a maintenance operation, so the memory tools wait for it.
-    /// </summary>
     public Task<ReindexResult> ReindexAsync(CancellationToken cancellationToken = default) =>
         _runner.RunAsync("reindex", ReindexCoreAsync, cancellationToken);
 
@@ -102,7 +79,6 @@ public sealed class ServiceMaintenance
             ReindexReport(runtime, counts, skipped, !filled, elapsed));
     }
 
-    /// <summary>The summary of a rebuild for the user: the counts and the time, the skipped files, and the vectors still to come.</summary>
     private static string ReindexReport(
         MaintenanceRuntime runtime, IndexCounts counts, IReadOnlyList<string> skipped, bool vectorsPending, TimeSpan elapsed)
     {
@@ -124,23 +100,12 @@ public sealed class ServiceMaintenance
         return string.Join('\n', lines);
     }
 
-    /// <summary>
-    /// Syncs the memory repository with <c>sync.remote</c> now: fetches, brings in the remote's commits and pushes this
-    /// machine's. It waits in the write queue like a write. Unlike the automatic syncs it also runs after a conflict or
-    /// unrelated histories, so it is how a resolved conflict resumes the sync; after a restore it waits for a side to be
-    /// chosen. While <c>sync.remote</c> is not set it does nothing and says so.
-    /// </summary>
     public async Task<SyncResult> SyncAsync(CancellationToken cancellationToken = default)
     {
         using var hold = await _gate.WriteAsync(cancellationToken);
         return await _runtime().Sync.RunAsync(SyncTrigger.Manual, cancellationToken);
     }
 
-    /// <summary>
-    /// What taking <paramref name="side"/> as the truth would replace, after a fetch: the commits only the other side has. It
-    /// changes no memory file. Works whatever state the sync is in, an unfinished rebase included.
-    /// </summary>
-    /// <exception cref="TacitException">The sync is off, the remote cannot be reached, or the remote has no branch to take.</exception>
     public async Task<SyncSidePreview> PreviewSyncSideAsync(SyncSide side, CancellationToken cancellationToken = default)
     {
         using var hold = await _gate.WriteAsync(cancellationToken);
@@ -148,13 +113,6 @@ public sealed class ServiceMaintenance
         return sync.Preview(side, await sync.FetchSidesAsync(cancellationToken));
     }
 
-    /// <summary>
-    /// Takes a side as the truth, after its preview: this machine's history replaces the remote's branch, or, after a manual
-    /// backup, this machine is reset to the remote's branch and the index is rebuilt, as a maintenance operation. An
-    /// unfinished rebase is dropped first. Either way the sync resumes. Refused, with nothing changed, when the remote's
-    /// branch has moved since the preview.
-    /// </summary>
-    /// <exception cref="TacitException">The sync is off, the remote moved or has no branch to take, or git fails.</exception>
     public async Task<SyncResult> ChooseSyncSideAsync(SyncSideChoice choice, CancellationToken cancellationToken = default)
     {
         if (choice.Side == SyncSide.Remote)
@@ -180,17 +138,6 @@ public sealed class ServiceMaintenance
         return result;
     }
 
-    /// <summary>
-    /// What <c>tacit restore</c> would do: the backup at <paramref name="path"/> (or, with <paramref name="remote"/>, the
-    /// cloud backup, which is downloaded first), its manifest, and what it would replace in the memory repository as it is
-    /// now (and in <c>config.yaml</c> and <c>prompts/</c> when <paramref name="config"/> is set). Exactly one source is
-    /// needed. Changes nothing; a cloud preview only fills <c>backups/.download/</c>. The preview of a cloud backup names
-    /// the downloaded file, which is the file a restore takes, so what is confirmed is what is restored.
-    /// </summary>
-    /// <param name="path">The backup zip, as an absolute path; <c>null</c> with <paramref name="remote"/>.</param>
-    /// <param name="remote">Preview the cloud backup instead of a zip.</param>
-    /// <param name="config">Whether the restore would also take <c>config.yaml</c> and <c>prompts/</c> from the backup.</param>
-    /// <param name="cancellationToken">Cancels the download and the preview.</param>
     public async Task<RestorePreview> PreviewRestoreAsync(string? path, bool remote = false, bool config = false, CancellationToken cancellationToken = default)
     {
         if ((path is not null) == remote)
@@ -213,18 +160,7 @@ public sealed class ServiceMaintenance
         return await RestorePreviewBuilder.BuildAsync(_options, running, path, archive, config, cancellationToken);
     }
 
-    /// <summary>
-    /// Restores the memory repository from the backup at <paramref name="path"/>, as a maintenance operation. Before anything
-    /// is replaced, the state as it is now is kept as a safety backup, <c>pre-restore-*.zip</c>. With <paramref name="config"/>,
-    /// <c>config.yaml</c> and <c>prompts/</c> are replaced as well; <c>bindings.json</c> never is. The memory repository goes
-    /// back to the configured <c>memory.path</c>. Then the index is rebuilt in full, the watchers are armed again and the
-    /// resident blocks are rendered. Once the swap starts, the restore runs to its end or rolls back: a dropped request
-    /// does not stop it. A cloud backup is never restored directly: it is previewed, and the restore takes the downloaded file.
-    /// </summary>
-    /// <param name="path">The backup zip, as an absolute path; <c>null</c> is refused.</param>
-    /// <param name="remote">Must be <c>false</c>: a cloud backup is previewed first, then restored from the path the preview names.</param>
-    /// <param name="config">Whether to replace <c>config.yaml</c> and <c>prompts/</c> as well.</param>
-    /// <param name="cancellationToken">Cancels the wait for the memory; once the swap starts, it is not stopped.</param>
+    // Once the swap starts, restore runs to completion or rolls back regardless of caller cancellation.
     public async Task<RestoreResult> RestoreAsync(string? path, bool remote = false, bool config = false, CancellationToken cancellationToken = default)
     {
         if (remote)
@@ -337,10 +273,6 @@ public sealed class ServiceMaintenance
         return new RestoreResult(safety, head, reindex, notices, restart, report);
     }
 
-    /// <summary>
-    /// Rebuilds the index from the files as they are now and arms the watchers again. Used after a rollback and after a
-    /// failed safety backup, when the index was closed and nothing was replaced. A failed rebuild is noted, not raised.
-    /// </summary>
     private void ReopenIndexAndWatchers(MaintenanceRuntime runtime)
     {
         try
@@ -366,7 +298,6 @@ public sealed class ServiceMaintenance
     }
 }
 
-/// <summary>The parts of the running memory the maintenance operations take apart and rebuild; a reload replaces them.</summary>
 internal sealed record MaintenanceRuntime(
     TacitConfig Config, MemoryIndex Index, VectorSync Vectors, AuxiliaryModels Models, ISourceWatch Sources, ManualBackup Manual, CloudBackup Remote,
     MemorySync Sync);

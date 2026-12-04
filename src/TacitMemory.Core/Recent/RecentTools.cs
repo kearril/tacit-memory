@@ -8,14 +8,8 @@ using TacitMemory.Core.Tools;
 
 namespace TacitMemory.Core.Recent;
 
-/// <summary>
-/// The recent activity side of the memory tools: the <c>write_recent</c> tool, which only adds or rewrites activities.
-/// The workstream list is maintained by the consolidation, which edits <c>workstreams.md</c> directly. Callers serialize writes; this
-/// class assumes it runs one write at a time.
-/// </summary>
 internal sealed class RecentTools(TacitOptions options, TacitConfig config, ChoiceJudge judge, MemoryWriter writer)
 {
-    /// <summary>Every parameter <c>write_recent</c> takes, listed when an unknown one is refused.</summary>
     private const string Parameters = "text, workstream, source, replaces, confirm_no_secret";
 
     private readonly SameTopicCheck _sameTopic = new(config, judge);

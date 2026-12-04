@@ -3,17 +3,8 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Persona;
 
-/// <summary>
-/// Writes candidates into <c>candidates.md</c> line by line, so every other byte stays as the user left it. Sections are
-/// found by the headings <see cref="CandidatesDocument"/> reads. A missing candidates heading is restored
-/// before the rejection list, or at the end of the file when there is none.
-/// </summary>
 internal static class CandidatesFile
 {
-    /// <summary>
-    /// Appends a candidate at the end of the candidates section: its text as a <c>###</c> heading, the section it belongs to,
-    /// the scope line when the scope is not global, and its first occurrence. Returns the new text.
-    /// </summary>
     public static string AppendCandidate(
         string existing, string title, PersonaSection section, PersonaScope scope, DateOnly day, string source)
     {
@@ -55,11 +46,6 @@ internal static class CandidatesFile
         return string.Concat(lines.Select(line => line + "\n"));
     }
 
-    /// <summary>
-    /// Appends an occurrence record to the candidate titled <paramref name="title"/> of <paramref name="section"/> and
-    /// <paramref name="scope"/> in the candidates section, after its last header or record line. Returns the new text, or
-    /// <c>null</c> when no such candidate exists.
-    /// </summary>
     public static string? AppendOccurrence(
         string existing, string title, PersonaSection section, PersonaScope scope, DateOnly day, string source)
     {
@@ -122,7 +108,6 @@ internal static class CandidatesFile
         return null;
     }
 
-    /// <summary>An occurrence record: the day and the user's own words.</summary>
     private static string Occurrence(DateOnly day, string source) =>
         $"- {day:yyyy-MM-dd} {StructureWords.Quote}「{source}」";
 }

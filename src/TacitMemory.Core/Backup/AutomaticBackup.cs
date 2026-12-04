@@ -8,27 +8,16 @@ using TacitMemory.Core.Maintenance;
 
 namespace TacitMemory.Core.Backup;
 
-/// <summary>
-/// The daily automatic backup. After a successful write, if <c>TACIT_HOME/backups/</c> holds no automatic backup for
-/// today, it packs the memory repository and the config files through <see cref="BackupArchive"/>, then keeps only the
-/// newest <c>backup.keep</c> automatic backups. It runs in the background as a write-slot task of the
-/// <see cref="MaintenanceGate"/>: a write that arrives meanwhile waits for it, so the pack never reads a file a write
-/// is replacing or a git lock a write holds. A failure only tells the user, and never changes the write that triggered
-/// it. Manual and pre-restore backups are never pruned here.
-/// </summary>
 internal sealed partial class AutomaticBackup(TacitOptions options, TacitConfig config, ServiceLog log, MaintenanceGate gate)
 {
     private readonly string _directory = Path.Combine(options.TacitHome, "backups");
 
     private readonly BackupArchive _archive = new(options, config);
 
-    /// <summary>The last scheduled run. Each run chains onto the one before, so runs never overlap.</summary>
     private Task _completion = Task.CompletedTask;
 
-    /// <summary>Completes when the most recently scheduled run has finished, whether or not it made a backup.</summary>
     internal Task Completion => _completion;
 
-    /// <summary>Starts a backup run in the background and returns at once. Does nothing when backups are off.</summary>
     public void ScheduleIfDue()
     {
         if (config.Backup.Keep == 0)
@@ -36,7 +25,7 @@ internal sealed partial class AutomaticBackup(TacitOptions options, TacitConfig 
         _completion = _completion.ContinueWith(_ => RunIfDueAsync(), TaskScheduler.Default).Unwrap();
     }
 
-    /// <summary>Nothing may escape: nobody awaits this run except tests, and a failure must not disturb anything.</summary>
+    // Never let exceptions escape; nobody awaits this background run except tests.
     private async Task RunIfDueAsync()
     {
         try
@@ -65,7 +54,6 @@ internal sealed partial class AutomaticBackup(TacitOptions options, TacitConfig 
         }
     }
 
-    /// <summary>Deletes the oldest automatic backups beyond <c>backup.keep</c>. File names sort by date.</summary>
     private void Prune()
     {
         var backups = Directory.EnumerateFiles(_directory)

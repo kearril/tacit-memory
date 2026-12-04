@@ -5,17 +5,10 @@ using TacitMemory.Core.Pages;
 
 namespace TacitMemory.Core.Decisions;
 
-/// <summary>What the duplicate check found: the page that already records the matter, or a note for the agent.</summary>
 internal sealed record DuplicateCheck(PageId? Duplicate, string? Note);
 
-/// <summary>
-/// Before a page is created, asks whether a page of the same workstream already records the same matter: the nearest
-/// pages by embedding, plus "none of these", go to the decision model as a choice question. The consolidation asks the same
-/// question about changed pages, so the question and its options are built by the members shared below.
-/// </summary>
 internal sealed class DuplicatePageCheck(TacitConfig config, MemoryIndex index, EmbeddingModel embedding, VectorSync vectors, ChoiceJudge judge)
 {
-    /// <summary>Pages offered besides "none of these"; the decision model takes at most 10 options.</summary>
     public const int OtherOptions = 9;
 
     public const string DecisionDown =
@@ -24,19 +17,15 @@ internal sealed class DuplicatePageCheck(TacitConfig config, MemoryIndex index, 
     public const string EmbeddingDown =
         "Note: the embedding model is unavailable, so whether this page repeats an existing one was not checked.";
 
-    /// <summary>The question's instructions, the same for a new page and for a changed one.</summary>
     public const string Instructions =
         "The state is a new page for a personal memory. Each option is an existing page of the same workstream. "
         + "Choose the option that describes exactly the same issue, bug, decision or subject as the new page. "
         + "If the options only share a product area or component but describe a different matter, choose the none option.";
 
-    /// <summary>The text of the "none of these" option, the same for a new page and for a changed one.</summary>
     public const string NoneText = "None of the existing pages describes the same matter as the new page.";
 
-    /// <summary>Longest description of one candidate.</summary>
     private const int OptionLength = 250;
 
-    /// <summary>Characters taken from the start of each section when summarizing a candidate page.</summary>
     private const int SectionStartLength = 80;
 
     public async Task<DuplicateCheck> RunAsync(PageId id, PageHeader header, IReadOnlyList<PageSectionInput> sections, CancellationToken cancellationToken)
@@ -67,7 +56,6 @@ internal sealed class DuplicatePageCheck(TacitConfig config, MemoryIndex index, 
         return new DuplicateCheck(outcome.Certain, ChoiceJudge.NoteOf(outcome.Reason, embeddingFailed, EmbeddingDown, DecisionDown));
     }
 
-    /// <summary>The new page as the decision model reads it: labels in English, content as written.</summary>
     public static string State(PageHeader header, IReadOnlyList<PageSectionInput> sections)
     {
         var text = new StringBuilder();
@@ -78,10 +66,6 @@ internal sealed class DuplicatePageCheck(TacitConfig config, MemoryIndex index, 
         return text.ToString();
     }
 
-    /// <summary>
-    /// The nearest pages of the same workstream as <paramref name="id"/> by <paramref name="vector"/>: at most
-    /// <see cref="OtherOptions"/>, never the page itself, nearest first.
-    /// </summary>
     public static IReadOnlyList<PageId> Nearest(MemoryIndex index, PageId id, float[] vector) =>
         index.SearchVector(vector, new IndexFilter(id.Workstream, null, null), int.MaxValue)
             .Select(scored => scored.Hit.Source)
@@ -92,7 +76,6 @@ internal sealed class DuplicatePageCheck(TacitConfig config, MemoryIndex index, 
             .OfType<PageId>()
             .ToList();
 
-    /// <summary>The pages as option texts, in order; a page whose file cannot be read is left out.</summary>
     public static IReadOnlyList<(PageId Page, string Text)> Describe(string memoryPath, IEnumerable<PageId> pages)
     {
         var described = new List<(PageId Page, string Text)>();
@@ -102,7 +85,6 @@ internal sealed class DuplicatePageCheck(TacitConfig config, MemoryIndex index, 
         return described;
     }
 
-    /// <summary>One candidate page in a line: title, aliases and the start of each section.</summary>
     private static string? DescribeOne(string memoryPath, PageId page)
     {
         if (PageDocument.TryLoad(memoryPath, page) is not { } document)

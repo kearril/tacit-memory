@@ -11,12 +11,10 @@ using YamlDotNet.RepresentationModel;
 
 namespace TacitMemory.Core.Setup;
 
-/// <summary><c>tacit init</c>: config templates in <c>TACIT_HOME</c> and the memory repository.</summary>
 internal static class Initializer
 {
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
-    /// <summary>The language the caller is asked for when neither the request nor a config names one: there is no config yet.</summary>
     private static MemoryLanguage AskLanguage(InitRequest request) =>
         request.AskLanguage?.Invoke()
         ?? throw new InvalidOperationException("init needs a language: none was given, the config names none, and there is no one to ask.");
@@ -145,7 +143,6 @@ internal static class Initializer
         };
     }
 
-    /// <summary>The address of the remote tacit keeps in the repository at <paramref name="memory"/>; <c>null</c> when it has none.</summary>
     private static async Task<string?> RemoteOfAsync(string memory, MemoryLanguage language, CancellationToken cancellationToken)
     {
         var (code, url, _) = await new GitCli(memory, language).TryRunAsync(cancellationToken, "remote", "get-url", MemorySync.RemoteName);
@@ -158,10 +155,6 @@ internal static class Initializer
     private static TacitException Conflict(MemoryLanguage language, string configPath, string key, string configured, string given) =>
         new(TacitError.ConflictsWithConfig, Messages.ConflictsWithConfig.Format(language, configPath, key, configured, given));
 
-    /// <summary>
-    /// The settings <c>init</c> must honor from an existing <c>config.yaml</c>. Read leniently: anything unreadable counts as
-    /// unset, since validating the config is the service's job.
-    /// </summary>
     private sealed record ExistingConfig(bool Exists, MemoryLanguage? Language, string? MemoryPath, string? SyncRemote)
     {
         private static readonly ExistingConfig Unset = new(true, null, null, null);

@@ -1,18 +1,10 @@
 namespace TacitMemory.Core.Skills;
 
-/// <summary>
-/// The memory skill, <c>TACIT_HOME/skills/tacit-memory/SKILL.md</c>: the frontmatter and the system part, both written
-/// here in English, then the user's writing conventions from <c>prompts/skill.md</c> under a heading of their own.
-/// </summary>
 internal static class MemorySkill
 {
-    /// <summary>The skill's name, which is also its folder's name and the name of the client link.</summary>
     public const string Name = "tacit-memory";
 
-    /// <summary>
-    /// A client may show only about the first 100 characters of a description, or compress it to 160, so the moments to read
-    /// the skill come first.
-    /// </summary>
+    // Clients often truncate skill descriptions around 100-160 chars, so put trigger conditions first.
     private const string Description =
         "Read before writing or changing any memory, and again after a write_* tool refuses. Explains how each kind is written.";
 
@@ -24,7 +16,6 @@ internal static class MemorySkill
         The user's writing conventions below take precedence over the advice above, but they do not change how the tools are called.
         """;
 
-    /// <summary>The system part: the writing guidance in English, the same in every skill; <c>show</c> prints it alone.</summary>
     internal const string SystemPart = """
         # Writing memory
 
@@ -130,7 +121,6 @@ internal static class MemorySkill
         - A refusal about a red line or a conflicting persona entry is for the user to decide: ask them before changing the persona.
         """;
 
-    /// <summary>The whole file: frontmatter, the generated note, the system part, and the user's section when there is one.</summary>
     public static string Compose(string? userConventions)
     {
         var parts = new List<string>

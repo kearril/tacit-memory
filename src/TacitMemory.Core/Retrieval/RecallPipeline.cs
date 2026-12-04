@@ -7,48 +7,34 @@ using TacitMemory.Core.Pages;
 
 namespace TacitMemory.Core.Retrieval;
 
-/// <summary>Values that replace the retrieval config for one search; <c>null</c> keeps the configured value.</summary>
 internal sealed record RetrievalOverrides(double? MinRerankScore = null, int? TopK = null, int? Candidates = null);
 
-/// <summary>What became of a retrieval unit in a search.</summary>
 public enum UnitFate
 {
-    /// <summary>The result the unit belongs to was shown.</summary>
     Shown,
 
-    /// <summary>The unit passed every stage, but <c>topK</c> results were shown before its result was reached.</summary>
     BeyondTopK,
 
-    /// <summary>The unit's group fell below the relative-to-best score cutoff of the top shown result.</summary>
     BelowRelativeFloor,
 
-    /// <summary>The activity or summary group exceeded the activity slot cap while detail pages qualified.</summary>
     BeyondActivityCap,
 
-    /// <summary>The unit scored below the minimum relevance floor.</summary>
     BelowThreshold,
 
-    /// <summary>The unit ranked after the candidates kept by fusion, so the reranker never saw it.</summary>
     BeyondCandidates,
 
-    /// <summary>The unit's page could no longer be read when its result was reached, so it was left out and the next result took its place.</summary>
     Unreadable,
 }
 
-/// <summary>How a retrieval unit entered the candidate pool.</summary>
 public enum GraphOrigin
 {
-    /// <summary>Matched directly by full-text and/or vector search.</summary>
     None,
 
-    /// <summary>Injected by chasing active replacements of a superseded seed page.</summary>
     Supersedes,
 
-    /// <summary>Injected as a 1-hop <c>related</c> neighbor of a seed page.</summary>
     Related,
 }
 
-/// <summary>One retrieval unit as a search saw it, stage by stage. Ranks are 1-based.</summary>
 internal sealed record UnitTrace(
     IndexHit Hit,
     int? FullTextRank,
@@ -64,13 +50,8 @@ internal sealed record UnitTrace(
     double? FinalScore = null,
     bool Overturned = false);
 
-/// <summary>How one model took part in a search.</summary>
 internal sealed record ModelStage(bool Configured, bool Answered, bool CoolingDown, TimeSpan? Elapsed);
 
-/// <summary>
-/// A result as the agent sees it: its number and the units it is made of, best first. A page's result also carries its
-/// title, shown sections, type, overturned state and active replacement IDs.
-/// </summary>
 internal sealed record ShownResult(
     int Number,
     IReadOnlyList<IndexHit> Units,
@@ -80,10 +61,6 @@ internal sealed record ShownResult(
     bool Overturned = false,
     IReadOnlyList<string>? SupersededBy = null);
 
-/// <summary>
-/// A whole search, stage by stage: the values it ran with, how each model took part, every unit either search returned and
-/// what became of it, the results shown, and the text <c>recall</c> answers with.
-/// </summary>
 internal sealed record RecallTrace(
     FullTextMethod FullText,
     ModelStage Embedding,
@@ -96,16 +73,9 @@ internal sealed record RecallTrace(
     IReadOnlyList<string> Notes,
     string Text)
 {
-    /// <summary>The units of the shown results: <c>recall</c> counts a return for each.</summary>
     public IEnumerable<IndexHit> Returned => Results.SelectMany(result => result.Units);
 }
 
-/// <summary>
-/// The search behind <c>recall</c> and the recall trace: full text and vector search, reciprocal rank fusion, bounded
-/// 1-hop page-graph expansion, reranking, white-box post-rerank adjustments, two-layer gating, grouping into results
-/// and the text the agent reads. It counts nothing and never changes a file; the caller decides whether the shown units
-/// count as returned.
-/// </summary>
 internal sealed class RecallPipeline(
     TacitConfig config,
     MemoryIndex index,
@@ -114,56 +84,40 @@ internal sealed class RecallPipeline(
     VectorSync vectors,
     Func<DateOnly> today)
 {
-    /// <summary>The answer when nothing matches; also a plain result, not an error.</summary>
     public const string NoMemory = "No relevant memory.";
 
     public const string EmbeddingDown =
         "Note: the embedding model is unavailable, so these results come from full-text search only and may miss differently worded memories.";
 
-    /// <summary>Added when the reranker cannot score; the fusion order is kept and no minimum score applies.</summary>
     public const string RerankerDown =
         "Note: the reranker model is unavailable, so these results keep the fusion order and no minimum score applies.";
 
-    /// <summary>The minimum rerank score when the config sets none; units scored below it are not shown.</summary>
     internal const double DefaultMinRerankScore = 0.20;
 
-    /// <summary>How many sections a page that matched only on its title or aliases shows.</summary>
     private const int PageLevelSections = 2;
 
-    /// <summary>The usual constant of reciprocal rank fusion; it damps the weight of the very top ranks.</summary>
     private const int RrfK = 60;
 
-    /// <summary>Maximum number of distinct seed pages taken from top fused hits for 1-hop graph expansion.</summary>
     private const int MaxSeedPages = 5;
 
-    /// <summary>Maximum number of units injected by active-replacement chasing.</summary>
     private const int MaxSupersedesUnits = 8;
 
-    /// <summary>Maximum number of units injected from 1-hop <c>related</c> neighbors.</summary>
     private const int MaxRelatedUnits = 6;
 
-    /// <summary>Fraction of a superseded page's score inherited by its active replacement.</summary>
     private const double ReplacementInheritanceFactor = 0.85;
 
-    /// <summary>Mild demotion applied to effectively overturned or superseded pages.</summary>
     private const double OverturnedMultiplier = 0.70;
 
-    /// <summary>Type prior applied to activities and summaries in general searches.</summary>
     private const double ActivityTypePrior = 0.80;
 
-    /// <summary>Floor of the gentle recency factor for old activities and summaries.</summary>
     private const double ActivityRecencyFloor = 0.70;
 
-    /// <summary>Decaying portion of the activity recency factor (floor + span = 1.0 on day 0).</summary>
     private const double ActivityRecencySpan = 0.30;
 
-    /// <summary>Half-life in days of the gentle recency decay for activities and summaries.</summary>
     private const double ActivityHalfLifeDays = 90.0;
 
-    /// <summary>Relative-to-best score cutoff applied to result groups after the top result when reranked.</summary>
     private const double RelativeCutoffRatio = 0.30;
 
-    /// <summary>Maximum number of neighbor entries listed in a page's <c>Links:</c> footer.</summary>
     private const int MaxLinkHints = 5;
 
     public async Task<RecallTrace> RunAsync(RecallSearch search, CancellationToken cancellationToken)
@@ -284,7 +238,6 @@ internal sealed class RecallPipeline(
         return new RecallTrace(fullText.Method, embeddingStage, rerankerStage, floor, topK, candidates, traces, results, notes, text.TrimEnd());
     }
 
-    /// <summary>A unit after fusion (and optional 1-hop graph expansion), with what each search said about it.</summary>
     private sealed record FusedUnit(
         IndexHit Hit,
         int? FullTextRank,
@@ -298,7 +251,6 @@ internal sealed class RecallPipeline(
 
     private sealed record LoadedGroup(CandidateGroup Group, PageId? PageId, PageDocument? Document);
 
-    /// <summary>Reciprocal rank fusion: each list adds 1 / (k + rank) to a unit's score. Every unit is kept, best first.</summary>
     private static List<FusedUnit> Fuse(IReadOnlyList<IReadOnlyList<ScoredHit>> lists)
     {
         var units = new Dictionary<IndexHit, FusedUnit>();
@@ -316,11 +268,6 @@ internal sealed class RecallPipeline(
         return units.Values.OrderByDescending(unit => unit.Rrf).ToList();
     }
 
-    /// <summary>
-    /// Selects the top <paramref name="candidates"/> fused units and runs bounded 1-hop graph expansion from up to
-    /// <see cref="MaxSeedPages"/> distinct seed pages: chasing superseded seeds to their active replacements and pulling
-    /// bounded 1-hop <c>related</c> neighbors under the active <paramref name="filter"/>.
-    /// </summary>
     private (List<FusedUnit> AllUnits, List<FusedUnit> Kept) ExpandCandidates(List<FusedUnit> fused, int candidates, IndexFilter filter)
     {
         var allUnits = new List<FusedUnit>(fused);
@@ -468,10 +415,7 @@ internal sealed class RecallPipeline(
         return (allUnits, kept);
     }
 
-    /// <summary>
-    /// When a superseded page cleared the raw relevance floor, lets its active replacement inherit a floor score on its
-    /// best unit so queries phrased in legacy vocabulary surface the active design ahead of the overturned page.
-    /// </summary>
+    // Inherit a floor score onto active replacements so queries using legacy terms surface the current design.
     private static void ApplyReplacementInheritance(
         List<IndexHit> kept,
         Dictionary<IndexHit, double> baseScoreOf,
@@ -533,10 +477,6 @@ internal sealed class RecallPipeline(
         return ActivityRecencyFloor + ActivityRecencySpan * Math.Exp(-Math.Log(2) * ageDays / ActivityHalfLifeDays);
     }
 
-    /// <summary>
-    /// Applies Layer 2 gating (relative-to-best cutoff when reranked, and activity slot cap in general searches when
-    /// pages qualify), then renders the final results with type/overturned headers and concise <c>Links:</c> hints.
-    /// </summary>
     private (
         string Text,
         List<ShownResult> Results,
@@ -721,7 +661,6 @@ internal sealed class RecallPipeline(
 
     private static bool IsActivityUnit(IndexHit hit) => hit.Kind is UnitKinds.Activity or UnitKinds.Summary;
 
-    /// <summary>Hits of one activity or summary are one result each; the hits of a page's sections share the page's result.</summary>
     private static (string Source, string? Code, string? Text) GroupKey(IndexHit hit) =>
         IsActivityUnit(hit) ? (hit.Source, hit.Code, hit.Text) : (hit.Source, null, null);
 }

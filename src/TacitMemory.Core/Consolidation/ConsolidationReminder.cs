@@ -1,17 +1,7 @@
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The consolidation reminder the server instructions end with. When a consolidation is due (see
-/// <see cref="ConsolidationSummary.IsDue"/>) it says how long ago the last consolidation was, how many weeks wait for a summary,
-/// how many candidates there are, how many format problems there are and whether the workstream is empty. Every count comes
-/// from <see cref="ConsolidationSummary"/>, which asks no model, so building the reminder never calls one.
-/// </summary>
 internal static class ConsolidationReminder
 {
-    /// <summary>The reminder text, or null when no consolidation is due.</summary>
-    /// <remarks>
-    /// The reminder is advice, so a repository that cannot be read gives no reminder rather than stopping the service.
-    /// </remarks>
     public static async Task<string?> RenderAsync(TacitConfig config, DateOnly today, CancellationToken cancellationToken)
     {
         try

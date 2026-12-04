@@ -6,13 +6,8 @@ using TacitMemory.Core.Retrieval;
 
 namespace TacitMemory.Core.Pages;
 
-/// <summary>
-/// The detail pages for the memory page, read from the files as they are now. The index follows each file first, so the
-/// section dates and counts are current; nothing is counted.
-/// </summary>
 internal static class PageBrowse
 {
-    /// <summary>Every page file under the pages folder whose name is a page ID, ordered by ID.</summary>
     public static PageList List(TacitConfig config, MemoryIndex index)
     {
         var uses = index.PageUsages().ToDictionary(row => row.Page, row => row.Count, StringComparer.Ordinal);
@@ -43,11 +38,6 @@ internal static class PageBrowse
         return new PageList(pages);
     }
 
-    /// <summary>The page <paramref name="workstream"/>/<paramref name="slug"/>.</summary>
-    /// <exception cref="TacitException">
-    /// <see cref="TacitError.RequestInvalid"/> when the two do not make a page ID; <see cref="TacitError.MemoryNotFound"/>
-    /// when there is no such page.
-    /// </exception>
     public static PageView Read(TacitConfig config, MemoryIndex index, MemoryReader reader, string workstream, string slug)
     {
         var raw = $"{workstream}/{slug}";

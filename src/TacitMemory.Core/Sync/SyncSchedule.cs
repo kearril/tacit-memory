@@ -5,12 +5,6 @@ using TacitMemory.Core.Maintenance;
 
 namespace TacitMemory.Core.Sync;
 
-/// <summary>
-/// The syncs nobody waits for: the one after a write, which pushes it, and the timed one every <c>sync.pullMinutes</c>,
-/// which brings the other machine's commits and pushes what an earlier sync could not. Each runs in the background as a
-/// write-slot task of the <see cref="MaintenanceGate"/>, one at a time; a sync asked for while another waits to start is
-/// the same sync, so a burst of writes leads to one. Belongs to one runtime: a reload makes a new one.
-/// </summary>
 internal sealed class SyncSchedule : IDisposable
 {
     private readonly MemorySync _sync;
@@ -46,7 +40,6 @@ internal sealed class SyncSchedule : IDisposable
         }
     }
 
-    /// <summary>Completes when the syncs scheduled so far have run.</summary>
     public Task Completion
     {
         get
@@ -56,7 +49,6 @@ internal sealed class SyncSchedule : IDisposable
         }
     }
 
-    /// <summary>Starts a sync in the background and returns at once; does nothing while the sync is off.</summary>
     public void Schedule(SyncTrigger trigger)
     {
         if (!_sync.Enabled)
@@ -70,7 +62,7 @@ internal sealed class SyncSchedule : IDisposable
         }
     }
 
-    /// <summary>Nothing may escape: nobody awaits this run except tests, and a failure must not disturb anything.</summary>
+    // Never let exceptions escape; nobody awaits this background run except tests.
     private async Task RunAsync(SyncTrigger trigger)
     {
         try

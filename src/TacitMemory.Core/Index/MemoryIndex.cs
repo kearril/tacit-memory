@@ -15,73 +15,40 @@ using TacitMemory.Core.Recent;
 
 namespace TacitMemory.Core.Index;
 
-/// <summary>A unit of the index that matched a query.</summary>
-/// <param name="Id">The unit's row ID; the usage statistics count returns by it.</param>
-/// <param name="Source">The source the unit hangs off: a detail page's ID, a month file's path, or the path of a persona file.</param>
-/// <param name="Kind">The unit's kind, one of the values in <see cref="UnitKinds"/>.</param>
-/// <param name="Section">The section name, or for a persona unit the name of the persona section it belongs to; <c>week</c> or <c>month</c> for a summary; for an activity the machine its source comment names; <c>null</c> for the title and aliases and for an activity without a machine.</param>
-/// <param name="Text">The indexed text of the unit: a section's name and body, the title and aliases, or an activity's body.</param>
-/// <param name="Workstream">The unit's workstream; empty when an activity has none.</param>
-/// <param name="Date">An activity's day as yyyy-MM-dd; <c>null</c> for pages.</param>
-/// <param name="Code">An activity's short code; <c>null</c> for pages.</param>
-/// <param name="Passage">
-/// The text the embedding model and the reranker read: a section's page title, name and body; the indexed text for the
-/// other kinds of unit.
-/// </param>
 internal sealed record IndexHit(long Id, string Source, string Kind, string? Section, string Text, string Workstream, string? Date, string? Code, string Passage);
 
-/// <summary>A judgment unit a judgment compares a new text with: its kind, the persona section it belongs to, and its text.</summary>
-/// <param name="Kind">The unit's kind, one of the values in <see cref="UnitKinds"/>.</param>
-/// <param name="Section">The persona section the unit belongs to; <c>null</c> when the stored name is none of the four.</param>
-/// <param name="Text">The unit's text, as the judgment compares it.</param>
-/// <param name="Scope">The scope the unit's entry is in: global, or the workstream or domain of its block.</param>
 internal sealed record JudgmentHit(string Kind, PersonaSection? Section, string Text, PersonaScope Scope);
 
-/// <summary>
-/// Filters applied before matching; dates are inclusive and compared with each unit's own first and last dates.
-/// <paramref name="Activities"/> keeps only activities (<c>true</c>) or only pages (<c>false</c>); <c>null</c> keeps both.
-/// </summary>
 internal sealed record IndexFilter(string? Workstream, DateOnly? From, DateOnly? To, bool? Activities = null);
 
-/// <summary>A unit a search returned, with the score the search ordered it by: BM25 (lower is better) or cosine distance; <c>null</c> when the search had none.</summary>
 internal sealed record ScoredHit(IndexHit Hit, double? Score);
 
-/// <summary>How a full-text search matched the query.</summary>
 public enum FullTextMethod
 {
-    /// <summary>The query's words, character pairs and single characters matched through the full-text index, ranked by BM25.</summary>
     Phrase,
 
-    /// <summary>The query held nothing to search for.</summary>
     None,
 }
 
-/// <summary>The units a full-text search returned, best first, and how it matched.</summary>
 internal sealed record FullTextSearch(FullTextMethod Method, IReadOnlyList<ScoredHit> Hits);
 
-/// <summary>A unit that has no vector yet, with the passage to embed.</summary>
 internal sealed record PendingUnit(long Id, string Passage);
 
-/// <summary>What the index holds: its files, its units and the units that have a vector.</summary>
 internal sealed record IndexCounts(int Files, int Units, int Vectors);
 
-/// <summary>A page with the total of its units' returns and the last day one was returned, as yyyy-MM-dd or <c>null</c>.</summary>
 internal sealed record PageUsageRow(string Page, long Count, string? Last);
 
-/// <summary>The kinds of directed edge stored in <c>page_links</c>.</summary>
 internal static class PageLinkKinds
 {
     public const string Related = "related";
     public const string Supersedes = "supersedes";
 }
 
-/// <summary>Indexed metadata of a detail page: its valid type, whether its own <c>## Overturned</c> section is non-empty, and existing pages that supersede it.</summary>
 internal sealed record PageGraphInfo(string Page, string? PageType, bool HasOverturned, IReadOnlyList<string> SupersededBy)
 {
     public bool Overturned => HasOverturned || SupersededBy.Count > 0;
 }
 
-/// <summary>The relationship direction of a direct page neighbor shown in the <c>Links:</c> footer.</summary>
 internal enum PageLinkDirection
 {
     SupersededBy,
@@ -89,61 +56,39 @@ internal enum PageLinkDirection
     Related,
 }
 
-/// <summary>A direct neighbor of a detail page for the <c>Links:</c> footer.</summary>
 internal sealed record PageNeighbor(string Page, PageLinkDirection Direction, string? PageType, bool Overturned);
 
-/// <summary>The kinds of source the index holds.</summary>
 internal static class SourceKinds
 {
-    /// <summary>A detail page under <c>pages/</c>.</summary>
     public const string Page = "page";
 
-    /// <summary>A month file of the recent activity log, under <c>recent/</c>.</summary>
     public const string ActivityRecord = "activity";
 
-    /// <summary><c>persona.md</c>: its entries are indexed for judgments only.</summary>
     public const string Persona = "persona";
 
-    /// <summary><c>candidates.md</c>: its candidates are indexed for judgments only.</summary>
     public const string Candidates = "candidates";
 }
 
-/// <summary>The kinds of unit a source holds.</summary>
 internal static class UnitKinds
 {
-    /// <summary>A section of a detail page.</summary>
     public const string Section = "section";
 
-    /// <summary>The title and aliases of a detail page: the page-level clue.</summary>
     public const string Clue = "clue";
 
-    /// <summary>A dated line of a month file of the recent activity log.</summary>
     public const string Activity = "activity";
 
-    /// <summary>A summary line of the <c>## Summary</c> section of a month file: a retrieval unit of the activity kind.</summary>
     public const string Summary = "summary";
 
-    /// <summary>An entry of <c>persona.md</c>; indexed for judgments only, never returned by search.</summary>
     public const string PersonaEntry = "persona";
 
-    /// <summary>A candidate of <c>candidates.md</c>, named by its text; indexed for judgments only.</summary>
     public const string Candidate = "candidate";
 
-    /// <summary>A candidate in the rejection list of <c>candidates.md</c>; indexed for judgments only.</summary>
     public const string RejectedCandidate = "rejected";
 }
 
-/// <summary>
-/// The derived index of memory sources in <c>.cache/index.db</c>. A source is an indexed file: a detail page, a month
-/// file of the activity log, or one of the two persona files. One row per source with its file hash; one unit per
-/// section and one for the title and aliases of a page, one per dated line and one per summary line of a month file, and one per entry of
-/// <c>persona.md</c> or candidate of <c>candidates.md</c>, each carrying its kind, workstream and dates. Persona units
-/// serve judgments only. An FTS5 table over the units and a table of their vectors, compared by cosine distance in code.
-/// It can be deleted at any time and is rebuilt from the Markdown files. One connection, used by one caller at a time.
-/// </summary>
 internal sealed class MemoryIndex : IDisposable
 {
-    /// <summary>Bump when the tables change; an index with another version is deleted and rebuilt.</summary>
+    // Bump on schema changes; mismatches trigger automatic delete-and-rebuild.
     private const string SchemaVersion = "13";
 
     // Persona units serve judgments only: no search returns them.
@@ -155,10 +100,8 @@ internal sealed class MemoryIndex : IDisposable
         AND u.kind NOT IN ('{UnitKinds.PersonaEntry}', '{UnitKinds.Candidate}', '{UnitKinds.RejectedCandidate}')
         """;
 
-    /// <summary>Every kind of judgment unit: the persona entries, the candidates and the rejected candidates.</summary>
     private static readonly string[] JudgmentKinds = [UnitKinds.PersonaEntry, UnitKinds.Candidate, UnitKinds.RejectedCandidate];
 
-    /// <summary>The columns every search reads into an <see cref="IndexHit"/>.</summary>
     private const string HitColumns = "u.id AS Id, u.source_id AS Source, u.kind AS Kind, u.section AS Section, u.raw AS Text, u.workstream AS Workstream, u.first AS Date, u.code AS Code, u.passage AS Passage";
 
     private readonly string _memoryPath;
@@ -166,29 +109,17 @@ internal sealed class MemoryIndex : IDisposable
     private readonly string? _embeddingModel;
     private readonly Lock _gate = new();
 
-    /// <summary>Set when a background sync gave up; the next search syncs every file first.</summary>
     private volatile bool _possiblyStale;
 
-    /// <summary>Set whenever a unit is added or vectors are dropped; cleared once a check confirms every unit has a vector.</summary>
     private bool _possiblyPendingVectors = true;
     private readonly HashSet<string> _skipped = new(StringComparer.Ordinal);
     private readonly Func<DateOnly> _today;
     private readonly Func<IReadOnlyDictionary<string, DateOnly>> _commitDays;
     private IReadOnlyDictionary<string, DateOnly>? _commitDayCache;
 
-    /// <summary>
-    /// Set when the index was created empty, so the next <see cref="SyncAll"/> is a full build: a section it meets for the
-    /// first time then takes the date of its file's last commit instead of today.
-    /// </summary>
     private bool _fullBuild;
     private SqliteConnection _connection;
 
-    /// <param name="embeddingModel">
-    /// The configured embedding model, or <c>null</c> when none is configured. Vectors made by another model are dropped. With
-    /// none configured, the stored vectors and the model name they were made by are kept as they are.
-    /// </param>
-    /// <param name="today">The local date today, which a section changed now carries.</param>
-    /// <param name="commitDays">The last commit date of each page file, keyed by relative path; asked for once per full build.</param>
     public MemoryIndex(
         string memoryPath, string? embeddingModel,
         Func<DateOnly> today, Func<IReadOnlyDictionary<string, DateOnly>> commitDays)
@@ -207,7 +138,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>Files that are not UTF-8 and so are not indexed, relative to the memory repository.</summary>
     public IReadOnlyList<string> SkippedFiles
     {
         get
@@ -217,7 +147,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>The length of the stored vectors; <c>null</c> before the embedding model has answered once.</summary>
     public int? Dimension
     {
         get
@@ -227,10 +156,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>
-    /// Brings every page, activity month file and persona file in line with its file: new and changed files are indexed,
-    /// deleted ones removed.
-    /// </summary>
     public void SyncAll()
     {
         lock (_gate)
@@ -262,16 +187,8 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>
-    /// Marks the index as possibly behind its files: a background sync gave up, and no change may come to start another. It
-    /// is kept in memory only, as a restart syncs every file anyway.
-    /// </summary>
     public void MarkPossiblyStale() => _possiblyStale = true;
 
-    /// <summary>
-    /// Syncs every file when a background sync gave up since the last full sync, so a search does not read what the files no
-    /// longer say. A file still held leaves the mark for the next search.
-    /// </summary>
     public void SyncAllIfStale()
     {
         if (!_possiblyStale)
@@ -286,11 +203,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>
-    /// Brings <c>persona.md</c> and <c>candidates.md</c> in line with their files: their units are rebuilt when a hash
-    /// changed. A judgment that offers these entries calls it before its question is prepared, and a consolidation once before
-    /// its judgments, so they see the latest text; the write path calls it after each write, so the next read does.
-    /// </summary>
     public void SyncJudgments()
     {
         lock (_gate)
@@ -300,7 +212,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>Brings the activity month files in line with their files. The write path calls it so a new activity is searchable at once.</summary>
     public void SyncActivities()
     {
         lock (_gate)
@@ -316,7 +227,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>Brings one page in line with its file, which may have been deleted.</summary>
     public void SyncPage(PageId id)
     {
         lock (_gate)
@@ -333,7 +243,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>Existing pages whose header lists <paramref name="page"/> in <c>supersedes</c>, ordered by ID.</summary>
     public IReadOnlyList<string> SupersededBy(string page)
     {
         lock (_gate)
@@ -343,7 +252,6 @@ internal sealed class MemoryIndex : IDisposable
                 new { page, kind = PageLinkKinds.Supersedes, sourceKind = SourceKinds.Page }).ToList();
     }
 
-    /// <summary>Every page ID that is listed in <c>supersedes</c> by at least one existing page.</summary>
     public HashSet<string> SupersededPages()
     {
         lock (_gate)
@@ -354,7 +262,6 @@ internal sealed class MemoryIndex : IDisposable
                 .ToHashSet(StringComparer.Ordinal);
     }
 
-    /// <summary>Indexed metadata and effective overturned status for each existing page in <paramref name="pages"/>.</summary>
     public IReadOnlyDictionary<string, PageGraphInfo> PageInfos(IReadOnlyCollection<string> pages)
     {
         if (pages.Count == 0)
@@ -386,10 +293,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>
-    /// Resolves active (non-overturned) terminal replacement pages for each superseded page in <paramref name="pages"/>,
-    /// walking incoming <c>supersedes</c> edges with cycle protection.
-    /// </summary>
     public IReadOnlyDictionary<string, IReadOnlyList<string>> ActiveReplacementsOf(IReadOnlyCollection<string> pages)
     {
         if (pages.Count == 0)
@@ -453,10 +356,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>
-    /// Bidirectional 1-hop <c>related</c> neighbors of <paramref name="seedPages"/> that exist in the index and are not
-    /// among the seeds themselves, ordered by seed priority then neighbor ID.
-    /// </summary>
     public IReadOnlyList<string> RelatedNeighborsOf(IReadOnlyCollection<string> seedPages)
     {
         if (seedPages.Count == 0)
@@ -508,11 +407,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>
-    /// Direct existing neighbors of each page in <paramref name="pages"/>, prioritized as <see cref="PageLinkDirection.SupersededBy"/>,
-    /// <see cref="PageLinkDirection.Supersedes"/>, then bidirectional <see cref="PageLinkDirection.Related"/>, with each
-    /// neighbor's page type and effective overturned status.
-    /// </summary>
     public IReadOnlyDictionary<string, IReadOnlyList<PageNeighbor>> DirectLinksOf(IReadOnlyCollection<string> pages)
     {
         if (pages.Count == 0)
@@ -605,7 +499,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>Indexed units belonging to <paramref name="pages"/> that satisfy <paramref name="filter"/>, ordered by page and ordinal.</summary>
     public IReadOnlyList<IndexHit> UnitsForPages(IReadOnlyCollection<string> pages, IndexFilter filter)
     {
         if (pages.Count == 0)
@@ -625,7 +518,7 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>Runs a query over bounded chunks of string keys so SQLite's parameter limit is never exceeded even when a query binds the chunk twice.</summary>
+    // Chunk IN-clauses to stay below SQLite's parameter limit even when a query binds the chunk twice.
     private static List<TRow> QueryInChunks<TRow>(List<string> keys, Func<IReadOnlyList<string>, IEnumerable<TRow>> query)
     {
         const int chunkSize = 400;
@@ -642,7 +535,6 @@ internal sealed class MemoryIndex : IDisposable
         return results;
     }
 
-    /// <summary>Whether the index has any page in the same workstream as <paramref name="except"/> other than <paramref name="except"/> itself.</summary>
     public bool HasOtherPagesInWorkstream(PageId except)
     {
         lock (_gate)
@@ -651,9 +543,6 @@ internal sealed class MemoryIndex : IDisposable
                 new { kind = SourceKinds.Page, workstream = except.Workstream, id = except.ToString() }) > 0;
     }
 
-    /// <summary>
-    /// The best <paramref name="limit"/> units for <paramref name="query"/> by full text, best first, each with its BM25 value.
-    /// </summary>
     public FullTextSearch Search(string query, IndexFilter filter, int limit)
     {
         if (IndexText.ForQuery(query) is not { } match)
@@ -670,10 +559,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>
-    /// The <paramref name="limit"/> units nearest to <paramref name="vector"/> by cosine distance, best first, each with its
-    /// distance; empty when no vectors of that length are stored.
-    /// </summary>
     public IReadOnlyList<ScoredHit> SearchVector(float[] vector, IndexFilter filter, int limit)
     {
         if (limit <= 0)
@@ -707,12 +592,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>
-    /// The <paramref name="limit"/> judgment units (persona entries, candidates and rejected candidates) of the sources of
-    /// the given kinds nearest to <paramref name="vector"/>, best first; empty when no vectors of that length are stored.
-    /// <paramref name="scopes"/> keeps only the units in those scopes; <c>null</c> keeps every scope.
-    /// Judgment units never reach a search; this is the only way to read them back, for judgments.
-    /// </summary>
     public IReadOnlyList<JudgmentHit> SearchJudgments(
         float[] vector,
         IReadOnlyCollection<string> sourceKinds,
@@ -769,13 +648,8 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>A judgment unit as a search reads it: its ID, kind, stored section and scope names, and text.</summary>
     private sealed record JudgmentRow(long Id, string Kind, string? Section, string Text, string? Scope);
 
-    /// <summary>
-    /// Streams <c>(id, embedding)</c> rows directly from SQLite (ordered by <c>u.id</c>) using zero-copy BLOB spans and
-    /// keeps only the <paramref name="limit"/> nearest IDs by cosine distance, best first; equal distances keep ascending ID order.
-    /// </summary>
     private (long Id, double Distance)[] NearestIds(string sql, Action<sqlite3_stmt> bind, float[] query, int limit)
     {
         var db = _connection.Handle ?? throw new InvalidOperationException("Index database connection is not open.");
@@ -853,7 +727,7 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>Orders larger distance (or larger ID on tie) first so a min-heap keeps the worst retained entry at its root.</summary>
+    // Max-distance-first comparator so a min-heap keeps the worst retained hit at the root.
     private sealed class WorstFirstComparer : IComparer<(double Distance, long Id)>
     {
         public static readonly WorstFirstComparer Instance = new();
@@ -865,10 +739,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>
-    /// One minus the cosine similarity between an unnormalized stored vector and a unit-length query vector.
-    /// A zero stored vector is at distance 1. Falls back to scalar double accumulation if float32 squaring overflows.
-    /// </summary>
     private static double CosineDistanceWithUnitQuery(ReadOnlySpan<float> stored, ReadOnlySpan<float> queryUnit)
     {
         var length = Math.Min(stored.Length, queryUnit.Length);
@@ -920,7 +790,7 @@ internal sealed class MemoryIndex : IDisposable
             : 1 - dot / Math.Sqrt(storedNormSq);
     }
 
-    /// <summary>Hydrates unit rows by ID in bounded chunks so large <c>limit</c> values never hit SQLite's parameter limit.</summary>
+    // Chunk ID lookups to stay below SQLite's parameter limit.
     private Dictionary<long, TRow> HydrateById<TRow>(string sql, long[] ids, Func<TRow, long> idOf)
     {
         const int chunkSize = 500;
@@ -972,10 +842,8 @@ internal sealed class MemoryIndex : IDisposable
             BindTextOrNull(stmt, $"@{prefix}{index++}", value);
     }
 
-    /// <summary>The persona section a stored section name stands for; <c>null</c> when it is none of the four.</summary>
     private static PersonaSection? PersonaSectionNamed(string? name) => Enum.TryParse<PersonaSection>(name, out var section) ? section : null;
 
-    /// <summary>Whether any judgment unit of the sources of the given kinds is indexed, with or without a vector yet.</summary>
     public bool HasJudgments(IReadOnlyCollection<string> sourceKinds)
     {
         lock (_gate)
@@ -984,7 +852,6 @@ internal sealed class MemoryIndex : IDisposable
                 new { sourceKinds = sourceKinds.ToList() }) > 0;
     }
 
-    /// <summary>The probabilities cached for a question, by option key; <c>null</c> when the question has not been answered.</summary>
     public IReadOnlyDictionary<string, double>? CachedJudgment(string cacheKey)
     {
         lock (_gate)
@@ -994,7 +861,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>Caches the probabilities the decision model answered for a question, as answered: thresholds apply when they are read.</summary>
     public void StoreJudgment(string cacheKey, IReadOnlyDictionary<string, double> probabilities, DateTimeOffset writtenAt)
     {
         lock (_gate)
@@ -1004,7 +870,6 @@ internal sealed class MemoryIndex : IDisposable
                 new { cacheKey, probabilities = JsonSerializer.Serialize(probabilities.ToDictionary(), CoreJson.Default.DictionaryStringDouble), written = writtenAt.ToString("O", CultureInfo.InvariantCulture) });
     }
 
-    /// <summary>Whether any indexed unit still needs a vector; avoids scanning the index once every unit has one.</summary>
     public bool HasPendingVectors()
     {
         lock (_gate)
@@ -1019,7 +884,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>Up to <paramref name="limit"/> units that still need a vector.</summary>
     public IReadOnlyList<PendingUnit> PendingUnits(int limit)
     {
         lock (_gate)
@@ -1033,10 +897,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>
-    /// Stores vectors for units that still exist with the same passage. Vectors of another length than the stored ones
-    /// mean the model changed: every stored vector is dropped and the new length recorded.
-    /// </summary>
     public void StoreVectors(IReadOnlyList<(PendingUnit Unit, float[] Vector)> vectors)
     {
         if (vectors.Count == 0)
@@ -1065,17 +925,12 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>Drops every stored vector, for example because the embedding model now answers with another length.</summary>
     public void ResetVectors()
     {
         lock (_gate)
             DropVectors();
     }
 
-    /// <summary>
-    /// Deletes the index and creates an empty one: the full-text table, the units, the vectors and the judgment cache all
-    /// go. The next <see cref="SyncAll"/> indexes every file again.
-    /// </summary>
     public void Rebuild()
     {
         lock (_gate)
@@ -1088,7 +943,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>The last changed date of each section of a page, by section name; empty when the page is not indexed.</summary>
     public IReadOnlyDictionary<string, DateOnly> SectionChanges(PageId id)
     {
         lock (_gate)
@@ -1102,7 +956,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>How often <c>recall</c> has returned each section of a page, by section name; empty when the page is not indexed.</summary>
     public IReadOnlyDictionary<string, long> SectionReturns(PageId id)
     {
         lock (_gate)
@@ -1113,7 +966,6 @@ internal sealed class MemoryIndex : IDisposable
                 .ToDictionary(group => group.Key, group => group.Sum(row => row.Returns), StringComparer.Ordinal);
     }
 
-    /// <summary>Counts one return of each of the units, and records today as their last return.</summary>
     public void RecordReturns(IReadOnlyCollection<long> unitIds)
     {
         if (unitIds.Count == 0)
@@ -1124,7 +976,6 @@ internal sealed class MemoryIndex : IDisposable
                 new { day = DateText(_today()), ids = unitIds.ToList() });
     }
 
-    /// <summary>Counts one return of each section of a page, as reading the whole page does.</summary>
     public void RecordPageRead(PageId id)
     {
         lock (_gate)
@@ -1133,10 +984,6 @@ internal sealed class MemoryIndex : IDisposable
                 new { day = DateText(_today()), source = id.ToString(), kind = UnitKinds.Section });
     }
 
-    /// <summary>
-    /// Counts one return for each listed page, as a workstream brief does: the count lands on the page's title and aliases unit,
-    /// so each page adds one whatever its size.
-    /// </summary>
     public void RecordPagesListed(IReadOnlyCollection<PageId> pages)
     {
         if (pages.Count == 0)
@@ -1147,10 +994,6 @@ internal sealed class MemoryIndex : IDisposable
                 new { day = DateText(_today()), sources = pages.Select(page => page.ToString()).ToList(), kind = UnitKinds.Clue });
     }
 
-    /// <summary>
-    /// Every page with the total of its units' returns and the last day any of them was returned; a page never returned
-    /// has zero and no day. These statistics never reach the ranking.
-    /// </summary>
     public IReadOnlyList<PageUsageRow> PageUsages()
     {
         lock (_gate)
@@ -1161,7 +1004,6 @@ internal sealed class MemoryIndex : IDisposable
                 .Select(row => new PageUsageRow(row.Page, row.Count, row.Last)).ToList();
     }
 
-    /// <summary>The returns of every activity unit, by its short code. Derived state, like <see cref="PageUsages"/>.</summary>
     public IReadOnlyDictionary<string, long> ActivityUsages()
     {
         lock (_gate)
@@ -1171,7 +1013,6 @@ internal sealed class MemoryIndex : IDisposable
                 .ToDictionary(row => row.Code, row => row.Count, StringComparer.Ordinal);
     }
 
-    /// <summary>How many files, units and units with a vector the index holds now.</summary>
     public IndexCounts Counts()
     {
         lock (_gate)
@@ -1200,7 +1041,6 @@ internal sealed class MemoryIndex : IDisposable
         return parameters;
     }
 
-    /// <summary>A vector as stored: its float32s in the machine's byte order, read back by <see cref="NearestIds"/>.</summary>
     private static byte[] Blob(float[] vector) => MemoryMarshal.AsBytes(vector.AsSpan()).ToArray();
 
     private void Sync(PageId id, string fullPath, string? knownHash, HashSet<string>? skipped = null, LazyBatchTransaction? batch = null)
@@ -1274,7 +1114,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>The content hash and last changed date each section of a page had when last synced, by section name.</summary>
     private Dictionary<string, (string Hash, string? Changed)> SectionStates(string source, SqliteTransaction? transaction = null)
     {
         var states = new Dictionary<string, (string Hash, string? Changed)>(StringComparer.Ordinal);
@@ -1286,10 +1125,6 @@ internal sealed class MemoryIndex : IDisposable
         return states;
     }
 
-    /// <summary>
-    /// The usage counts each unit of a source holds, keyed by <see cref="UsageKey"/>, so a re-sync can carry them over.
-    /// Usage is derived state: only a reindex or a restore clears it, never an edit of the file.
-    /// </summary>
     private Dictionary<string, UsageState> UsageStates(string source, SqliteTransaction? transaction = null)
     {
         var states = new Dictionary<string, UsageState>(StringComparer.Ordinal);
@@ -1302,10 +1137,6 @@ internal sealed class MemoryIndex : IDisposable
         return states;
     }
 
-    /// <summary>
-    /// What identifies a unit within its source across a re-sync: a page's section by its name, its title and aliases
-    /// by kind alone, an activity by its short code, and a summary by its section and period.
-    /// </summary>
     private static string UsageKey(string kind, string? section, string? code, string? first, string? last) => kind switch
     {
         UnitKinds.Activity => $"{kind}|{code}",
@@ -1314,10 +1145,7 @@ internal sealed class MemoryIndex : IDisposable
         _ => kind,
     };
 
-    /// <summary>
-    /// A search row: the hit's columns and the score the search ordered by. Mapped by property, because SQLite reports no type
-    /// for a computed column of an empty result, so no constructor would match.
-    /// </summary>
+    // Property-mapped because SQLite reports no column type for computed expressions on empty results.
     private sealed class ScoredRow
     {
         public long Id { get; init; }
@@ -1345,10 +1173,8 @@ internal sealed class MemoryIndex : IDisposable
         public void Dispose() => Current?.Dispose();
     }
 
-    /// <summary>A unit's usage counts as <see cref="UsageStates"/> reads them.</summary>
     private sealed record UsageState(long Returns, string? Returned);
 
-    /// <summary>A unit's identity and usage counts, as <see cref="UsageStates"/> reads them.</summary>
     private sealed record UsageRow(string Kind, string? Section, string? Code, string? First, string? Last, long Returns, string? Returned);
 
     private void SyncActivity(string relativePath, string fullPath, string? knownHash, HashSet<string>? skipped = null, LazyBatchTransaction? batch = null)
@@ -1405,10 +1231,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>
-    /// Brings a persona file in line with its file: its units are rebuilt when the hash changed. A missing file leaves
-    /// no units; a file that is not UTF-8 is skipped, as the other indexed files are.
-    /// </summary>
     private void SyncJudgment(
         string relativePath,
         string sourceKind,
@@ -1474,17 +1296,12 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>
-    /// The units of <c>persona.md</c>: one per list entry under a known section, in any scope, its text with its continuation
-    /// lines but without its source comment.
-    /// </summary>
     private static IReadOnlyList<JudgmentUnit> PersonaUnits(string text) =>
         PersonaDocument.Parse(text).KnownEntries()
             .Where(entry => entry.Entry.IsListItem && entry.Entry.Text.Length > 0)
             .Select(entry => new JudgmentUnit(UnitKinds.PersonaEntry, entry.Kind, entry.Entry.JudgmentText, entry.Scope))
             .ToList();
 
-    /// <summary>The units of <c>candidates.md</c>: one per candidate and one per rejected candidate, each named by its text.</summary>
     private static IReadOnlyList<JudgmentUnit> CandidateUnits(string text)
     {
         var document = CandidatesDocument.Parse(text);
@@ -1495,23 +1312,12 @@ internal sealed class MemoryIndex : IDisposable
         ];
     }
 
-    /// <summary>Whether a source path is one of the two persona files.</summary>
     private static bool IsJudgmentFile(string path) => path is MemoryLayout.Persona or MemoryLayout.Candidates;
 
-    /// <summary>One unit of a persona file: its kind, the persona section it belongs to, its text, and the scope it is in.</summary>
     private sealed record JudgmentUnit(string Kind, PersonaSection Section, string Text, PersonaScope Scope);
 
-    /// <summary>The workstream and dates every unit of a source carries.</summary>
     private sealed record UnitScope(string Workstream, string? First, string? Last);
 
-    /// <param name="hash">A section's content hash; the other kinds of unit have none.</param>
-    /// <param name="changed">A section's last changed date as yyyy-MM-dd; the other kinds of unit have none.</param>
-    /// <param name="judgmentScope">A judgment unit's persona scope as its text; the other kinds of unit have none.</param>
-    /// <param name="carried">
-    /// The usage counts of the source's units before this sync, by <see cref="UsageKey"/>. A unit that matches one takes its
-    /// counts, and each old unit passes its counts on once.
-    /// </param>
-    /// <param name="passage">What the embedding model and the reranker read; <c>null</c> for the indexed text itself.</param>
     private void AddUnit(
         string source, string kind, string? section, int ordinal, string raw, UnitScope scope, SqliteTransaction transaction,
         string? code = null, string? hash = null, string? changed = null, string? judgmentScope = null,
@@ -1582,7 +1388,6 @@ internal sealed class MemoryIndex : IDisposable
     private void SetMeta(string key, string value) =>
         _connection.Execute("INSERT INTO meta (key, value) VALUES (@key, @value) ON CONFLICT (key) DO UPDATE SET value = excluded.value", new { key, value });
 
-    /// <summary>Page files named as page IDs: <c>pages/&lt;workstream&gt;/&lt;slug&gt;.md</c>. Other files are not pages.</summary>
     private IEnumerable<(PageId Id, string FullPath)> PageFiles()
     {
         var pages = MemoryLayout.Full(_memoryPath, MemoryLayout.Pages);
@@ -1598,7 +1403,6 @@ internal sealed class MemoryIndex : IDisposable
         }
     }
 
-    /// <summary>Opens the index, deleting and recreating it when it is unreadable or of another schema version.</summary>
     private SqliteConnection OpenCurrent()
     {
         SqliteConnection? existing = null;
@@ -1618,7 +1422,6 @@ internal sealed class MemoryIndex : IDisposable
         return Create();
     }
 
-    /// <summary>Deletes the index files and creates an empty index with the current schema.</summary>
     private SqliteConnection Create()
     {
         _fullBuild = true;

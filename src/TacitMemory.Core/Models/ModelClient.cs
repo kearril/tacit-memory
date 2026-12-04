@@ -4,13 +4,6 @@ using System.Text.Json;
 
 namespace TacitMemory.Core.Models;
 
-/// <summary>
-/// Sends the requests of the three auxiliary models. A request may take several attempts: network errors, attempt
-/// timeouts, 429 and 5xx are tried again, up to <see cref="MaxAttempts"/> in all. The pauses between attempts are
-/// 0.5, 1, 2 and 4 seconds, except that a 429 waits its <c>Retry-After</c>. The whole request, attempts and pauses
-/// together, has <see cref="Budget"/>; an attempt's own timeout, <see cref="AttemptTimeout"/>, is cut to what is left.
-/// Only a request that finally fails counts against the model's health, and only once.
-/// </summary>
 internal sealed class ModelClient(HttpClient http, TimeProvider time)
 {
     private const int MaxAttempts = 5;
@@ -18,10 +11,6 @@ internal sealed class ModelClient(HttpClient http, TimeProvider time)
     private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan[] Pauses = [TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4)];
 
-    /// <summary>
-    /// The answer, or <c>null</c> when the request fails. <paramref name="read"/> returns <c>null</c> for an answer that
-    /// is not what was asked for, which fails the request without a retry. A model that is cooling down is not called.
-    /// </summary>
     public async Task<T?> SendAsync<T>(
         ModelHealth health,
         Func<HttpRequestMessage> build,

@@ -2,23 +2,14 @@ using System.Text.RegularExpressions;
 
 namespace TacitMemory.Core.Configuration;
 
-/// <summary>
-/// A machine's identifier: lowercase letters, digits and hyphens, 1 to 32 characters, derived from the host name when not
-/// configured.
-/// </summary>
 internal static partial class MachineName
 {
     public const int MaxLength = 32;
 
     public const string Fallback = "machine";
 
-    /// <summary>Whether <paramref name="value"/> is a valid configured or written machine name.</summary>
     public static bool IsValid(string value) => Valid().IsMatch(value);
 
-    /// <summary>
-    /// Normalizes a host name to a valid machine name: strips any domain suffix from the first dot, lowers case, replaces
-    /// invalid characters with hyphens, collapses and trims hyphens, caps at 32 characters and falls back to <c>machine</c>.
-    /// </summary>
     public static string FromHost(string? hostName)
     {
         var head = (hostName ?? "").Trim();

@@ -5,13 +5,6 @@ using TacitMemory.Core.Skills;
 
 namespace TacitMemory.Core.Status;
 
-/// <summary>
-/// The bindings column: for each binding in <c>bindings.json</c>, whether its context file exists and is UTF-8, its
-/// resident block's markers are complete and unique, and each skill link in its skills folder points at its tacit skill.
-/// A context file or skills folder that several bindings share is checked once, for the first binding that names it; the
-/// others only say which bindings they share a path with. It reads the files and writes none of them: nothing is
-/// rendered, so a check never changes what the client sees.
-/// </summary>
 internal static class BindingChecks
 {
     public static BindingsStatus Produce(TacitOptions options, MemoryLanguage language)
@@ -34,7 +27,6 @@ internal static class BindingChecks
         return new BindingsStatus(title, items.Select(item => LineOf(item, language)).ToList(), items);
     }
 
-    /// <summary>One check per binding, in record order. Each path is checked once, by the first binding that names it.</summary>
     private static List<BindingCheck> Checks(IReadOnlyList<BindingRecord> bindings, string tacitHome, MemoryLanguage language)
     {
         var checkedContextFiles = new HashSet<string>(BindingPath.Comparer);
@@ -56,7 +48,6 @@ internal static class BindingChecks
         return items;
     }
 
-    /// <summary>The context file's problem: missing, not UTF-8, unreadable, or its markers are incomplete; <c>null</c> when it is fine.</summary>
     private static BindingProblem? ContextFileProblem(string contextFile, MemoryLanguage language)
     {
         try
@@ -80,7 +71,6 @@ internal static class BindingChecks
         }
     }
 
-    /// <summary>The first skill link in <paramref name="skillsFolder"/> that does not point at its tacit skill, with the link; nothing when all do.</summary>
     private static (BindingProblem? Problem, string? Link) SkillsFolderProblem(string skillsFolder, string tacitHome)
     {
         foreach (var (link, skillFolder) in SkillSet.Links(skillsFolder, tacitHome))

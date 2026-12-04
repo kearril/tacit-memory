@@ -4,11 +4,6 @@ using TacitMemory.Core.Pages;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The "Suspected duplicate pages" category. Each page changed since the last consolidation is judged as a new page is judged
-/// live: its nearest pages of the same workstream are the options, and the decision model answers the same question. A sure
-/// match and an unsure one are listed once per unordered pair, with their tiers; a rejection is not listed.
-/// </summary>
 internal static class DuplicatePages
 {
     private const string NotCheckedStatus =
@@ -17,7 +12,6 @@ internal static class DuplicatePages
     private const string NotConfiguredStatus =
         "Not checked (not configured): the decision or embedding model is not configured, so whether changed pages repeat existing ones was not checked.";
 
-    /// <summary>Reads the changed pages and submits each one's judgment; the result is awaited with the budget.</summary>
     public static async Task<AwaitAnswers<ConsolidationSection>> StartAsync(
         ConsolidationContext context, ConsolidationServices services, JudgmentSession judgments, CancellationToken cancellationToken)
     {
@@ -59,10 +53,6 @@ internal static class DuplicatePages
         };
     }
 
-    /// <summary>
-    /// The question about a changed page, built as the live check builds it for a new page. Nothing is asked when the
-    /// workstream has no other page, and the question is not prepared when the embedding model is not reachable.
-    /// </summary>
     private static async Task<PreparedChoice<PageId>> PrepareAsync(TacitConfig config, ConsolidationServices services, PageId page, CancellationToken cancellationToken)
     {
         var memory = config.MemoryPath;
@@ -89,7 +79,6 @@ internal static class DuplicatePages
         return new PreparedChoice<PageId>(question, null);
     }
 
-    /// <summary>A page as the report names it: its identifier and its title, or the identifier alone when it cannot be read.</summary>
     private static string Describe(string memory, PageId page) =>
         PageDocument.TryLoad(memory, page) is { } document ? $"{page} \"{document.Header.Title}\"" : page.ToString();
 }

@@ -3,14 +3,8 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Persona;
 
-/// <summary>
-/// The format problems of <c>candidates.md</c>: candidate blocks with no section, scope lines that name no scope, and lines
-/// inside a block that are neither a section line, a scope line nor an occurrence record. Both the candidates and the
-/// rejection list are checked.
-/// </summary>
 internal static class CandidatesFormatCheck
 {
-    /// <summary>Finds the problems in <paramref name="text"/>; the file must already be valid UTF-8.</summary>
     public static IReadOnlyList<FormatIssue> Check(string text)
     {
         var issues = new List<FormatIssue>();

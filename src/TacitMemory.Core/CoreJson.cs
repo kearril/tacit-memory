@@ -10,12 +10,7 @@ using TacitMemory.Core.Models;
 
 namespace TacitMemory.Core;
 
-/// <summary>
-/// The JSON contracts of every type Core reads or writes, generated when the project builds, so no JSON goes through
-/// reflection and trimming the release cannot take away what it needs. Each place keeps its own
-/// <see cref="JsonSerializerOptions"/> for naming, indentation and escaping, and takes its contracts from here; a type
-/// missing here fails at its first use, in the tests as in the release.
-/// </summary>
+// Source-generated JSON contracts for Core so serialization never relies on reflection under trimming.
 [JsonSerializable(typeof(AccessControl.StoredState))]
 [JsonSerializable(typeof(BackupManifest))]
 [JsonSerializable(typeof(CloudBackupRecord))]
@@ -37,6 +32,5 @@ internal sealed partial class CoreJson : JsonSerializerContext;
 
 public static class JsonContracts
 {
-    /// <summary>The contract of <typeparamref name="T"/> under <paramref name="options"/>, which takes it from their resolver.</summary>
     public static JsonTypeInfo<T> For<T>(this JsonSerializerOptions options) => (JsonTypeInfo<T>)options.GetTypeInfo(typeof(T));
 }

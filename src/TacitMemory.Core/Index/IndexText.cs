@@ -3,15 +3,9 @@ using System.Text;
 
 namespace TacitMemory.Core.Index;
 
-/// <summary>
-/// Text as the full-text index sees it. FTS5's <c>unicode61</c> tokenizer keeps a run of Chinese characters as one
-/// token, so runs are cut into overlapping two-character tokens before indexing and before querying; everything
-/// else is left to <c>unicode61</c>, which splits at punctuation. The last character of a run is also a token of its
-/// own, so every occurrence of a character starts some token and a single character can match as a prefix.
-/// </summary>
+// FTS5 unicode61 treats a CJK run as one token; split into overlapping bigrams plus trailing char so single-char prefix queries match.
 internal static class IndexText
 {
-    /// <summary>The text to put in the index: CJK runs become space-separated bigrams and their last character.</summary>
     public static string ForIndex(string text)
     {
         var output = new StringBuilder(text.Length * 3);
@@ -25,11 +19,6 @@ internal static class IndexText
         return output.ToString();
     }
 
-    /// <summary>
-    /// An FTS5 query matching any of the query's terms, or <c>null</c> when it has none: each CJK bigram is a term, a
-    /// single CJK character matches every token it starts, and each whitespace-separated word of other text is a phrase,
-    /// so <c>env.ps1</c> must match as written.
-    /// </summary>
     public static string? ForQuery(string query)
     {
         var terms = new List<string>();
@@ -58,7 +47,6 @@ internal static class IndexText
             yield return run.Substring(i, 2);
     }
 
-    /// <summary>The text split into maximal runs of CJK and of other characters.</summary>
     private static List<(string Text, bool IsCjk)> Runs(string text)
     {
         var runs = new List<(string, bool)>();
@@ -82,7 +70,6 @@ internal static class IndexText
         return runs;
     }
 
-    /// <summary>Han ideographs, kana and Hangul: scripts written without spaces between words.</summary>
     private static bool IsCjk(char c) =>
         CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.OtherLetter
         && c is (>= '\u3040' and <= '\u30FF') or (>= '\u3400' and <= '\u4DBF') or (>= '\u4E00' and <= '\u9FFF')

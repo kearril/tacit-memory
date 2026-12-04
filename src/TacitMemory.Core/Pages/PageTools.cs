@@ -8,14 +8,9 @@ using TacitMemory.Core.Tools;
 
 namespace TacitMemory.Core.Pages;
 
-/// <summary>
-/// The detail page side of the memory tools: reading a page and the <c>write_page</c> operations. Callers serialize
-/// writes; this class assumes it runs one write at a time.
-/// </summary>
 internal sealed class PageTools(
     TacitOptions options, TacitConfig config, DuplicatePageCheck duplicates, MemoryWriter writer)
 {
-    /// <summary>The parameters each op takes; any other parameter given with an op is refused rather than ignored.</summary>
     private static readonly Dictionary<string, string[]> OpParameters = new()
     {
         [ToolValues.WritePageOps.Create] = ["title", "type", "aliases", "sections", "related", "supersedes", "confirm_no_secret"],
@@ -26,7 +21,6 @@ internal sealed class PageTools(
 
     private static readonly string Ops = string.Join(", ", OpParameters.Keys);
 
-    /// <summary>Every parameter <c>write_page</c> takes, listed when the op is missing or unknown.</summary>
     private static readonly string AllParameters = string.Join(", ", new[] { "op", "page" }.Concat(OpParameters.Values.SelectMany(taken => taken).Distinct()));
 
     public async Task<ToolResult> WriteAsync(WritePageRequest request, CancellationToken cancellationToken)
@@ -227,7 +221,6 @@ internal sealed class PageTools(
         return await SaveAsync(id, document, changed, $"pages: header {id}", $"Updated the header of page {id}.", cancellationToken);
     }
 
-    /// <summary>The credential check's refusal, or <c>null</c> when the texts may be written or the agent confirmed.</summary>
     private static ToolResult? CheckSecrets(WritePageRequest request, string op, IEnumerable<(string Where, string Text)> texts)
     {
         if (request.ConfirmNoSecret == true)
@@ -239,7 +232,6 @@ internal sealed class PageTools(
     private static IEnumerable<(string Where, string Text)> SectionTexts(IEnumerable<PageSectionInput> sections) =>
         sections.SelectMany(section => new[] { ("section name", section.Name), ($"section {section.Name}", section.Body) });
 
-    /// <summary>The refusal when section <paramref name="section"/> exists and the hash does not prove the agent read its current text.</summary>
     private static ToolResult? RefuseStaleSection(PageSection section, string? hash, string verb, string op)
     {
         if (string.IsNullOrWhiteSpace(hash))
@@ -255,10 +247,6 @@ internal sealed class PageTools(
         return null;
     }
 
-    /// <summary>
-    /// The refusal when <paramref name="name"/> is the short code of a section of the page and no section has that name:
-    /// the agent gave a code where a section name belongs. Null otherwise, so a name that matches a section is handled by name.
-    /// </summary>
     private static ToolResult? RefuseCodeAsName(PageDocument document, string name, string op)
     {
         if (document.Sections.Any(section => section.Name == name))
@@ -278,7 +266,6 @@ internal sealed class PageTools(
         $"The header of page {id} cannot be read as a YAML header, so the page is left alone.",
         "Ask the user to fix the YAML header at the top of the page, then try again.");
 
-    /// <summary>The page with its dates set for a write today: last becomes today, and first stays or becomes today when unset.</summary>
     private PageDocument WithToday(PageDocument document)
     {
         var today = options.Today;
@@ -288,7 +275,6 @@ internal sealed class PageTools(
         return document.WithHeaderBlocks([("dates", PageDocument.DatesBlock(header.First ?? today, today))]);
     }
 
-    /// <summary>Writes the changed page and commits it. An unchanged page is neither written nor committed.</summary>
     private async Task<ToolResult> SaveAsync(PageId id, PageDocument before, PageDocument changed, string message, string reply, CancellationToken cancellationToken)
     {
         if (changed.Text == before.Text)
@@ -299,7 +285,6 @@ internal sealed class PageTools(
         return outcome.Reply(reply);
     }
 
-    /// <summary>The parameters that were given but the op does not take.</summary>
     private static List<string> MisplacedParameters(WritePageRequest request, string[] taken)
     {
         var given = new (string Name, bool IsGiven)[]
@@ -332,7 +317,6 @@ internal sealed class PageTools(
         return aliases;
     }
 
-    /// <summary>Adds the reason when <paramref name="type"/> (already trimmed) is empty or not one of the page types.</summary>
     private static void CheckType(string type, List<string> problems)
     {
         if (type.Length == 0)
@@ -405,7 +389,6 @@ internal sealed class PageTools(
         return validated;
     }
 
-    /// <summary>The page, or the refusal to give when it is missing or not UTF-8.</summary>
     public (PageDocument? Document, ToolResult? Refusal) Load(PageId id)
     {
         var path = PathOf(id);
@@ -416,7 +399,6 @@ internal sealed class PageTools(
         return (PageDocument.Parse(read.Text, read.HasBom, id.Slug), null);
     }
 
-    /// <summary>A page as the agent reads it: header facts, then every section with its short code.</summary>
     public static string Format(PageId id, PageDocument document, IReadOnlyDictionary<string, DateOnly> changed, IReadOnlyList<string>? supersededBy = null)
     {
         var header = document.Header;

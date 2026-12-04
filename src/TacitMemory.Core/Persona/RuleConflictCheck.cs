@@ -4,20 +4,12 @@ using TacitMemory.Core.Models;
 
 namespace TacitMemory.Core.Persona;
 
-/// <summary>An existing persona entry the new one conflicts with: its scope, its section, its entry and its short code.</summary>
 internal sealed record ConflictingEntry(PersonaScope Scope, PersonaSection Section, PersonaEntry Entry, string Code);
 
-/// <summary>What the rule-conflict check found: the entry the new one conflicts with, or a note for the agent when the check was skipped.</summary>
 internal sealed record RuleConflictVerdict(ConflictingEntry? Conflict, string? Note);
 
-/// <summary>
-/// Before an entry is added to the persona or replaces one, asks whether it conflicts with, duplicates or supersedes an
-/// existing entry of any of the four sections: the nearest entries by embedding, plus "none of these", go to the decision
-/// model as a choice question. The consolidation asks the same question about the entries it finds changed.
-/// </summary>
 internal sealed class RuleConflictCheck(TacitConfig config, MemoryIndex index, EmbeddingModel embedding, VectorSync vectors, ChoiceJudge judge)
 {
-    /// <summary>Entries offered besides "none of these"; the decision model takes at most 10 options.</summary>
     public const int OtherOptions = 9;
 
     public const string DecisionDown =
@@ -25,7 +17,6 @@ internal sealed class RuleConflictCheck(TacitConfig config, MemoryIndex index, E
 
     public const string EmbeddingDown =
         "Note: the embedding model is unavailable, so whether the new entry conflicts with an existing persona entry was not checked.";
-
 
     internal const string Instructions =
         "The state is a new entry for the user's persona file, with its section in brackets. "
@@ -37,14 +28,8 @@ internal sealed class RuleConflictCheck(TacitConfig config, MemoryIndex index, E
 
     internal const string NoneText = "None of the existing entries conflicts with, duplicates or supersedes the new entry.";
 
-    /// <summary>Longest description of one option.</summary>
     private const int OptionLength = 250;
 
-    /// <param name="text">The new entry's text, as written.</param>
-    /// <param name="section">The section the new entry goes into.</param>
-    /// <param name="scope">The scope the new entry goes into, or the scope of the entry it replaces.</param>
-    /// <param name="persona">The persona as it is before the write.</param>
-    /// <param name="replaced">The entry the write replaces, which is never offered as an option; <c>null</c> for an add.</param>
     public async Task<RuleConflictVerdict> RunAsync(
         string text, PersonaSection section, PersonaScope scope, PersonaDocument persona, PersonaEntry? replaced, CancellationToken cancellationToken)
     {
@@ -79,30 +64,19 @@ internal sealed class RuleConflictCheck(TacitConfig config, MemoryIndex index, E
         return new RuleConflictVerdict(outcome.Certain, ChoiceJudge.NoteOf(outcome.Reason, embeddingFailed, EmbeddingDown, DecisionDown));
     }
 
-    /// <summary>The new entry as the question states it: its section in brackets, then its text.</summary>
     internal static string StateOf(string text, PersonaSection section) =>
         $"[{PersonaDocument.HeadingOf(section)}] {text}";
 
-    /// <summary>One existing entry as the question offers it: its section in brackets, then its text, cut to the option length.</summary>
     internal static string OptionText(PersonaSection section, string text)
     {
         var description = $"[{PersonaDocument.HeadingOf(section)}] {text.ReplaceLineEndings(" ")}";
         return description.Length > OptionLength ? description[..OptionLength] : description;
     }
 
-    /// <summary>
-    /// The scopes a new entry is judged against: the global entries, and the entries of its own scope. The index is asked
-    /// for these scopes only, so entries of other domains and workstreams are never offered.
-    /// </summary>
     internal static IReadOnlyList<PersonaScope> ScopesJudged(PersonaScope scope) => scope.IsGlobal ? [PersonaScope.Global] : [PersonaScope.Global, scope];
 
-    /// <summary>Whether an entry of <paramref name="entryScope"/> is judged against an entry of <paramref name="scope"/>.</summary>
     internal static bool JudgedAgainst(PersonaScope entryScope, PersonaScope scope) => entryScope.IsGlobal || entryScope == scope;
 
-    /// <summary>
-    /// The persona entries the judgment hits name, in hit order: each hit is matched to the first entry of its scope, section
-    /// and text that is not excluded, so identical entries are told apart. At most <see cref="OtherOptions"/> are returned.
-    /// </summary>
     internal static IReadOnlyList<ConflictingEntry> Nearest(IReadOnlyList<JudgmentHit> hits, PersonaDocument persona, int? excludedLine)
     {
         var codes = persona.CodesByLine();

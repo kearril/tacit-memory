@@ -6,18 +6,12 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Recent;
 
-/// <summary>The activity log for the memory page: its months, and one month by day with each activity's returns. Counts nothing.</summary>
 internal static class ActivityBrowse
 {
     public static ActivityMonths Months(string memoryPath, DateOnly today) =>
         new([.. RecentFile.MonthFiles(memoryPath).Select(file => Path.GetFileNameWithoutExtension(file.FullPath)).Reverse()],
             today.ToString("yyyy-MM", CultureInfo.InvariantCulture));
 
-    /// <summary>The month <paramref name="month"/>, written yyyy-MM.</summary>
-    /// <exception cref="TacitException">
-    /// <see cref="TacitError.RequestInvalid"/> when it is not written yyyy-MM; <see cref="TacitError.MemoryNotFound"/> when
-    /// it has no file and is not the current month.
-    /// </exception>
     public static ActivityMonthView Month(TacitConfig config, MemoryIndex index, DateOnly today, string month)
     {
         if (month.Length != 7
@@ -48,7 +42,6 @@ internal static class ActivityBrowse
         return new ActivityMonthView(month, MemoryFileReport.Of(config, relative), days, summaries);
     }
 
-    /// <summary>An activity with the indented lines under it and how often it was returned.</summary>
     private static ActivityItemView Item(RecentFile.Activity activity, string[] lines, long uses)
     {
         var continuation = new List<string>();

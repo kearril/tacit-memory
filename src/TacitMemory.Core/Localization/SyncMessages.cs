@@ -1,6 +1,5 @@
 namespace TacitMemory.Core.Localization;
 
-/// <summary>Human-facing text of the sync of the memory repository: the results, the status lines and the reasons.</summary>
 internal static class SyncMessages
 {
     public static readonly Localized Off = new(

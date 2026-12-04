@@ -4,26 +4,18 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Clients;
 
-/// <summary>
-/// A client's link to one of TacitMemory's skill folders, placed where the client scans for skills. On Windows it is a
-/// directory junction, which needs no administrator rights; elsewhere a symbolic link. Only the link entry is ever
-/// created or removed: the target is never followed, so removing the link leaves the skill in place.
-/// </summary>
+// Uses directory junctions on Windows (no symlink privilege required) and symlinks elsewhere; never follows targets when removing.
 internal static class SkillLink
 {
     private enum State
     {
-        /// <summary>Nothing is at the link path.</summary>
         Absent,
 
-        /// <summary>A link that resolves to the target skill folder.</summary>
         Pointing,
 
-        /// <summary>Something else is at the link path: a file, a directory, or a link elsewhere.</summary>
         Occupied,
     }
 
-    /// <summary>The outcome of <see cref="Remove"/>.</summary>
     public enum RemoveOutcome
     {
         Removed,
@@ -31,25 +23,12 @@ internal static class SkillLink
         Absent,
     }
 
-    /// <summary>
-    /// Refuses when <paramref name="linkPath"/> is taken by something other than a link to <paramref name="targetPath"/>,
-    /// so a caller can check every link before making any. Reads only.
-    /// </summary>
-    /// <exception cref="TacitException">The name is taken.</exception>
     public static void EnsureFree(string linkPath, string targetPath, MemoryLanguage language)
     {
         if (Inspect(linkPath, targetPath) == State.Occupied)
             throw Occupied(linkPath, language);
     }
 
-    /// <summary>
-    /// Makes <paramref name="linkPath"/> a link to <paramref name="targetPath"/>. A link that already points there is
-    /// left alone. Returns <c>true</c> when this call created the link.
-    /// </summary>
-    /// <exception cref="TacitException">
-    /// The name is taken by something that is not such a link, or the link cannot be made (for example on a network
-    /// drive). Nothing else is changed in either case.
-    /// </exception>
     public static bool Put(string linkPath, string targetPath, MemoryLanguage language)
     {
         switch (Inspect(linkPath, targetPath))
@@ -77,7 +56,6 @@ internal static class SkillLink
         throw Refused(linkPath, targetPath, language, null);
     }
 
-    /// <summary>Removes the link when it points at <paramref name="targetPath"/>; any other entry is left alone.</summary>
     public static RemoveOutcome Remove(string linkPath, string targetPath)
     {
         switch (Inspect(linkPath, targetPath))
@@ -92,7 +70,6 @@ internal static class SkillLink
         }
     }
 
-    /// <summary>Whether <paramref name="linkPath"/> is a link to <paramref name="targetPath"/>. Reads only; a missing entry is not.</summary>
     public static bool Points(string linkPath, string targetPath) => Inspect(linkPath, targetPath) == State.Pointing;
 
     private static State Inspect(string linkPath, string targetPath)
@@ -106,11 +83,7 @@ internal static class SkillLink
         return BindingPath.Same(resolved, targetPath) ? State.Pointing : State.Occupied;
     }
 
-    /// <summary>
-    /// Removes the entry itself. A junction is removed by <see cref="Directory.Delete(string, bool)"/> without
-    /// recursion, which never enters it. On Unix <see cref="File.Delete"/> unlinks a symbolic link, even one to a
-    /// directory. Callers check that the entry is a link first, so a real directory is never deleted.
-    /// </summary>
+    // Directory.Delete(path, false) removes a Windows junction without recursing; File.Delete unlinks Unix directory symlinks.
     private static void DeleteIfLink(string linkPath)
     {
         if (new DirectoryInfo(linkPath).LinkTarget is null)
@@ -129,7 +102,7 @@ internal static class SkillLink
             Directory.CreateSymbolicLink(linkPath, targetPath);
     }
 
-    /// <summary><c>mklink /J</c> is a <c>cmd</c> built-in; it makes a junction without the symbolic-link privilege.</summary>
+    // mklink /J is a cmd built-in that creates a junction without administrator/symlink privileges.
     private static void CreateJunction(string linkPath, string targetPath)
     {
         var startInfo = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))

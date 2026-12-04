@@ -3,13 +3,8 @@ using TacitMemory.Core.Pages;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The detail pages changed since the baseline: those whose content in the working tree differs from the baseline
-/// commit, uncommitted edits and new pages included, and deleted pages left out. Without a baseline every page counts.
-/// </summary>
 internal static class ChangedPages
 {
-    /// <summary>The changed pages, in ordinal order of their paths.</summary>
     public static async Task<IReadOnlyList<PageId>> ReadAsync(ConsolidationContext context, CancellationToken cancellationToken)
     {
         var memory = context.Config.MemoryPath;
@@ -24,10 +19,6 @@ internal static class ChangedPages
         return pages;
     }
 
-    /// <summary>
-    /// The tracked pages whose content differs from <paramref name="commit"/>, staged or not, and the untracked ones.
-    /// Deleted files are listed too; the caller drops them by their absence from disk.
-    /// </summary>
     private static async Task<IEnumerable<string>> ChangedSinceAsync(GitCli git, string commit, CancellationToken cancellationToken)
     {
         var tracked = await git.RunAsync(cancellationToken, "diff", "--name-only", "--no-renames", "--relative", commit, "--", MemoryLayout.Pages);
@@ -46,7 +37,6 @@ internal static class ChangedPages
     private static IEnumerable<string> Lines(string output) =>
         output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(path => path.Replace('\\', '/'));
 
-    /// <summary>The page a path names, when the path is exactly <c>pages/&lt;workstream&gt;/&lt;slug&gt;.md</c>.</summary>
     private static bool TryPageOf(string relative, out PageId id)
     {
         var parts = relative.Split('/');

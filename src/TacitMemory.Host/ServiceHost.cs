@@ -19,12 +19,6 @@ using TacitMemory.Host.Web;
 
 namespace TacitMemory.Host;
 
-/// <summary>
-/// The memory service's HTTP endpoints: MCP at <c>/mcp</c>, the management API at <c>/api</c> and the web interface at
-/// <c>/ui</c> (with <c>/</c> redirected there), on 127.0.0.1 and, when <c>server.host</c> names one, on that address too.
-/// The peer address decides who is local: a connection from a loopback address is local, any other is remote; a remote
-/// connection reaches the API only with a session. Stateless.
-/// </summary>
 public sealed class ServiceHost : IAsyncDisposable
 {
     private readonly WebApplication _app;
@@ -37,22 +31,9 @@ public sealed class ServiceHost : IAsyncDisposable
 
     public Uri Endpoint { get; }
 
-    /// <summary>
-    /// Starts listening on loopback, and on the address <c>server.host</c> names when there is one; <c>null</c> when
-    /// <paramref name="port"/> is already in use on loopback. Port 0 picks a free one. An extra address that cannot bind does
-    /// not stop the start: the service runs on loopback, and the status report says why. ASP.NET Core and the MCP SDK write
-    /// nothing below warning.
-    /// </summary>
     public static Task<ServiceHost?> TryStartAsync(MemoryService service, int port, ILoggerProvider logs, CancellationToken cancellationToken = default) =>
         TryStartAsync(service, port, logs, IsLoopback, webRoot: null, cancellationToken: cancellationToken);
 
-    /// <summary>
-    /// <see cref="TryStartAsync(MemoryService, int, ILoggerProvider, CancellationToken)"/> with the rule that says which peers
-    /// are local, and the directory the web interface is read from. Tests narrow the rule, so a remote connection can be made
-    /// from a loopback address, and they point the directory at a temporary one; neither is a setting. Without a directory the
-    /// web interface is read from <c>web</c> beside the executable. <paramref name="probe"/> binds an address the way the
-    /// server will; a test replaces it to reach a failure that comes after the probe.
-    /// </summary>
     internal static async Task<ServiceHost?> TryStartAsync(
         MemoryService service, int port, ILoggerProvider logs, Func<IPAddress?, bool> isLocal, string? webRoot = null,
         Func<IPAddress, int, Exception?>? probe = null, CancellationToken cancellationToken = default)
@@ -100,10 +81,6 @@ public sealed class ServiceHost : IAsyncDisposable
         return host;
     }
 
-    /// <summary>
-    /// Builds the host and starts it on loopback, when <paramref name="loopback"/> is set, and on <paramref name="extra"/> when
-    /// it is not null. A taken address makes the start throw an <see cref="IOException"/> that <see cref="IsAddressInUse"/> names.
-    /// </summary>
     private static async Task<ServiceHost> StartOn(
         MemoryService service, ILoggerProvider logs, Func<IPAddress?, bool> isLocal, string webRoot, int port,
         bool loopback, IPAddress? extra, CancellationToken cancellationToken)
@@ -122,10 +99,8 @@ public sealed class ServiceHost : IAsyncDisposable
         return new ServiceHost(app, new Uri($"http://127.0.0.1:{bound}/mcp"));
     }
 
-    /// <summary>Whether a start failed because an address was already in use.</summary>
     private static bool IsAddressInUse(IOException e) => e.InnerException is AddressInUseException;
 
-    /// <summary>Builds the application with its endpoints, listening as <see cref="StartOn"/> says.</summary>
     private static WebApplication Build(
         MemoryService service, ILoggerProvider logs, Func<IPAddress?, bool> isLocal, string webRoot, int port,
         bool loopback, IPAddress? extra)
@@ -193,10 +168,6 @@ public sealed class ServiceHost : IAsyncDisposable
         return app;
     }
 
-    /// <summary>
-    /// Binds the address the way the server will, before the server starts, so a failure is known in advance and costs the extra
-    /// listener alone. Returns the failure, or <c>null</c> when the address can be bound.
-    /// </summary>
     private static Exception? Probe(IPAddress address, int port)
     {
         try
@@ -215,7 +186,6 @@ public sealed class ServiceHost : IAsyncDisposable
         }
     }
 
-    /// <summary>A port that was free a moment ago; used only when a port 0 must name one port for two listeners.</summary>
     private static int FreePort()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -230,22 +200,15 @@ public sealed class ServiceHost : IAsyncDisposable
         }
     }
 
-    /// <summary>The path of the MCP endpoint.</summary>
     private const string McpPath = "/mcp";
 
-    /// <summary>Whether a connection from another device may use the path: the root, and the paths under the web interface and the management API.</summary>
     private static bool RemoteMayReach(PathString path) =>
         path == "/" || path.StartsWithSegments("/ui", StringComparison.OrdinalIgnoreCase) || path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The peers the default rule counts as local: the whole IPv4 loopback range, IPv6 loopback and their IPv4-mapped forms.</summary>
     internal static bool IsLoopback(IPAddress? peer) =>
         peer is not null && IPAddress.IsLoopback(peer.IsIPv4MappedToIPv6 ? peer.MapToIPv4() : peer);
 
-    /// <summary>
-    /// The incoming filter that hands each client's declaration to the service. On the 2026-07-28 revision every request carries
-    /// it in its metadata. On the older revisions it comes only with the initialize request, whose parameters are read here, so
-    /// the other requests of those sessions pass on unrecorded. The filter only observes: it never changes the request or its answer.
-    /// </summary>
+    // 2026-07-28 revision sends client info in every request context; older revisions send it only on initialize.
     private static McpMessageFilter RecordClients(MemoryService service) => next => async (context, cancellationToken) =>
     {
         if (context.JsonRpcMessage is JsonRpcRequest request)
@@ -270,7 +233,6 @@ public sealed class ServiceHost : IAsyncDisposable
             service.RecordClient(Observation(client, envelope.ProtocolVersion, envelope.ClientCapabilities));
     }
 
-    /// <summary>The plain record of what a client declared: the name and version, the protocol revision, and the capabilities and extensions it named.</summary>
     private static ClientObservation Observation(Implementation client, string? protocolVersion, ClientCapabilities? declared)
     {
         var capabilities = new List<string>();

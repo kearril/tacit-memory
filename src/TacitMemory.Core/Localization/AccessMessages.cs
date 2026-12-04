@@ -1,6 +1,5 @@
 namespace TacitMemory.Core.Localization;
 
-/// <summary>Human-facing text of the access password: its refusals, the start refusal and the log notice for a damaged state file.</summary>
 internal static class AccessMessages
 {
     public static readonly Localized PasswordTooShort = new(

@@ -4,27 +4,14 @@ using TacitMemory.Core.Models;
 
 namespace TacitMemory.Core.Persona;
 
-/// <summary>A persona candidate, rejected candidate or persona entry that states the same preference as a proposal.</summary>
-/// <param name="Kind">The index unit kind: <see cref="UnitKinds.Candidate"/>, <see cref="UnitKinds.RejectedCandidate"/> or <see cref="UnitKinds.PersonaEntry"/>.</param>
-/// <param name="Section">The persona section the match belongs to.</param>
-/// <param name="Text">The match's text, as the judgment index holds it.</param>
-/// <param name="Scope">The scope the match is in.</param>
 internal sealed record PreferenceMatch(string Kind, PersonaSection Section, string Text, PersonaScope Scope);
 
-/// <summary>What the same-preference check found: the matching entry, or a note for the agent when the check could not run.</summary>
 internal sealed record SamePreferenceVerdict(PreferenceMatch? Same, string? Note);
 
-/// <summary>
-/// Before a candidate is proposed, asks whether the same preference is already a candidate, on the rejection list or in
-/// the persona: the nearest of those by embedding, plus "none of these", go to the decision model as a choice question.
-/// Nothing is asked when none of the three exists.
-/// </summary>
 internal sealed class SamePreferenceCheck(TacitConfig config, MemoryIndex index, EmbeddingModel embedding, VectorSync vectors, ChoiceJudge judge)
 {
-    /// <summary>Entries offered besides "none of these"; the decision model takes at most 10 options.</summary>
     public const int OtherOptions = 9;
 
-    /// <summary>The sources whose units are compared: <c>persona.md</c> and <c>candidates.md</c> (which holds the rejection list).</summary>
     public static readonly string[] Sources = [SourceKinds.Persona, SourceKinds.Candidates];
 
     public const string DecisionDown =
@@ -32,7 +19,6 @@ internal sealed class SamePreferenceCheck(TacitConfig config, MemoryIndex index,
 
     public const string EmbeddingDown =
         "Note: the embedding model is unavailable, so whether this preference is already a candidate, on the rejection list or in the persona was not checked.";
-
 
     internal const string Instructions =
         "The state is a new preference or working rule proposed from a conversation, with its section in brackets. "
@@ -45,20 +31,14 @@ internal sealed class SamePreferenceCheck(TacitConfig config, MemoryIndex index,
 
     internal const string NoneText = "None of the options states the same preference or rule as the new one.";
 
-    /// <summary>Longest description of one option.</summary>
     private const int OptionLength = 250;
 
-    /// <summary>
-    /// One existing entry as the question offers it: its kind, its section and its scope in brackets, then its text, cut to
-    /// the option length.
-    /// </summary>
     internal static string OptionText(string kind, PersonaScope scope, PersonaSection section, string text)
     {
         var label = $"[{kind} | {PersonaDocument.HeadingOf(section)} | {scope}] {text}";
         return label.Length > OptionLength ? label[..OptionLength] : label;
     }
 
-    /// <summary>The new preference as the question states it: its section in brackets, then its text.</summary>
     internal static string StateOf(string text, PersonaSection section) =>
         $"[{PersonaDocument.HeadingOf(section)}] {text}";
 

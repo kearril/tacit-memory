@@ -5,13 +5,11 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Clients;
 
-/// <summary>One binding: the client's name, its context file and its skills folder.</summary>
 internal sealed record BindingRecord(
     [property: JsonPropertyName("client")] string Client,
     [property: JsonPropertyName("contextFile")] string ContextFile,
     [property: JsonPropertyName("skillsFolder")] string SkillsFolder);
 
-/// <summary><c>TACIT_HOME/bindings.json</c>: which context files TacitMemory maintains. Read fresh on every use.</summary>
 internal sealed class BindingStore(string tacitHome, MemoryLanguage language)
 {
     private static readonly JsonSerializerOptions Json = new()
@@ -24,7 +22,6 @@ internal sealed class BindingStore(string tacitHome, MemoryLanguage language)
 
     private string FilePath => Path.Combine(tacitHome, "bindings.json");
 
-    /// <exception cref="TacitException">The file is not valid JSON.</exception>
     public IReadOnlyList<BindingRecord> Read()
     {
         if (!File.Exists(FilePath))

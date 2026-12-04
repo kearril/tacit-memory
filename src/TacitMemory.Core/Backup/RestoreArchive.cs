@@ -4,13 +4,6 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Backup;
 
-/// <summary>
-/// A backup zip opened for a restore. Opening it validates everything a restore relies on, before anything is changed:
-/// every entry lies where a backup puts entries (<c>memory/</c>, <c>prompts/</c>, or <c>config.yaml</c>,
-/// <c>bindings.json</c> and <c>manifest.json</c> at the root) with no <c>..</c>, no absolute path and no duplicate; the
-/// manifest reads; every file it lists is in the zip; every file in the zip is listed; the zip holds <c>memory/.git/</c>;
-/// and, when the restore takes the config, <c>config.yaml</c> is there. Extraction writes only below the folders it is given.
-/// </summary>
 internal sealed class RestoreArchive : IDisposable
 {
     private const string ManifestName = "manifest.json";
@@ -33,12 +26,8 @@ internal sealed class RestoreArchive : IDisposable
         Manifest = manifest;
     }
 
-    /// <summary>The manifest, as the backup wrote it; its <c>Files</c> is never <c>null</c> once the archive has opened.</summary>
     public BackupManifest Manifest { get; }
 
-    /// <summary>Opens and validates the backup at <paramref name="path"/>.</summary>
-    /// <param name="requireConfig">Whether the restore also takes <c>config.yaml</c>, which the backup must then hold.</param>
-    /// <exception cref="TacitException">The file is missing (<see cref="TacitError.RequestInvalid"/>), or the backup cannot be restored (<see cref="TacitError.RestoreInvalid"/>).</exception>
     public static RestoreArchive Open(string path, MemoryLanguage language, bool requireConfig)
     {
         if (!File.Exists(path))
@@ -75,21 +64,18 @@ internal sealed class RestoreArchive : IDisposable
         }
     }
 
-    /// <summary>Extracts <c>memory/</c> into <paramref name="destination"/>, which is created. <c>.cache/</c> is never extracted.</summary>
     public void ExtractMemory(string destination)
     {
         Directory.CreateDirectory(destination);
         ExtractUnder(MemoryPrefix, destination, skipCache: true);
     }
 
-    /// <summary>Extracts <c>prompts/</c> into <paramref name="destination"/>, which is created even when the backup holds none.</summary>
     public void ExtractPrompts(string destination)
     {
         Directory.CreateDirectory(destination);
         ExtractUnder(PromptsPrefix, destination, skipCache: false);
     }
 
-    /// <summary>Extracts <c>config.yaml</c> to <paramref name="destination"/>, replacing a file there.</summary>
     public void ExtractConfig(string destination) => _entries[ConfigName].ExtractToFile(destination, overwrite: true);
 
     public void Dispose()
@@ -113,7 +99,6 @@ internal sealed class RestoreArchive : IDisposable
         }
     }
 
-    /// <summary>Every entry by its name, refusing any that lies outside the places a backup uses, and any repeated name.</summary>
     private static Dictionary<string, ZipArchiveEntry> CheckEntries(ZipArchive zip, string path, MemoryLanguage language)
     {
         var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
@@ -152,7 +137,6 @@ internal sealed class RestoreArchive : IDisposable
         }
     }
 
-    /// <summary>The manifest's files and the zip's files must be the same set; the manifest itself is not listed.</summary>
     private static void CheckFiles(BackupManifest manifest, Dictionary<string, ZipArchiveEntry> entries, string path, MemoryLanguage language)
     {
         var listed = new HashSet<string>(StringComparer.Ordinal);
@@ -172,16 +156,11 @@ internal sealed class RestoreArchive : IDisposable
         }
     }
 
-    /// <summary>Whether a backup puts an entry at this name: under <c>memory/</c> or <c>prompts/</c>, or one of the root files.</summary>
     private static bool IsAllowedPlace(string name) =>
         name is ManifestName or ConfigName or BindingsName
         || name.StartsWith(MemoryPrefix, StringComparison.Ordinal)
         || name.StartsWith(PromptsPrefix, StringComparison.Ordinal);
 
-    /// <summary>
-    /// Whether every segment of the name is a plain name: no empty segment, no <c>.</c> or <c>..</c>, no backslash, no drive
-    /// colon and no rooted path. A trailing <c>/</c> (a folder) is allowed.
-    /// </summary>
     private static bool HasSafeSegments(string name)
     {
         if (name.Contains('\\') || name.Contains(':') || Path.IsPathRooted(name))

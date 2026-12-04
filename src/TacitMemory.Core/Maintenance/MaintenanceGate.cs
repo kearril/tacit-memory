@@ -1,15 +1,6 @@
 namespace TacitMemory.Core.Maintenance;
 
-/// <summary>
-/// The lock that orders the service's work on the memory repository and the index. Three kinds of work take it:
-/// <list type="bullet">
-/// <item><description>a read (a memory tool's read, the server instructions, a prompt) shares it with other reads and with writes;</description></item>
-/// <item><description>a write or background task runs one at a time and shares it with reads;</description></item>
-/// <item><description>a maintenance operation holds it alone.</description></item>
-/// </list>
-/// While a maintenance waits, no new read or write is let in, so a maintenance cannot be starved. Waits have no timeout;
-/// a wait that is cancelled leaves the queue holding nothing.
-/// </summary>
+// 3-mode gate: reads share with reads/writes, writes serialize against writes, maintenance is exclusive (blocks new arrivals to prevent starvation).
 internal sealed class MaintenanceGate : IDisposable
 {
     private readonly Lock _gate = new();
@@ -17,27 +8,20 @@ internal sealed class MaintenanceGate : IDisposable
     private readonly List<Waiter> _writes = [];
     private readonly List<Waiter> _maintenances = [];
 
-    /// <summary>Reads and writes holding the gate.</summary>
     private int _shared;
 
-    /// <summary>A write or background task holds the write slot.</summary>
     private bool _writing;
 
-    /// <summary>A maintenance operation holds the gate alone.</summary>
     private bool _maintaining;
 
     private bool _disposed;
 
-    /// <summary>Waits until no maintenance holds or waits for the gate, then holds it for a read.</summary>
     public Task<Hold> ReadAsync(CancellationToken cancellationToken) => AcquireAsync(Kind.Read, cancellationToken);
 
-    /// <summary>Waits until no other write, background task or maintenance holds the gate, then holds it for a write.</summary>
     public Task<Hold> WriteAsync(CancellationToken cancellationToken) => AcquireAsync(Kind.Write, cancellationToken);
 
-    /// <summary>Waits until every holder has let go, then holds the gate alone.</summary>
     public Task<Hold> MaintenanceAsync(CancellationToken cancellationToken) => AcquireAsync(Kind.Maintenance, cancellationToken);
 
-    /// <summary>Fails every waiting caller and every later one. A holder that has the gate keeps it until it lets go.</summary>
     public void Dispose()
     {
         lock (_gate)
@@ -65,7 +49,6 @@ internal sealed class MaintenanceGate : IDisposable
         return await waiter.Source.Task;
     }
 
-    /// <summary>Takes a waiter out of its queue when its caller gave up. A waiter that was already granted keeps its hold.</summary>
     private void Abandon(Waiter waiter, CancellationToken cancellationToken)
     {
         lock (_gate)
@@ -77,7 +60,6 @@ internal sealed class MaintenanceGate : IDisposable
         waiter.Source.TrySetCanceled(cancellationToken);
     }
 
-    /// <summary>Grants the gate to every waiter that may now have it. Runs under the lock.</summary>
     private void Grant()
     {
         if (_disposed || _maintaining)
@@ -108,7 +90,6 @@ internal sealed class MaintenanceGate : IDisposable
         }
     }
 
-    /// <summary>Grants the first waiter of a queue, which holds the gate for its kind of work.</summary>
     private void Complete(List<Waiter> queue)
     {
         var first = queue[0];
@@ -152,7 +133,6 @@ internal sealed class MaintenanceGate : IDisposable
         Maintenance,
     }
 
-    /// <summary>One caller waiting for the gate. Compared by identity, so a queue removes exactly the waiter that gave up.</summary>
     private sealed class Waiter(Kind kind)
     {
         public Kind Kind { get; } = kind;
@@ -161,7 +141,6 @@ internal sealed class MaintenanceGate : IDisposable
     }
 }
 
-/// <summary>What a caller holds while it has the gate. Disposing it lets the gate go; disposing it twice does nothing more.</summary>
 internal sealed class Hold(Action release) : IDisposable
 {
     private Action? _release = release;

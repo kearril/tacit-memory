@@ -7,7 +7,6 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Backup;
 
-/// <summary>What a backup is for. The manifest's <c>kind</c> names it, as <see cref="BackupArchive"/> writes it.</summary>
 internal enum BackupKind
 {
     Auto,
@@ -16,10 +15,8 @@ internal enum BackupKind
     Cloud,
 }
 
-/// <summary>The memory repository's HEAD commit: its hash and its subject line.</summary>
 internal sealed record MemoryCommit(string Hash, string Subject)
 {
-    /// <summary>Reads HEAD of the repository at <paramref name="memoryPath"/>; the one place a backup and a restore preview read it.</summary>
     public static async Task<MemoryCommit> ReadAsync(string memoryPath, MemoryLanguage language, CancellationToken cancellationToken)
     {
         var git = new GitCli(memoryPath, language);
@@ -29,27 +26,16 @@ internal sealed record MemoryCommit(string Hash, string Subject)
     }
 }
 
-/// <summary>File names and time stamps of the backups, so every kind is named the same way.</summary>
 internal static class BackupNames
 {
-    /// <summary>The local time as <c>yyyy-MM-dd-HHmmss</c>, the stamp of the manual and the safety backups.</summary>
     public static string Stamp(TacitOptions options) =>
         options.Time.GetLocalNow().ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture);
 }
 
-/// <summary>
-/// The one packager every backup goes through, whatever its kind: the memory repository (with <c>.git</c>, without
-/// <c>.cache</c>), <c>config.yaml</c>, <c>bindings.json</c>, the prompt documents and the manifest. It writes
-/// <c>destination.partial</c> and renames it, so a half-written file never counts as a backup. It never overwrites: a
-/// destination that already exists is refused. It does not lock the repository; a caller that needs a state no write
-/// is changing packs under the write gate.
-/// </summary>
 internal sealed class BackupArchive(TacitOptions options, TacitConfig config)
 {
     private static readonly string[] ConfigFiles = ["config.yaml", "bindings.json"];
 
-    /// <summary>Writes an archive of the given kind to <paramref name="destination"/> and returns its size in bytes.</summary>
-    /// <exception cref="TacitException">The destination already exists (<see cref="TacitError.BackupExists"/>).</exception>
     public async Task<long> WriteAsync(BackupKind kind, string destination, CancellationToken cancellationToken)
     {
         if (File.Exists(destination))
@@ -115,10 +101,6 @@ internal sealed class BackupArchive(TacitOptions options, TacitConfig config)
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
-    /// <summary>
-    /// Every file under <paramref name="directory"/> as a relative path with <c>/</c> separators, skipping any
-    /// <c>.cache</c> directory.
-    /// </summary>
     private static IEnumerable<string> MemoryFiles(string directory, string prefix)
     {
         foreach (var path in Directory.EnumerateFileSystemEntries(directory))

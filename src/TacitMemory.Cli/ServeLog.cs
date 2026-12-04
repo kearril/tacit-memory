@@ -5,11 +5,6 @@ using TacitMemory.Core.Logging;
 
 namespace TacitMemory.Cli;
 
-/// <summary>
-/// The log of <c>tacit serve</c>, in the files and shape <see cref="ServiceLogFiles"/> defines, the newest 14 kept. It holds
-/// Information and above, so what the command prints and the service's events; ASP.NET Core and the MCP SDK write only
-/// their warnings. No other command opens it.
-/// </summary>
 internal sealed class ServeLog : IDisposable
 {
     private readonly Serilog.Core.Logger _logger;
@@ -31,13 +26,10 @@ internal sealed class ServeLog : IDisposable
         Output = Factory.CreateLogger("TacitMemory.Serve");
     }
 
-    /// <summary>The factory the memory service logs its events through.</summary>
     public ILoggerFactory Factory { get; }
 
-    /// <summary>The provider ASP.NET Core and the MCP SDK log through.</summary>
     public ILoggerProvider Provider { get; }
 
-    /// <summary>The logger of the lines the serve command prints.</summary>
     public Microsoft.Extensions.Logging.ILogger Output { get; }
 
     public void Dispose() => _logger.Dispose();

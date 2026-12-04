@@ -7,13 +7,8 @@ using TacitMemory.Core.Workstreams;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The "Format and rule violations" category. Every memory file is read again each time the report is built, so a
-/// problem the user has just fixed is gone from the next report. Nothing is recorded or cached.
-/// </summary>
 internal static class FormatViolations
 {
-    /// <summary>Every problem of every memory file, each with its file's path. The report splits them into the two parts.</summary>
     public static IReadOnlyList<FormatIssue> Issues(ConsolidationContext context)
     {
         var issues = new List<FormatIssue>();
@@ -22,17 +17,12 @@ internal static class FormatViolations
         return issues;
     }
 
-    /// <summary>Part A: the problems the agent fixes directly, or only hints at, without asking the user.</summary>
     public static ConsolidationSection Automatic(IReadOnlyList<FormatIssue> issues) =>
         new(ConsolidationTitles.FormatViolations, Findings(issues, handling => handling != FormatHandling.AskUser));
 
     private static List<string> Findings(IReadOnlyList<FormatIssue> issues, Func<FormatHandling, bool> include) =>
         issues.Where(issue => include(issue.Handling)).Select(issue => issue.ToFinding()).ToList();
 
-    /// <summary>
-    /// The memory files the service reads, relative to the repository with forward slashes, in ordinal order: the detail
-    /// pages, the persona, the candidates, the workstreams file and the month files of the activity log.
-    /// </summary>
     private static IEnumerable<string> MemoryFiles(string memoryPath)
     {
         var files = new List<string>();
@@ -53,7 +43,6 @@ internal static class FormatViolations
             .Select(file => Path.GetRelativePath(memoryPath, file).Replace('\\', '/')));
     }
 
-    /// <summary>The issues of one file, <paramref name="relative"/> to the repository, with an empty <see cref="FormatIssue.File"/>.</summary>
     internal static List<FormatIssue> FileIssues(TacitConfig config, string relative)
     {
         var read = TextFile.Read(MemoryLayout.Full(config.MemoryPath, relative));

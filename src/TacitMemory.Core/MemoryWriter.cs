@@ -8,7 +8,6 @@ using TacitMemory.Core.Tools;
 
 namespace TacitMemory.Core;
 
-/// <summary>The kind of memory file a write changes, which decides what follows it.</summary>
 internal enum WrittenSource
 {
     Page,
@@ -17,21 +16,12 @@ internal enum WrittenSource
     Candidates,
 }
 
-/// <summary>
-/// One write: the new text of one memory file and the subject of its commit, without the <c>(with user edits)</c> suffix,
-/// which the writer adds. <paramref name="Page"/> names the page when the source is <see cref="WrittenSource.Page"/>.
-/// </summary>
 internal sealed record MemoryWrite(string RelativePath, string Text, bool HasBom, string Subject, WrittenSource Source, PageId? Page = null);
 
-/// <summary>
-/// How a write ended: whether the file was written, whether its commit went through, and the notes to add to the agent's
-/// reply, in order (why the commit failed, then that the embedding model is down), empty when there are none.
-/// </summary>
 internal sealed record WriteOutcome(bool Written, bool Committed, IReadOnlyList<string> Notes)
 {
     public static readonly WriteOutcome Unchanged = new(false, true, []);
 
-    /// <summary>The tool's reply: <paramref name="reply"/> with the notes, marked as an error when the commit failed.</summary>
     public ToolResult Reply(string reply)
     {
         var text = string.Join("\n\n", [reply, .. Notes]);
@@ -39,12 +29,6 @@ internal sealed record WriteOutcome(bool Written, bool Committed, IReadOnlyList<
     }
 }
 
-/// <summary>
-/// Writes one memory file and everything that follows from it. The file is replaced atomically and committed alone; a file
-/// that held changes the user had not committed is committed with them, and the subject says so. Once the file is written,
-/// whether or not the commit went through, the index follows it, the units the agent can retrieve get their vectors, and
-/// <paramref name="written"/> hears which kind of source changed, for the follow-up that can wait. Callers serialize writes.
-/// </summary>
 internal sealed class MemoryWriter(
     TacitConfig config, ServiceLog log, MemoryIndex index, VectorSync vectors, Action<WrittenSource> written)
 {

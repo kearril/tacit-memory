@@ -3,23 +3,14 @@ using System.Text.Json.Serialization;
 
 namespace TacitMemory.Core.Models;
 
-/// <summary>
-/// The embedding model, speaking the OpenAI Embeddings protocol: <c>model</c> and <c>input</c> go to the configured URL,
-/// and <c>data[].index</c> and <c>data[].embedding</c> come back.
-/// </summary>
 internal sealed class EmbeddingModel(ModelClient client, ModelConfig? config, ModelHealth health)
 {
-    /// <summary>Texts sent in one request.</summary>
     public const int BatchSize = 32;
 
-    /// <summary>Whether the model is configured. An unconfigured model is never called and never cools down.</summary>
     public bool Configured => config is not null;
 
     public ModelHealth Health => health;
 
-    /// <summary>
-    /// The probe's one request: the fixed English sentence, answered and read as <see cref="EmbedAsync"/> reads it.
-    /// </summary>
     public static Task<ProbeResult> ProbeAsync(ModelProbe probe, ModelConfig settings, CancellationToken cancellationToken) =>
         probe.SendAsync(
             ModelRole.Embedding,
@@ -27,10 +18,6 @@ internal sealed class EmbeddingModel(ModelClient client, ModelConfig? config, Mo
             (response, token) => ReadVectorsAsync(response, 1, token),
             cancellationToken);
 
-    /// <summary>
-    /// One vector per text, or <c>null</c> when the model is not configured, cannot be reached or answers wrongly. An
-    /// unconfigured model answers at once, without a request.
-    /// </summary>
     public async Task<float[][]?> EmbedAsync(IReadOnlyList<string> texts, CancellationToken cancellationToken)
     {
         if (texts.Count == 0)

@@ -1,6 +1,5 @@
 namespace TacitMemory.Core.Localization;
 
-/// <summary>Human-facing text of a maintenance operation's result.</summary>
 internal static class MaintenanceMessages
 {
     public static readonly Localized Reindexed = new(

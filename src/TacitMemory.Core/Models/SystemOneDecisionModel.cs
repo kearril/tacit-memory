@@ -3,11 +3,6 @@ using System.Text.Json.Nodes;
 
 namespace TacitMemory.Core.Models;
 
-/// <summary>
-/// The System One protocol, one choice question per request: <c>model</c>, <c>state</c> and <c>questions</c> go to the
-/// configured URL, and the probability of each option is read from <c>answers</c>. TypeSafe's native decision API
-/// speaks it. Cloudflare Workers AI takes the same request and returns the same answer inside its <c>result</c>.
-/// </summary>
 internal sealed class SystemOneDecisionModel(ModelClient client, ModelConfig? config, ModelHealth health)
 {
     private const string QuestionId = "q";
@@ -29,7 +24,6 @@ internal sealed class SystemOneDecisionModel(ModelClient client, ModelConfig? co
             cancellationToken);
     }
 
-    /// <summary>The probe's one request: a fixed English question with two options, answered and read as <see cref="ChooseAsync"/> reads it.</summary>
     public static Task<ProbeResult> ProbeAsync(ModelProbe probe, ModelConfig settings, CancellationToken cancellationToken) =>
         probe.SendAsync(
             ModelRole.Decision,
@@ -37,7 +31,6 @@ internal sealed class SystemOneDecisionModel(ModelClient client, ModelConfig? co
             (response, token) => ReadAnswerAsync(settings.Provider, response, answer => ReadChoice(answer, ProbeInputs.DecisionOptions.Keys), token),
             cancellationToken);
 
-    /// <summary>The request body of one choice question, the same for every provider.</summary>
     private static JsonObject Body(ModelConfig settings, string state, string instructions, IReadOnlyDictionary<string, string> options)
     {
         var criteria = new JsonObject();
@@ -54,10 +47,6 @@ internal sealed class SystemOneDecisionModel(ModelClient client, ModelConfig? co
         };
     }
 
-    /// <summary>
-    /// The answer to the question, or <c>null</c> when the reply has none. Cloudflare's reply is read from its
-    /// <c>result</c>; a reply that is not successful, or has no result, has none.
-    /// </summary>
     private static async Task<IReadOnlyDictionary<string, double>?> ReadAnswerAsync(
         ModelProvider provider, HttpResponseMessage response, Func<JsonObject, IReadOnlyDictionary<string, double>?> read, CancellationToken cancellationToken)
     {
@@ -67,7 +56,6 @@ internal sealed class SystemOneDecisionModel(ModelClient client, ModelConfig? co
         return reply?["answers"]?[QuestionId] is JsonObject answer ? read(answer) : null;
     }
 
-    /// <summary>The probability of every option; one missing or not a number is a wrong answer.</summary>
     private static IReadOnlyDictionary<string, double>? ReadChoice(JsonObject answer, IEnumerable<string> keys)
     {
         if (answer["probabilities"] is not JsonObject probabilities)

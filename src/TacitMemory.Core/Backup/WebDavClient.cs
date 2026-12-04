@@ -7,7 +7,6 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Backup;
 
-/// <summary>Where in the cloud backup a failure happened; the error message names it.</summary>
 internal enum CloudStage
 {
     Connect,
@@ -17,17 +16,8 @@ internal enum CloudStage
     Download,
 }
 
-/// <summary>
-/// The WebDAV client of the cloud backup. It uses only the generic methods (PUT, MOVE, MKCOL, DELETE, GET) and HTTP basic
-/// authentication, which is sent only when a username is configured. <see cref="ReplaceAsync"/> replaces the remote
-/// backup atomically: it uploads <c>&lt;file&gt;.part</c> and then moves it over the configured file, so a failed upload
-/// leaves the previous backup in place. No request is retried, and a service without MOVE is an error, never a plain
-/// overwrite. Failures are <see cref="TacitError.CloudBackupFailed"/> naming the stage and the reason; they never carry
-/// the password or the credentials of the URL.
-/// </summary>
 internal sealed class WebDavClient(WebDavConfig config, MemoryLanguage language) : IDisposable
 {
-    /// <summary>How long one request may take, from sending it to the last byte of its answer, the body included.</summary>
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromMinutes(10);
 
     private static readonly HttpMethod MkcolMethod = new("MKCOL");
@@ -38,8 +28,6 @@ internal sealed class WebDavClient(WebDavConfig config, MemoryLanguage language)
     private readonly HttpClient _http = new() { Timeout = Timeout.InfiniteTimeSpan };
     private readonly AuthenticationHeaderValue? _authorization = config.Username is null ? null : BasicAuthorization(config);
 
-    /// <summary>Uploads <paramref name="localFile"/> as the remote backup, replacing the one there.</summary>
-    /// <exception cref="TacitException">The upload or the replacement failed; the remote backup that was there is unchanged.</exception>
     public async Task ReplaceAsync(string localFile, CancellationToken cancellationToken)
     {
         var part = new Uri(config.Url, config.File + ".part");
@@ -55,12 +43,6 @@ internal sealed class WebDavClient(WebDavConfig config, MemoryLanguage language)
         }
     }
 
-    /// <summary>
-    /// Downloads the remote backup into <paramref name="localFile"/>, replacing a file there. A service without the backup
-    /// is a failure that says so. A download that fails leaves no partial file behind. The ten-minute deadline covers the
-    /// transfer of the body as well as the headers.
-    /// </summary>
-    /// <exception cref="TacitException">The download failed; the remote backup is unchanged.</exception>
     public async Task DownloadAsync(string localFile, CancellationToken cancellationToken)
     {
         using var attempt = new Attempt(cancellationToken);
@@ -108,7 +90,6 @@ internal sealed class WebDavClient(WebDavConfig config, MemoryLanguage language)
 
     public void Dispose() => _http.Dispose();
 
-    /// <summary>Sends the file to the part name. A missing folder is made once, and the file is sent once more.</summary>
     private async Task UploadAsync(Uri part, string localFile, CancellationToken cancellationToken)
     {
         using (var first = await PutFileAsync(part, localFile, cancellationToken))
@@ -131,7 +112,6 @@ internal sealed class WebDavClient(WebDavConfig config, MemoryLanguage language)
         Ensure(retry, CloudStage.Upload);
     }
 
-    /// <summary>Moves the part file over the backup. A service that refuses MOVE is an error that says so.</summary>
     private async Task MoveAsync(Uri part, Uri target, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(MoveMethod, part);
@@ -152,7 +132,6 @@ internal sealed class WebDavClient(WebDavConfig config, MemoryLanguage language)
         return await SendAsync(request, CloudStage.Upload, cancellationToken);
     }
 
-    /// <summary>Removes the part file after a failure. Best effort: the service may be gone, which the caller has already reported.</summary>
     private async Task DeleteQuietlyAsync(Uri part)
     {
         try
@@ -166,18 +145,12 @@ internal sealed class WebDavClient(WebDavConfig config, MemoryLanguage language)
         }
     }
 
-    /// <summary>Sends one request under its own deadline and reads its whole answer.</summary>
     private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CloudStage stage, CancellationToken cancellationToken)
     {
         using var attempt = new Attempt(cancellationToken);
         return await Exchange(request, stage, attempt, HttpCompletionOption.ResponseContentRead);
     }
 
-    /// <summary>
-    /// Sends one request with the credentials, under <paramref name="attempt"/>'s deadline. A failure to reach the service is a
-    /// connection failure; any other transport failure is a transfer cut short at <paramref name="stage"/>, and a deadline that
-    /// passes is a timeout at that stage.
-    /// </summary>
     private async Task<HttpResponseMessage> Exchange(
         HttpRequestMessage request, CloudStage stage, Attempt attempt, HttpCompletionOption completion)
     {
@@ -201,7 +174,6 @@ internal sealed class WebDavClient(WebDavConfig config, MemoryLanguage language)
         }
     }
 
-    /// <summary>Throws unless the answer is a success. 401 is an authentication failure at whichever step asked for it.</summary>
     private void Ensure(HttpResponseMessage response, CloudStage stage)
     {
         if (response.IsSuccessStatusCode)
@@ -226,7 +198,6 @@ internal sealed class WebDavClient(WebDavConfig config, MemoryLanguage language)
         _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, null),
     };
 
-    /// <summary>Whether the service could not be reached at all: the name does not resolve, or the connection is refused or cannot be made.</summary>
     private static bool IsUnreachable(HttpRequestException e) =>
         e.HttpRequestError is HttpRequestError.NameResolutionError
         || e.InnerException is SocketException
@@ -238,10 +209,6 @@ internal sealed class WebDavClient(WebDavConfig config, MemoryLanguage language)
     private static AuthenticationHeaderValue BasicAuthorization(WebDavConfig config) => new(
         "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{config.Username}:{config.Password?.Value}")));
 
-    /// <summary>
-    /// One request's deadline: <see cref="RequestTimeout"/> from its start, linked to the caller's cancellation. Whether the
-    /// deadline or the caller ended it is what <see cref="TimedOut"/> tells.
-    /// </summary>
     private sealed class Attempt : IDisposable
     {
         private readonly CancellationToken _caller;
@@ -256,7 +223,6 @@ internal sealed class WebDavClient(WebDavConfig config, MemoryLanguage language)
 
         public CancellationToken Token => _source.Token;
 
-        /// <summary>Whether the deadline ended the request, rather than the caller.</summary>
         public bool TimedOut => !_caller.IsCancellationRequested && _source.IsCancellationRequested;
 
         public void Dispose() => _source.Dispose();

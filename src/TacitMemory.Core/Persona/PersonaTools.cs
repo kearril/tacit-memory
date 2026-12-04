@@ -8,29 +8,17 @@ using TacitMemory.Core.Tools;
 
 namespace TacitMemory.Core.Persona;
 
-/// <summary>
-/// The persona side of the memory tools: the <c>write_persona</c> operations. Callers serialize writes; this class
-/// assumes it runs one write at a time.
-/// </summary>
 internal sealed class PersonaTools(
     TacitOptions options, TacitConfig config, SamePreferenceCheck samePreference, RuleConflictCheck conflicts, MemoryWriter writer)
 {
-    /// <summary>
-    /// The parameters the propose op takes: the entry's, and the scope it goes into. Any other parameter given with it is
-    /// refused rather than ignored.
-    /// </summary>
     private static readonly string[] EntryParameters = ["persona_section", "text", "source", "scope", "confirm_no_secret"];
 
-    /// <summary>The parameters the add op takes: the entry's parameters, and the scope and the trigger of a domain.</summary>
     private static readonly string[] AddParameters = ["persona_section", "text", "source", "scope", "trigger", "confirm_no_secret"];
 
-    /// <summary>The parameters the replace op takes; the section is the replaced entry's own.</summary>
     private static readonly string[] ReplaceParameters = ["hash", "text", "source", "confirm_no_secret"];
 
-    /// <summary>The parameters the delete op takes: the short code alone.</summary>
     private static readonly string[] DeleteParameters = ["hash"];
 
-    /// <summary>The parameters each op takes; any other parameter given with an op is refused rather than ignored.</summary>
     private static readonly Dictionary<string, string[]> OpParameters = new()
     {
         [ToolValues.WritePersonaOps.Add] = AddParameters,
@@ -41,10 +29,8 @@ internal sealed class PersonaTools(
 
     private static readonly string Ops = string.Join(", ", OpParameters.Keys);
 
-    /// <summary>Every parameter <c>write_persona</c> takes, listed when the op is missing or unknown.</summary>
     private static readonly string AllParameters = string.Join(", ", new[] { "op" }.Concat(OpParameters.Values.SelectMany(taken => taken).Distinct()));
 
-    /// <summary>The four sections as an agent names them.</summary>
     private readonly (PersonaSection Kind, string Name)[] Sections =
     [
         (PersonaSection.RedLines, ToolValues.PersonaSections.RedLines),
@@ -137,10 +123,6 @@ internal sealed class PersonaTools(
         return await WriteAsync(relative, after, hasBom, $"persona: add {code}", WrittenSource.Persona, reply, cancellationToken);
     }
 
-    /// <summary>
-    /// The scope a write names: global when the parameter is omitted. The refusal is set instead when the text is not a
-    /// scope; <paramref name="op"/> names the op in its next step.
-    /// </summary>
     private static (PersonaScope Scope, ToolResult? Refusal) ScopeOf(WritePersonaRequest request, string op)
     {
         var text = string.IsNullOrWhiteSpace(request.Scope) ? "global" : request.Scope.Trim();
@@ -152,10 +134,6 @@ internal sealed class PersonaTools(
             $"Call write_persona again with op={op} and scope set to global, workstream:<name> or domain:<label>."));
     }
 
-    /// <summary>
-    /// The refusal for a new domain without a one-line trigger; null when the write may go ahead. A domain that already
-    /// exists keeps its trigger, and a workstream has none. Nothing is capped: sections, domains and their entries take any count.
-    /// </summary>
     private static ToolResult? TriggerRefusal(PersonaDocument persona, PersonaScope scope, string trigger)
     {
         if (scope.Kind != PersonaScopeKind.Domain || persona.BlockOf(scope) is not null)
@@ -175,7 +153,6 @@ internal sealed class PersonaTools(
                 + "one line saying when the domain applies.");
     }
 
-    /// <summary>The reply for an entry added to a domain or a workstream: where it went, the domain's count, and the trigger of a new domain.</summary>
     private string AddedToScopeReply(PersonaDocument persona, PersonaScope scope, PersonaSection kind, string code, string? createdTrigger)
     {
         var name = PersonaDocument.HeadingOf(kind);
@@ -187,10 +164,6 @@ internal sealed class PersonaTools(
         return $"Added to the {name} section of domain {scope.Name} as [{code}]. The domain has {count} entries.{created}";
     }
 
-    /// <summary>
-    /// Replaces the entry the short code names, in place and in its own section: its text and a fresh source comment
-    /// take the place of its lines. Refused with the whole persona when the code is missing or names no entry.
-    /// </summary>
     private async Task<ToolResult> ReplaceAsync(WritePersonaRequest request, CancellationToken cancellationToken)
     {
         var hash = (request.Hash ?? "").Trim();
@@ -240,9 +213,6 @@ internal sealed class PersonaTools(
         return await WriteAsync(relative, after, hasBom, $"persona: replace {code}", WrittenSource.Persona, reply, cancellationToken);
     }
 
-    /// <summary>
-    /// Deletes the entry the short code names, with its continuation lines and source comment, and returns its text.
-    /// </summary>
     private async Task<ToolResult> DeleteAsync(WritePersonaRequest request, CancellationToken cancellationToken)
     {
         var hash = (request.Hash ?? "").Trim();
@@ -264,12 +234,6 @@ internal sealed class PersonaTools(
         return await WriteAsync(relative, after, hasBom, $"persona: delete {entry.Code}", WrittenSource.Persona, reply, cancellationToken);
     }
 
-    /// <summary>
-    /// Proposes a candidate for a preference or working rule the user has not asked to remember. The same-preference check
-    /// runs first: a match merges into its candidate, or is answered without writing when it is on the rejection list or
-    /// already in the persona. Otherwise a new candidate is appended at the end of the candidates section. Candidates have
-    /// no short code in the reply and no limit.
-    /// </summary>
     private async Task<ToolResult> ProposeAsync(WritePersonaRequest request, CancellationToken cancellationToken)
     {
         var section = (request.Section ?? "").Trim();
@@ -319,10 +283,6 @@ internal sealed class PersonaTools(
         return await WriteAsync(relative, after, hasBom, $"candidates: propose {code}", WrittenSource.Candidates, reply, cancellationToken);
     }
 
-    /// <summary>
-    /// Answers a proposal whose same-preference check found a match. Null when the match is not in the files as they are
-    /// now, so the proposal is recorded as a new candidate instead.
-    /// </summary>
     private async Task<ToolResult?> AnswerSameAsync(
         PreferenceMatch same, string source, string existing, bool hasBom, string relative, CancellationToken cancellationToken)
     {
@@ -335,10 +295,6 @@ internal sealed class PersonaTools(
         };
     }
 
-    /// <summary>
-    /// Appends the proposal's words as an occurrence of the matching candidate, once per day. The candidate keeps its own
-    /// scope: the one the proposal names is not used for a merge.
-    /// </summary>
     private async Task<ToolResult?> MergeCandidateAsync(
         PreferenceMatch same, string source, string existing, bool hasBom, string relative, CancellationToken cancellationToken)
     {
@@ -360,7 +316,6 @@ internal sealed class PersonaTools(
         return await WriteAsync(relative, after, hasBom, $"candidates: merge {code}", WrittenSource.Candidates, reply, cancellationToken);
     }
 
-    /// <summary>The answer for a proposal on the rejection list: what was rejected, when and in what words.</summary>
     private ToolResult? RejectedReply(PreferenceMatch same, string existing)
     {
         var rejected = CandidatesDocument.Parse(existing).RejectionList
@@ -377,7 +332,6 @@ internal sealed class PersonaTools(
             + $"with op=add, persona_section={SectionName(same.Section)}{scope} and their words as source.");
     }
 
-    /// <summary>The answer for a proposal the persona already holds: the entry and its short code.</summary>
     private ToolResult? PersonaReply(PreferenceMatch same)
     {
         var read = TextFile.Read(MemoryLayout.Full(config.MemoryPath, MemoryLayout.Persona));
@@ -391,30 +345,24 @@ internal sealed class PersonaTools(
         return ToolText.Ok($"Not recorded: the persona already has this as [{code}]: {entry.Text}\nNext step: nothing to record; do not propose it again.");
     }
 
-    /// <summary>Hands the changed file to the writer and returns <paramref name="reply"/> with what the write adds to it.</summary>
     private async Task<ToolResult> WriteAsync(
         string relative, string text, bool hasBom, string subject, WrittenSource source, string reply, CancellationToken cancellationToken) =>
         (await writer.WriteAsync(new MemoryWrite(relative, text, hasBom, subject, source), cancellationToken)).Reply(reply);
 
-    /// <summary>The name an agent gives a section.</summary>
     private string SectionName(PersonaSection kind) => Sections.Single(section => section.Kind == kind).Name;
 
-    /// <summary>The section an agent named, or null for a name that is not one of the four.</summary>
     private PersonaSection? SectionOf(string name) =>
         Sections.Where(section => section.Name == name).Select(section => (PersonaSection?)section.Kind).FirstOrDefault();
 
-    /// <summary>An entry's lines as the file holds them: its text, then the source comment dated today.</summary>
     private List<string> EntryLines(string text, string source) =>
     [
         $"- {text}",
         $"  <!-- {options.Today:yyyy-MM-dd} {StructureWords.Quote}「{source}」 -->",
     ];
 
-    /// <summary>One entry as a refusal lists it: its short code, its text and any continuation lines.</summary>
     private static string Listed(PersonaEntry item, string code) =>
         string.Join("\n", new[] { $"- [{code}] {item.Text}" }.Concat(item.ContinuationWithoutComments));
 
-    /// <summary>The parameters that were given but the op does not take.</summary>
     private static List<string> MisplacedParameters(WritePersonaRequest request, string[] allowed)
     {
         var given = new (string Name, bool IsGiven)[]
@@ -430,7 +378,6 @@ internal sealed class PersonaTools(
         return given.Where(parameter => parameter.IsGiven && !allowed.Contains(parameter.Name)).Select(parameter => parameter.Name).ToList();
     }
 
-    /// <summary>What a sentence-form entry is missing, or names wrongly: its section, text and source.</summary>
     private List<string> MissingEntry(string section, string text, string source, PersonaSection? kind)
     {
         var reasons = new List<string>();
@@ -445,10 +392,6 @@ internal sealed class PersonaTools(
         return reasons;
     }
 
-    /// <summary>
-    /// The problems with an entry: one line each for text and source, and the source comment's end marker. The wording is
-    /// the agent's, which the memory skill guides; no sentence form is enforced.
-    /// </summary>
     private static List<string> EntryProblems(string text, string source)
     {
         var problems = new List<string>();
@@ -461,10 +404,6 @@ internal sealed class PersonaTools(
         return problems;
     }
 
-    /// <summary>
-    /// The credential refusal for the text, source and trigger a write would store; null when there is none or the agent
-    /// confirmed the write.
-    /// </summary>
     private static ToolResult? SecretCheck(WritePersonaRequest request, string text, string source, string op, string? trigger = null)
     {
         if (request.ConfirmNoSecret == true)
@@ -475,7 +414,6 @@ internal sealed class PersonaTools(
         return CredentialCheck.Run(written, $"write_persona op={op}");
     }
 
-    /// <summary>The entry of one of the four sections, in any scope, whose short code is <paramref name="hash"/>; null when none has it.</summary>
     private static FoundEntry? Find(PersonaDocument persona, string hash)
     {
         if (hash.Length == 0)
@@ -491,7 +429,6 @@ internal sealed class PersonaTools(
         return null;
     }
 
-    /// <summary>" of domain x" or " of workstream x" for a scoped entry; empty for a global one.</summary>
     private static string ScopePhrase(PersonaScope scope) => scope.Kind switch
     {
         PersonaScopeKind.Domain => $" of domain {scope.Name}",
@@ -499,10 +436,6 @@ internal sealed class PersonaTools(
         _ => "",
     };
 
-    /// <summary>
-    /// The count a reply states for the section or domain an entry is in, after <paramref name="delta"/> entries are added or
-    /// removed. Empty for a workstream.
-    /// </summary>
     private string CountNote(PersonaDocument persona, PersonaScope scope, PersonaSection kind, int delta)
     {
         if (scope.IsGlobal)
@@ -512,10 +445,6 @@ internal sealed class PersonaTools(
         return "";
     }
 
-    /// <summary>
-    /// Refuses a short code that is missing or names no entry, with the reasons already found. The next step sends the agent to
-    /// <c>recall kind=persona</c> for the codes, so the refusal itself carries no persona.
-    /// </summary>
     private static ToolResult NoEntry(string hash, List<string> reasons, string op)
     {
         reasons.Insert(0, hash.Length == 0
@@ -526,23 +455,17 @@ internal sealed class PersonaTools(
             $"Call recall with kind=persona to read the short codes, then call write_persona again with op={op} and the short code of the entry.");
     }
 
-    /// <summary>
-    /// The refusal for an entry that conflicts with, duplicates or supersedes an existing one. The related content is that
-    /// entry, so the agent can take it up with the user.
-    /// </summary>
     private static ToolResult ConflictRefusal(ConflictingEntry conflict) => ToolText.Refuse(
         "The new entry conflicts with, duplicates or supersedes an existing persona entry.",
         $"Ask the user whether to change that entry instead. Only if they agree, call write_persona again with op=replace, "
         + $"hash={conflict.Code}, and the new text and source; otherwise leave the persona as it is.",
         $"{PersonaDocument.HeadingOf(conflict.Section)} section{ScopePhrase(conflict.Scope)}:\n{Listed(conflict.Entry, conflict.Code)}");
 
-    /// <summary>A success reply, with the note that a skipped judgment adds at its end.</summary>
     private static string WithNote(string reply, string? note) => note is null ? reply : $"{reply}\n\n{note}";
 
     private static ToolResult NotUtf8(string relative, string op) => ToolText.Refuse(
         $"{relative} is not valid UTF-8, so writing to it would change its text.",
         $"Save {relative} as UTF-8, then call write_persona op={op} again.");
 
-    /// <summary>An entry of one of the four sections, in its scope, found by its short code.</summary>
     private sealed record FoundEntry(PersonaScope Scope, PersonaSection Kind, PersonaEntry Entry, string Code);
 }

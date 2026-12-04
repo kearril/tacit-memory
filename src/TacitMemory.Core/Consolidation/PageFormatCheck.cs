@@ -3,14 +3,8 @@ using TacitMemory.Core.Pages;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The format checks of one detail page file: its name against the page file rule, its content against the page limits
-/// (<see cref="PageDocument.Problems"/>), and its related pages, which must exist.
-/// </summary>
 internal static class PageFormatCheck
 {
-    /// <param name="relative">The file's path relative to the memory repository, with forward slashes.</param>
-    /// <param name="text">The file's text, valid UTF-8, without a byte order mark.</param>
     public static IReadOnlyList<FormatIssue> Check(string memoryPath, string relative, string text, PageLimits limits)
     {
         var named = TryPageIdOf(relative, out var id);
@@ -46,7 +40,6 @@ internal static class PageFormatCheck
         return issues;
     }
 
-    /// <summary>The page ID that a path names, when the path is exactly <c>pages/&lt;workstream&gt;/&lt;slug&gt;.md</c>.</summary>
     private static bool TryPageIdOf(string relative, out PageId id)
     {
         var parts = relative.Split('/');

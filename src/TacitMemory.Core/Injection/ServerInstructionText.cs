@@ -7,7 +7,6 @@ using TacitMemory.Core.Skills;
 
 namespace TacitMemory.Core.Injection;
 
-/// <summary>The fixed parts of the server instructions, in the order they are sent.</summary>
 internal enum InstructionPart
 {
     Opening,
@@ -17,21 +16,10 @@ internal enum InstructionPart
     RecordingCriteria,
 }
 
-/// <summary>One fixed part of the server instructions and the text the agent receives for it.</summary>
 internal sealed record InstructionText(InstructionPart Part, string Text);
 
-/// <summary>
-/// The server instructions as parts: the fixed parts, the recent summary with the workstream list, and the whole text the
-/// agent receives.
-/// </summary>
 internal sealed record InstructionSet(IReadOnlyList<InstructionText> Fixed, string FixedText, string Recent, string Consolidation, string Text);
 
-/// <summary>
-/// The server instructions, assembled from parts. Fixed parts (opening, core rules, general rules, language norms,
-/// recording criteria) are never cut and must fit <see cref="FixedLimit"/>; the status part and the consolidation
-/// reminder are short and always whole. The activities of the last seven days are cut to fit <see cref="TotalLimit"/>:
-/// the oldest go first. The workstreams are in the resident block, not here.
-/// </summary>
 internal static class ServerInstructionText
 {
     public const int TotalLimit = 4000;
@@ -42,10 +30,6 @@ internal static class ServerInstructionText
         TacitMemory is the user's personal memory across sessions. The user's persona and workstreams are already in your context inside <user_memory>; recent activity is listed in <recent_activity> below; details live in pages you reach with `recall`.
         """;
 
-    /// <summary>
-    /// The built-in <c>instructions.md</c>: the policy paragraphs, used whenever the user has no such file. Its HTML
-    /// comments are notes for whoever edits it; they are removed before the text is sent.
-    /// </summary>
     public static readonly string DefaultInstructions = """
         ## Using memory
         - Distinguish stored facts from inferences drawn from the persona, and state the date of anything old.
@@ -63,23 +47,11 @@ internal static class ServerInstructionText
         - Red lines come only from the user. Change or remove a persona entry after the user agrees.
         """;
 
-    /// <summary>
-    /// The general rule, which the code provides so it stays after the core rules when the user replaces them. It points
-    /// at the memory skill and says when to read it.
-    /// </summary>
     private static readonly string GeneralRules =
         $"Before your first memory write in a session, and after any refusal, read the `{MemorySkill.Name}` skill.";
 
-    /// <summary>
-    /// Matches an HTML comment that fills its lines: one line, or a block from the line it opens on to the first
-    /// <c>--&gt;</c>, with the line break after it. A comment that shares its line with text is not matched.
-    /// </summary>
     private static readonly Regex CommentLines = new(@"(?m)^[ \t]*<!--(?:(?!-->)[\s\S])*-->[ \t]*(?:\n|\z)");
 
-    /// <summary>
-    /// The fixed parts in the order the instructions give them, with the text each sends. An empty part is kept, so the
-    /// parts stay the same for every configuration.
-    /// </summary>
     public static IReadOnlyList<InstructionText> FixedParts(MemoryLanguage language, PromptDocuments prompts) =>
     [
         Part(InstructionPart.Opening, Opening),
@@ -92,26 +64,19 @@ internal static class ServerInstructionText
         Part(InstructionPart.RecordingCriteria, Criteria(prompts.Rules ?? RulesFile.Default)),
     ];
 
-    /// <summary>The length of the fixed parts joined, which must stay within <see cref="FixedLimit"/>.</summary>
     public static int FixedLength(MemoryLanguage language, PromptDocuments prompts) => FixedText(language, prompts).Length;
 
-    /// <summary>The fixed parts joined: the text every session gets in full.</summary>
     private static string FixedText(MemoryLanguage language, PromptDocuments prompts) =>
         Join(FixedParts(language, prompts).Select(part => part.Text));
 
     private static InstructionText Part(InstructionPart part, string text) => new(part, text.ReplaceLineEndings("\n").Trim());
 
-    /// <summary>The core rules as they are sent: the user's <c>instructions.md</c> or the default, without the comments that fill their lines.</summary>
     private static string CoreRules(PromptDocuments prompts)
     {
         var text = (prompts.Instructions ?? DefaultInstructions).ReplaceLineEndings("\n");
         return CommentLines.Replace(text, "");
     }
 
-    /// <summary>
-    /// Refuses prompt documents that push the fixed parts past <see cref="FixedLimit"/>. The message names the files
-    /// the user can shorten: <c>rules.md</c> and <c>instructions.md</c>, each when it exists.
-    /// </summary>
     public static void Check(MemoryLanguage language, PromptDocuments prompts, string tacitHome)
     {
         var length = FixedLength(language, prompts);
@@ -127,14 +92,6 @@ internal static class ServerInstructionText
         }
     }
 
-    /// <summary>
-    /// The server instructions as parts: the fixed parts, the activities of the last seven days, the status, the consolidation
-    /// reminder and the whole text.
-    /// </summary>
-    /// <param name="unavailableModels">Auxiliary models whose last call failed.</param>
-    /// <param name="skippedFiles">Pages, activity record files and persona files left out of the index because they are not UTF-8.</param>
-    /// <param name="recent">The activities of the last seven days.</param>
-    /// <param name="consolidationReminder">The consolidation reminder, already rendered; <c>null</c> when no consolidation is due.</param>
     public static InstructionSet Assemble(
         MemoryLanguage language,
         PromptDocuments prompts,
@@ -165,10 +122,6 @@ internal static class ServerInstructionText
         }
     }
 
-    /// <summary>
-    /// The activities of the last seven days, one per line with their dates, machines and workstreams, inside
-    /// <c>recent_activity</c> tags so the agent reads them as data; empty when there are none.
-    /// </summary>
     private static string ActivityBlock(IReadOnlyList<RecentFile.Activity> activities)
     {
         if (activities.Count == 0)
@@ -179,7 +132,6 @@ internal static class ServerInstructionText
         return $"<recent_activity days=\"{RecentSummary.WindowDays}\">\n{string.Join("\n", lines)}\n</recent_activity>";
     }
 
-    /// <summary>The two sections of the recording criteria, items word for word; an empty section is left out.</summary>
     private static string Criteria(RecordingCriteria criteria) => Join(
         new[] { ("## Worth recording", criteria.WorthRecording), ("## Not recorded", criteria.NotRecorded) }
             .Where(section => section.Item2.Count > 0)

@@ -3,10 +3,6 @@ using System.Text.RegularExpressions;
 
 namespace TacitMemory.Core.Pages;
 
-/// <summary>
-/// A page ID, <c>&lt;workstream&gt;/&lt;slug&gt;</c>: the page lives at <c>pages/&lt;workstream&gt;/&lt;slug&gt;.md</c>.
-/// The workstream is lowercased; <c>_topics</c> is the only workstream starting with an underscore.
-/// </summary>
 internal sealed partial record PageId(string Workstream, string Slug)
 {
     public const string Topics = "_topics";
@@ -15,7 +11,6 @@ internal sealed partial record PageId(string Workstream, string Slug)
 
     public override string ToString() => $"{Workstream}/{Slug}";
 
-    /// <summary>Parses <paramref name="raw"/>, or explains in English what is wrong with it.</summary>
     public static bool TryParse(string raw, out PageId id, out string problem)
     {
         id = null!;
@@ -45,7 +40,6 @@ internal sealed partial record PageId(string Workstream, string Slug)
         return true;
     }
 
-    /// <summary>A compliant spelling of <paramref name="text"/>: lowercase ASCII words joined by hyphens.</summary>
     internal static string Suggest(string text)
     {
         var words = new StringBuilder();
@@ -58,7 +52,6 @@ internal sealed partial record PageId(string Workstream, string Slug)
     [GeneratedRegex("^[a-z0-9][a-z0-9._-]*$")]
     private static partial Regex WorkstreamPattern();
 
-    /// <summary>Whether <paramref name="workstream"/> follows the workstream naming rule: lowercase, not starting with '.' or '_'.</summary>
     internal static bool IsWorkstreamName(string workstream) => WorkstreamPattern().IsMatch(workstream);
 
     [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]

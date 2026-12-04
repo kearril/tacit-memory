@@ -4,47 +4,34 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Skills;
 
-/// <summary>
-/// The <c>tacit-consolidate</c> memory command: the opening, the six steps, and examples of a scope block, a candidate
-/// block, a rejection list entry, a workstream entry and summary lines, which show the structure words. The facts of the moment (the
-/// repository's path, today's date, the baseline and the report) are not here: the agent reads them from the consolidation
-/// report resource. The report's category titles come from <see cref="ConsolidationTitles"/>, the definition the report uses.
-/// </summary>
 internal static class ConsolidationSkill
 {
     public const string Name = "tacit-consolidate";
 
-    /// <summary>The consolidation report resource the skill sends the agent to read first.</summary>
     public const string ReportUri = "tacit://consolidation-report";
 
     private const string Description =
         "Run a consolidation of the TacitMemory memory: write summaries, propose changes for the user to confirm in one list, and commit.";
 
-    /// <summary>Stands for the repository's absolute path in the steps.</summary>
     private const string Repository = "<repository>";
 
-    /// <summary>Placeholders for the examples: a date, an ISO week, a month and a domain label.</summary>
     private const string Date = "YYYY-MM-DD";
     private const string Week = "YYYY-Www";
     private const string Month = "YYYY-MM";
     private const string ExampleDomain = "db-migration";
 
-    /// <summary>The rejection example's text and the user's words.</summary>
     private const string ExampleText = "Keep answers short";
     private const string ExampleQuote = "Shorter, please, just the conclusion";
 
-    /// <summary>The scope examples: a candidate scoped to a domain, the rule it becomes, and the domain's trigger.</summary>
     private const string ExampleScopedText = "Validate schema migrations against a staging snapshot first";
     private const string ExampleScopedQuote = "Always test migrations on a staging snapshot before production";
     private const string ExampleComparison = "Schema changes";
     private const string ExampleTrigger = "When planning or running database migrations";
 
-    /// <summary>The workstream example: its name, its background line and its recent line, which states the phase, not the list of work done.</summary>
     private const string ExampleWorkstream = "my-app";
     private const string ExampleBackground = "Web service and CLI tool for managing local deployments.";
     private const string ExampleRecent = "Core API endpoints are stable; container packaging is in progress.";
 
-    /// <summary>The whole file. It depends on the code only.</summary>
     public static string Compose() => CommandSkill.Compose(Name, Description, Body());
 
     private static string Body()

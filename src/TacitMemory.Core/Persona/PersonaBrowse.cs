@@ -4,10 +4,6 @@ using TacitMemory.Core.Injection;
 
 namespace TacitMemory.Core.Persona;
 
-/// <summary>
-/// The persona and its candidates for the memory page, read from the files as they are now, with the problems
-/// consolidation reports for them.
-/// </summary>
 internal static class PersonaBrowse
 {
     public static PersonaReport Read(TacitConfig config)
@@ -29,10 +25,6 @@ internal static class PersonaBrowse
             [.. candidates.RejectionList.Select(Candidate)]);
     }
 
-    /// <summary>
-    /// The sections of the four kinds in their order, an entry of a kind written under two headings merged into one, then
-    /// the other sections. With <paramref name="everyKind"/>, a kind the file has no section for is listed empty.
-    /// </summary>
     private static List<PersonaSectionView> Sections(IReadOnlyList<PersonaPart> parts, IReadOnlyDictionary<int, string> codes, bool everyKind)
     {
         var sections = new List<PersonaSectionView>();
@@ -50,7 +42,6 @@ internal static class PersonaBrowse
     private static PersonaBlockView Block(PersonaBlock block, IReadOnlyDictionary<int, string> codes) =>
         new(block.Scope.Name, block.HeadingLine + 1, string.IsNullOrWhiteSpace(block.Trigger) ? null : block.Trigger.Trim(), BlockSections(block, codes));
 
-    /// <summary>A scope block's sections as the persona view gives them; <paramref name="codes"/> are the persona's codes by line.</summary>
     internal static List<PersonaSectionView> BlockSections(PersonaBlock block, IReadOnlyDictionary<int, string> codes) =>
         Sections(block.Parts, codes, everyKind: false);
 

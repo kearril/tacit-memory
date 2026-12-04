@@ -3,13 +3,8 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Persona;
 
-/// <summary>
-/// The format and rule problems of <c>persona.md</c>, read from its lenient parse. Entries are never dropped by the
-/// parse, so every problem here is a line the parser kept as it was written.
-/// </summary>
 internal static class PersonaFormatCheck
 {
-    /// <summary>Finds the problems in <paramref name="text"/>; the file must already be valid UTF-8.</summary>
     public static IReadOnlyList<FormatIssue> Check(string text)
     {
         var document = PersonaDocument.Parse(text);
@@ -41,7 +36,6 @@ internal static class PersonaFormatCheck
         return issues;
     }
 
-    /// <summary>The problems of the scope blocks: their names, their trigger lines and their sections.</summary>
     private static void CheckBlocks(PersonaDocument document, List<FormatIssue> issues)
     {
         var seen = new HashSet<PersonaScope>();
@@ -86,7 +80,6 @@ internal static class PersonaFormatCheck
         }
     }
 
-    /// <summary>A domain needs one trigger line.</summary>
     private static void CheckTrigger(PersonaBlock block, string headingLocation, List<FormatIssue> issues)
     {
         if (string.IsNullOrWhiteSpace(block.Trigger))

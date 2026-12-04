@@ -4,12 +4,6 @@ using TacitMemory.Core.Recent;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The "Length hints" category: the persona entries and the activities added since the baseline that are longer than
-/// <c>consolidation.hintEntryLength</c>, and one line when the resident block is longer than <c>consolidation.hintResidentLength</c>.
-/// Hints only: each line states where and how long; whether to propose a shorter wording is left to the consolidation skill.
-/// The activities are increments since the baseline; the persona entries and the resident block are not.
-/// </summary>
 internal static class LengthHints
 {
     public static async Task<ConsolidationSection> ProduceAsync(ConsolidationContext context, CancellationToken cancellationToken)

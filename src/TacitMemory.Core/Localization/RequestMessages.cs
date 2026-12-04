@@ -1,6 +1,5 @@
 namespace TacitMemory.Core.Localization;
 
-/// <summary>Human-facing text of the refusals Core gives a request it cannot answer: a changed file, an unknown name, a value out of place.</summary>
 internal static class RequestMessages
 {
     public static readonly Localized ConfigChanged = new(
