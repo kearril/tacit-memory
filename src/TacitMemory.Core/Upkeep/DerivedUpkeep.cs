@@ -46,7 +46,7 @@ internal sealed class DerivedUpkeep : IDisposable
     private readonly Debounced _index;
     private readonly Debounced _prompts;
     private readonly Lock _promptsGate = new();
-    private PromptDocuments _promptDocuments = null!;
+    private PromptDocuments _promptDocuments;
     private IReadOnlyDictionary<PromptName, string> _promptProblems = new Dictionary<PromptName, string>();
     private readonly Lock _instructionsGate = new();
     private readonly SemaphoreSlim _instructionsBuild = new(1, 1);
@@ -57,12 +57,13 @@ internal sealed class DerivedUpkeep : IDisposable
     private ITimer _dayTimer;
     private bool _disposed;
 
-    public DerivedUpkeep(TacitOptions options, ServiceLog log, MaintenanceGate gate, Func<UpkeepRuntime> runtime)
+    public DerivedUpkeep(TacitOptions options, ServiceLog log, MaintenanceGate gate, Func<UpkeepRuntime> runtime, PromptDocuments? prompts = null)
     {
         _options = options;
         _log = log;
         _gate = gate;
         _runtime = runtime;
+        _promptDocuments = prompts ?? new PromptDocuments(null, null, null, null);
         _resident = new Debounced(this, RenderResident, Messages.RenderFailed, RenderLock);
         _index = new Debounced(this, SyncIndex, Messages.IndexSyncFailed, exclusive: null, gaveUp: () => _runtime().Index.MarkPossiblyStale());
         // Watching prompts/ afresh throws ArgumentException while the folder is being replaced.

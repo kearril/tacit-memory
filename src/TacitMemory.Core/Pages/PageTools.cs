@@ -1,8 +1,4 @@
-using System.Globalization;
-using System.Text;
 using TacitMemory.Core.Decisions;
-using TacitMemory.Core.Index;
-using TacitMemory.Core.Injection;
 using TacitMemory.Core.Logging;
 using TacitMemory.Core.Tools;
 
@@ -75,7 +71,7 @@ internal sealed class PageTools(
 
         if (File.Exists(PathOf(id)))
         {
-            var (existing, refusal) = Load(id);
+            var (existing, refusal) = PageReading.Load(config.MemoryPath, id);
             return refusal ?? ToolText.Refuse(
                 $"Page {id} already exists.",
                 "Update it instead: write_page op=upsert_section for a section, op=update_header for its title, aliases, related or supersedes pages.",
@@ -90,7 +86,7 @@ internal sealed class PageTools(
         var check = await duplicates.RunAsync(id, header, sections, cancellationToken);
         if (check.Duplicate is { } duplicate)
         {
-            var (existing, refusal) = Load(duplicate);
+            var (existing, refusal) = PageReading.Load(config.MemoryPath, duplicate);
             return refusal ?? ToolText.Refuse(
                 $"Page {duplicate} already records the same matter.",
                 $"Update {duplicate} instead (write_page op=upsert_section or op=update_header); read it first with recall page={duplicate}.",
@@ -112,7 +108,7 @@ internal sealed class PageTools(
             return ToolText.Refuse("Missing parameter section.", "Call write_page op=upsert_section again with section set to the section's name.");
         var name = request.Section.Trim();
 
-        var (document, refusal) = Load(id);
+        var (document, refusal) = PageReading.Load(config.MemoryPath, id);
         if (refusal is not null)
             return refusal;
         if (document!.HeaderBroken)
@@ -145,7 +141,7 @@ internal sealed class PageTools(
             return ToolText.Refuse("Missing parameter section.", "Call write_page op=delete_section again with section set to the section's name.");
         var name = request.Section.Trim();
 
-        var (document, refusal) = Load(id);
+        var (document, refusal) = PageReading.Load(config.MemoryPath, id);
         if (refusal is not null)
             return refusal;
         if (document!.HeaderBroken)
@@ -197,7 +193,7 @@ internal sealed class PageTools(
         if (CheckSecrets(request, ToolValues.WritePageOps.UpdateHeader, written) is { } secret)
             return secret;
 
-        var (document, refusal) = Load(id);
+        var (document, refusal) = PageReading.Load(config.MemoryPath, id);
         if (refusal is not null)
             return refusal;
         if (document!.HeaderBroken)
@@ -389,44 +385,8 @@ internal sealed class PageTools(
         return validated;
     }
 
-    public (PageDocument? Document, ToolResult? Refusal) Load(PageId id)
-    {
-        var path = PathOf(id);
-        if (!File.Exists(path))
-            return (null, ToolText.Refuse($"Page {id} does not exist.", "Check the page ID, or create the page with write_page op=create."));
-        if (TextFile.Read(path) is not { } read)
-            return (null, ToolText.Refuse($"Page {id} is not UTF-8 encoded, so it is left alone.", "Ask the user to save the file as UTF-8."));
-        return (PageDocument.Parse(read.Text, read.HasBom, id.Slug), null);
-    }
-
-    public static string Format(PageId id, PageDocument document, IReadOnlyDictionary<string, DateOnly> changed, IReadOnlyList<string>? supersededBy = null)
-    {
-        var header = document.Header;
-        var text = new StringBuilder();
-        text.Append($"# {id}: {header.Title}\n");
-        if (document.HeaderBroken)
-            text.Append("Note: this page's header cannot be read as a YAML header; the user must fix it before the page can be written.\n");
-        if (header.Aliases.Count > 0)
-            text.Append($"Aliases: {string.Join("; ", header.Aliases)}\n");
-        if (header.First is { } first && header.Last is { } last)
-            text.Append(CultureInfo.InvariantCulture, $"Dates: {first:yyyy-MM-dd} to {last:yyyy-MM-dd}\n");
-        if (header.Related.Count > 0)
-            text.Append($"Related: {string.Join(", ", header.Related)}\n");
-        if (header.Supersedes.Count > 0)
-            text.Append($"Supersedes: {string.Join(", ", header.Supersedes)}\n");
-        if (supersededBy is { Count: > 0 })
-            text.Append($"Superseded by: {string.Join(", ", supersededBy)}\n");
-        if (header.Type is { } type)
-            text.Append($"Type: {type}\n");
-        text.Append("Short codes in brackets identify sections for write_page.\n");
-        foreach (var section in document.Sections)
-            text.Append($"\n## {section.Name} [{section.Code}]{SectionDates.Note(changed, section.Name)}\n{section.Body}\n");
-        return text.ToString();
-    }
-
     private static string SectionList(PageDocument document) =>
         string.Join('\n', document.Sections.Select(section => $"- {section.Name} [{section.Code}]"));
 
     private string PathOf(PageId id) => MemoryLayout.Full(config.MemoryPath, id.RelativePath);
-
 }

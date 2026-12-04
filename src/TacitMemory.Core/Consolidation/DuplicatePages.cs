@@ -1,5 +1,4 @@
 using TacitMemory.Core.Decisions;
-using TacitMemory.Core.Index;
 using TacitMemory.Core.Pages;
 
 namespace TacitMemory.Core.Consolidation;
@@ -53,30 +52,13 @@ internal static class DuplicatePages
         };
     }
 
-    private static async Task<PreparedChoice<PageId>> PrepareAsync(TacitConfig config, ConsolidationServices services, PageId page, CancellationToken cancellationToken)
+    private static Task<PreparedChoice<PageId>> PrepareAsync(TacitConfig config, ConsolidationServices services, PageId page, CancellationToken cancellationToken)
     {
-        var memory = config.MemoryPath;
-        if (PageDocument.TryLoad(memory, page) is not { } document || !services.Index.HasOtherPagesInWorkstream(page))
-            return new PreparedChoice<PageId>(null, null);
-
-        var vector = await services.Embedding.EmbedAsync([string.Join('\n', [document.Header.Title, .. document.Header.Aliases])], cancellationToken);
-        if (vector is null)
-            return new PreparedChoice<PageId>(null, ChoiceJudge.NoAnswerReason(services.Embedding.Configured));
-
-        await services.Vectors.PrepareSearchAsync(vector[0].Length, cancellationToken);
-        var options = DuplicatePageCheck.Describe(memory, DuplicatePageCheck.Nearest(services.Index, page, vector[0]))
-            .Select(option => new ChoiceOption<PageId>(option.Text, option.Page))
-            .ToList();
-        if (options.Count == 0)
-            return new PreparedChoice<PageId>(null, null);
-
+        if (PageDocument.TryLoad(config.MemoryPath, page) is not { } document)
+            return Task.FromResult(PreparedChoice<PageId>.Nothing);
         var sections = document.Sections.Select(section => new PageSectionInput(section.Name, section.Body)).ToList();
-        var question = new ChoiceQuestion<PageId>(
-            DuplicatePageCheck.State(document.Header, sections),
-            DuplicatePageCheck.Instructions,
-            DuplicatePageCheck.NoneText,
-            options);
-        return new PreparedChoice<PageId>(question, null);
+        return DuplicatePageCheck.PrepareAsync(
+            config.MemoryPath, services.Index, services.Embedding, services.Vectors, page, document.Header, sections, cancellationToken);
     }
 
     private static string Describe(string memory, PageId page) =>

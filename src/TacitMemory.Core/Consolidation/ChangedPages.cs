@@ -14,7 +14,7 @@ internal static class ChangedPages
 
         var pages = new List<PageId>();
         foreach (var path in paths.Distinct().Order(StringComparer.Ordinal))
-            if (TryPageOf(path, out var id) && File.Exists(MemoryLayout.Full(memory, path)))
+            if (PageId.TryFromRelativePath(path, out var id) && File.Exists(MemoryLayout.Full(memory, path)))
                 pages.Add(id);
         return pages;
     }
@@ -36,14 +36,4 @@ internal static class ChangedPages
 
     private static IEnumerable<string> Lines(string output) =>
         output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(path => path.Replace('\\', '/'));
-
-    private static bool TryPageOf(string relative, out PageId id)
-    {
-        var parts = relative.Split('/');
-        id = null!;
-        return parts.Length == 3
-            && parts[0] == MemoryLayout.Pages
-            && PageId.TryParse($"{parts[1]}/{Path.GetFileNameWithoutExtension(parts[2])}", out id, out _)
-            && id.RelativePath == relative;
-    }
 }

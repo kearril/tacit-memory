@@ -30,34 +30,13 @@ public sealed class MemoryService : IDisposable
     internal const string LogCategory = "TacitMemory";
 
     private readonly TacitOptions _options;
-    private AutomaticBackup _backup = null!;
-    private ManualBackup _manual = null!;
-    private CloudBackup _remote = null!;
-    private MemorySync _sync = null!;
-    private SyncSchedule _syncSchedule = null!;
     private readonly ServiceLog _log;
     private readonly ClientRecordStore _clients;
-    private ISourceWatch _sources = null!;
-
     private readonly DerivedUpkeep _upkeep;
-
     private readonly MaintenanceGate _gate = new();
     private readonly MaintenanceRunner _runner;
-    private PageTools _pages = null!;
-    private RecentTools _recent = null!;
-    private PersonaTools _persona = null!;
-    private AuxiliaryModels _models = null!;
-    private MemoryIndex _index = null!;
-    private VectorSync _vectors = null!;
-    private JudgmentPool _judgments = null!;
-    private ConsolidationServices _consolidation = null!;
-    private RecallPipeline _pipeline = null!;
-    private MemoryReader _reader = null!;
-
-    private RecallTool _recall = null!;
+    private ServiceRuntime _runtime;
     private volatile ExtraListenerStatus? _extraListener;
-
-    private bool _runtimeOpen;
 
     private readonly TaskCompletionSource<Exception> _failed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -65,7 +44,6 @@ public sealed class MemoryService : IDisposable
     {
         _options = options;
         var startedAt = options.Time.GetUtcNow();
-        Config = config;
         _log = new ServiceLog(logger, config.Language, notice);
         Access = new AccessControl(options, config, logger);
         SkillSet.Write(options.TacitHome, config.Prompts.Skill);
@@ -77,22 +55,51 @@ public sealed class MemoryService : IDisposable
 
         _upkeep = new DerivedUpkeep(
             options, _log, _gate,
-            () => new UpkeepRuntime(Config, _sources, _index, _vectors, _models, _backup.Completion, _judgments.Completion, _syncSchedule.Completion));
-        _runner = new MaintenanceRunner(_gate, _upkeep, _log, () => [_vectors.Background, _judgments.Completion]);
+            () =>
+            {
+                var r = CurrentRuntime;
+                return new UpkeepRuntime(r.Config, r.Sources, r.Index, r.Vectors, r.Models, r.Backup.Completion, r.Judgments.Completion, r.SyncSchedule.Completion);
+            },
+            config.Prompts);
+        _runner = new MaintenanceRunner(_gate, _upkeep, _log, () =>
+        {
+            var r = CurrentRuntime;
+            return [r.Vectors.Background, r.Judgments.Completion];
+        });
 
         Tools = new ServiceTools(
-            options, _gate, _upkeep, _log, () => new ToolRuntime(Config, _recall, _pages, _recent, _persona, _consolidation, _sync));
-        Browse = new MemoryBrowser(_gate, () => new BrowseRuntime(Config, _index, _reader), () => _options.Today);
-        Reports = new ServiceReports(options, startedAt, _upkeep, () => new ReportRuntime(Config, _models), () => _extraListener);
+            options, _gate, _upkeep, _log,
+            () =>
+            {
+                var r = CurrentRuntime;
+                return new ToolRuntime(r.Config, r.Recall, r.Pages, r.Recent, r.Persona, r.Consolidation, r.Sync);
+            });
+        Browse = new MemoryBrowser(_gate, () =>
+        {
+            var r = CurrentRuntime;
+            return new BrowseRuntime(r.Config, r.Index, r.Reader);
+        }, () => _options.Today);
+        Reports = new ServiceReports(options, startedAt, _upkeep, () =>
+        {
+            var r = CurrentRuntime;
+            return new ReportRuntime(r.Config, r.Models);
+        }, () => _extraListener);
         Settings = new ServiceSettings(options, _gate, _upkeep, _runner, Access, () => Config, ReloadCore);
         Maintenance = new ServiceMaintenance(
             options, _gate, _upkeep, _runner, _log,
-            () => new MaintenanceRuntime(Config, _index, _vectors, _models, _sources, _manual, _remote, _sync), ReloadCore);
-        OpenRuntime(config);
+            () =>
+            {
+                var r = CurrentRuntime;
+                return new MaintenanceRuntime(r.Config, r.Index, r.Vectors, r.Models, r.Sources, r.Manual, r.Remote, r.Sync);
+            },
+            ReloadCore);
+        _runtime = OpenRuntime(config);
     }
 
-    // Construct all fallible components before assigning fields so a failed open leaves no half-initialized state.
-    private void OpenRuntime(TacitConfig config)
+    private ServiceRuntime CurrentRuntime => Volatile.Read(ref _runtime);
+
+    // Construct all fallible components before assigning state so a failed open leaves no half-initialized runtime.
+    private ServiceRuntime OpenRuntime(TacitConfig config)
     {
         AuxiliaryModels? models = null;
         MemoryIndex? index = null;
@@ -115,50 +122,42 @@ public sealed class MemoryService : IDisposable
             throw;
         }
 
-        Config = config;
         _upkeep.UsePrompts(config.Prompts);
-        _models = models;
-        if (_models.Unconfigured is { Count: > 0 } unconfigured)
+        if (models.Unconfigured is { Count: > 0 } unconfigured)
             _log.Record(LogLevel.Information, LogMessages.ModelsNotConfigured, string.Join(", ", unconfigured));
-        _index = index;
-        _vectors = new VectorSync(_index, _models.Embedding);
-        var judge = new ChoiceJudge(_index, _models.Decision);
-        _judgments = new JudgmentPool(_index, judge, _options.Time, config.Consolidation.MaxConcurrency);
-        _consolidation = new ConsolidationServices(_index, _models.Embedding, _vectors, _judgments);
-        _vectors.FillInBackground();
-        var writer = new MemoryWriter(config, _log, _index, _vectors, OnWritten);
-        _pages = new PageTools(
-            _options, config, new DuplicatePageCheck(config, _index, _models.Embedding, _vectors, judge), writer);
-        _recent = new RecentTools(_options, config, judge, writer);
-        _persona = new PersonaTools(
+        var vectors = new VectorSync(index, models.Embedding);
+        var judge = new ChoiceJudge(index, models.Decision);
+        var judgments = new JudgmentPool(index, judge, _options.Time, config.Consolidation.MaxConcurrency);
+        var consolidation = new ConsolidationServices(index, models.Embedding, vectors, judgments);
+        var writer = new MemoryWriter(config, _log, index, vectors, OnWritten);
+        var pages = new PageTools(
+            _options, config, new DuplicatePageCheck(config, index, models.Embedding, vectors, judge), writer);
+        var recent = new RecentTools(_options, config, judge, writer);
+        var persona = new PersonaTools(
             _options, config,
-            new SamePreferenceCheck(config, _index, _models.Embedding, _vectors, judge),
-            new RuleConflictCheck(config, _index, _models.Embedding, _vectors, judge),
+            new SamePreferenceCheck(config, index, models.Embedding, vectors, judge),
+            new RuleConflictCheck(config, index, models.Embedding, vectors, judge),
             writer);
-        _pipeline = new RecallPipeline(config, _index, _models.Embedding, _models.Reranker, _vectors, () => _options.Today);
-        _reader = new MemoryReader(_index, _pages, _pipeline, new WorkstreamBrief(config, _index));
-        _recall = new RecallTool(config, _index, _reader);
-        _backup = new AutomaticBackup(_options, config, _log, _gate);
-        _manual = new ManualBackup(_options, config, _log);
-        _remote = new CloudBackup(_options, config, _log);
-        _sync = new MemorySync(_options, config, _log, OnPulled);
-        _syncSchedule = new SyncSchedule(_sync, _gate, _log, _options.Time, config.Sync);
+        var pipeline = new RecallPipeline(config, index, models.Embedding, models.Reranker, vectors, () => _options.Today);
+        var reader = new MemoryReader(config, index, pipeline, new WorkstreamBrief(config, index));
+        var recall = new RecallTool(config, index, reader);
+        var backup = new AutomaticBackup(_options, config, _log, _gate);
+        var manual = new ManualBackup(_options, config, _log);
+        var remote = new CloudBackup(_options, config, _log);
+        var sync = new MemorySync(_options, config, _log, OnPulled);
+        var syncSchedule = new SyncSchedule(sync, _gate, _log, _options.Time, config.Sync);
 
-        _sources = sources;
-        _runtimeOpen = true;
+        var runtime = new ServiceRuntime(
+            config, models, index, vectors, judgments, consolidation, pages, recent, persona, reader, recall,
+            backup, manual, remote, sync, syncSchedule, sources);
+        Volatile.Write(ref _runtime, runtime);
+        vectors.FillInBackground();
         _upkeep.InvalidateInstructions();
+        return runtime;
     }
 
-    private void CloseRuntime()
-    {
-        if (!_runtimeOpen)
-            return;
-        _runtimeOpen = false;
-        _syncSchedule.Dispose();
-        _sources.Dispose();
-        _index.Dispose();
-        _models.Dispose();
-    }
+    // Release runtime resources without nulling _runtime so un-gated readers (Config, statuses, tasks) never throw during reload.
+    private void CloseRuntime() => CurrentRuntime.Dispose();
 
     internal Action<TacitConfig>? OnOpening { get; set; }
 
@@ -207,7 +206,7 @@ public sealed class MemoryService : IDisposable
 
     public Task<Exception> Failed => _failed.Task;
 
-    public TacitConfig Config { get; private set; }
+    public TacitConfig Config => CurrentRuntime.Config;
 
     public MemoryLanguage Language => Config.Language;
 
@@ -257,26 +256,70 @@ public sealed class MemoryService : IDisposable
 
     private void OnWritten(WrittenSource source)
     {
-        _backup.ScheduleIfDue();
+        var runtime = CurrentRuntime;
+        if (runtime.IsDisposed)
+            return;
+        runtime.Backup.ScheduleIfDue();
         _upkeep.Written(source);
-        _syncSchedule.Schedule(SyncTrigger.AfterWrite);
+        runtime.SyncSchedule.Schedule(SyncTrigger.AfterWrite);
     }
 
     private void OnPulled()
     {
-        _index.SyncAll();
-        _vectors.FillInBackground();
+        var runtime = CurrentRuntime;
+        if (runtime.IsDisposed)
+            return;
+        runtime.Index.SyncAll();
+        runtime.Vectors.FillInBackground();
         _upkeep.EventsLost();
     }
 
     public void Dispose()
     {
         _upkeep.Dispose();
-        _vectors.Background.Wait(TimeSpan.FromSeconds(5));
-        _judgments.Completion.Wait(TimeSpan.FromSeconds(5));
-        _backup.Completion.Wait(TimeSpan.FromSeconds(5));
-        _syncSchedule.Completion.Wait(TimeSpan.FromSeconds(5));
+        var runtime = CurrentRuntime;
+        if (!runtime.IsDisposed)
+        {
+            runtime.Vectors.Background.Wait(TimeSpan.FromSeconds(5));
+            runtime.Judgments.Completion.Wait(TimeSpan.FromSeconds(5));
+            runtime.Backup.Completion.Wait(TimeSpan.FromSeconds(5));
+            runtime.SyncSchedule.Completion.Wait(TimeSpan.FromSeconds(5));
+        }
         CloseRuntime();
         _gate.Dispose();
+    }
+
+    private sealed record ServiceRuntime(
+        TacitConfig Config,
+        AuxiliaryModels Models,
+        MemoryIndex Index,
+        VectorSync Vectors,
+        JudgmentPool Judgments,
+        ConsolidationServices Consolidation,
+        PageTools Pages,
+        RecentTools Recent,
+        PersonaTools Persona,
+        MemoryReader Reader,
+        RecallTool Recall,
+        AutomaticBackup Backup,
+        ManualBackup Manual,
+        CloudBackup Remote,
+        MemorySync Sync,
+        SyncSchedule SyncSchedule,
+        ISourceWatch Sources) : IDisposable
+    {
+        private int _disposed;
+
+        public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+            SyncSchedule.Dispose();
+            Sources.Dispose();
+            Index.Dispose();
+            Models.Dispose();
+        }
     }
 }

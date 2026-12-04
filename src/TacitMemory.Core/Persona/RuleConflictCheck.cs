@@ -33,35 +33,39 @@ internal sealed class RuleConflictCheck(TacitConfig config, MemoryIndex index, E
     public async Task<RuleConflictVerdict> RunAsync(
         string text, PersonaSection section, PersonaScope scope, PersonaDocument persona, PersonaEntry? replaced, CancellationToken cancellationToken)
     {
-        var embeddingFailed = false;
         var outcome = await judge.AskAsync(
             Neighbours.PersonaEntries,
-            async token =>
-            {
-                var others = persona.KnownEntries()
-                    .Where(entry => JudgedAgainst(entry.Scope, scope) && entry.Entry.Line != replaced?.Line)
-                    .ToList();
-                if (others.Count == 0)
-                    return PreparedChoice<ConflictingEntry>.Nothing;
-                var vector = await embedding.EmbedAsync([text], token);
-                if (vector is null)
-                {
-                    embeddingFailed = true;
-                    return new PreparedChoice<ConflictingEntry>(null, ChoiceJudge.NoAnswerReason(embedding.Configured));
-                }
-                await vectors.PrepareSearchAsync(vector[0].Length, token);
-                // One more than OtherOptions: the replaced entry may be among the nearest and is skipped by Nearest.
-                var hits = index.SearchJudgments(vector[0], [SourceKinds.Persona], OtherOptions + 1, scopes: ScopesJudged(scope));
-                var options = Nearest(hits, persona, replaced?.Line)
-                    .Select(entry => new ChoiceOption<ConflictingEntry>(OptionText(entry.Section, entry.Entry.JudgmentText), entry))
-                    .ToList();
-                return options.Count == 0
-                    ? PreparedChoice<ConflictingEntry>.Nothing
-                    : new PreparedChoice<ConflictingEntry>(new ChoiceQuestion<ConflictingEntry>(StateOf(text, section), Instructions, NoneText, options), null);
-            },
+            token => PrepareAsync(index, embedding, vectors, text, section, scope, persona, replaced?.Line, token),
             config.Decision.RuleConflict ?? Judgment.RuleConflict,
             cancellationToken);
-        return new RuleConflictVerdict(outcome.Certain, ChoiceJudge.NoteOf(outcome.Reason, embeddingFailed, EmbeddingDown, DecisionDown));
+        return new RuleConflictVerdict(outcome.Certain, outcome.Note(DecisionDown, EmbeddingDown));
+    }
+
+    internal static async Task<PreparedChoice<ConflictingEntry>> PrepareAsync(
+        MemoryIndex index,
+        EmbeddingModel embedding,
+        VectorSync vectors,
+        string text,
+        PersonaSection section,
+        PersonaScope scope,
+        PersonaDocument persona,
+        int? excludedLine,
+        CancellationToken cancellationToken)
+    {
+        if (!persona.KnownEntries().Any(entry => JudgedAgainst(entry.Scope, scope) && entry.Entry.Line != excludedLine))
+            return PreparedChoice<ConflictingEntry>.Nothing;
+        var vector = await embedding.EmbedAsync([text], cancellationToken);
+        if (vector is null)
+            return PreparedChoice<ConflictingEntry>.EmbeddingUnavailable(embedding.Configured);
+        await vectors.PrepareSearchAsync(vector[0].Length, cancellationToken);
+        // One more than OtherOptions: the excluded entry may be among the nearest and is skipped by Nearest.
+        var hits = index.SearchJudgments(vector[0], [SourceKinds.Persona], OtherOptions + 1, scopes: ScopesJudged(scope));
+        var options = Nearest(hits, persona, excludedLine)
+            .Select(entry => new ChoiceOption<ConflictingEntry>(OptionText(entry.Section, entry.Entry.JudgmentText), entry))
+            .ToList();
+        return options.Count == 0
+            ? PreparedChoice<ConflictingEntry>.Nothing
+            : new PreparedChoice<ConflictingEntry>(new ChoiceQuestion<ConflictingEntry>(StateOf(text, section), Instructions, NoneText, options), null);
     }
 
     internal static string StateOf(string text, PersonaSection section) =>

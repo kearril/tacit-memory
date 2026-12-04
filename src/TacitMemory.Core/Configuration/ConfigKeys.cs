@@ -227,3 +227,28 @@ internal static class ConfigKeys
 
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
 }
+
+internal static class SecretVariables
+{
+    public const string EmbeddingApiKey = "TACIT_EMBEDDING_API_KEY";
+
+    public const string RerankerApiKey = "TACIT_RERANKER_API_KEY";
+
+    public const string DecisionApiKey = "TACIT_DECISION_API_KEY";
+
+    public const string WebDavPassword = "TACIT_WEBDAV_PASSWORD";
+
+    public static readonly IReadOnlyList<string> All = [EmbeddingApiKey, RerankerApiKey, DecisionApiKey, WebDavPassword];
+}
+
+internal static class CloudFileName
+{
+    public const string Default = "tacit-backup.zip";
+
+    // Reject / \ : ? # % so the name cannot alter URI resolution (or act as a drive/scheme) or escape the download folder.
+    public static bool IsValid(string name) =>
+        name.Trim() == name
+        && name.IndexOfAny(['/', '\\', ':', '?', '#', '%']) < 0
+        && name.Length > ".zip".Length
+        && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
+}

@@ -39,6 +39,6 @@ internal sealed class SameTopicCheck(TacitConfig config, ChoiceJudge judge)
                 : new PreparedChoice<RecentFile.Activity>(new ChoiceQuestion<RecentFile.Activity>(state, Instructions, NoneText, options), null)),
             config.Decision.SameTopic ?? Judgment.SameTopic,
             cancellationToken);
-        return new SameTopicVerdict(outcome.Certain, ChoiceJudge.NoteOf(outcome.Reason, embeddingFailed: false, "", DecisionDown));
+        return new SameTopicVerdict(outcome.Certain, outcome.Note(DecisionDown));
     }
 }

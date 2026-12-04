@@ -9,11 +9,9 @@ internal enum Usage
     NotCounted,
 }
 
-internal sealed record PageReading(PageDocument? Document, ToolResult? Refusal);
-
 internal sealed record BriefReading(WorkstreamBrief.Parts Parts, string Text);
 
-internal sealed class MemoryReader(MemoryIndex index, PageTools pages, RecallPipeline pipeline, WorkstreamBrief brief)
+internal sealed class MemoryReader(TacitConfig config, MemoryIndex index, RecallPipeline pipeline, WorkstreamBrief brief)
 {
     public async Task<RecallTrace> SearchAsync(RecallSearch search, Usage usage, CancellationToken cancellationToken)
     {
@@ -24,15 +22,15 @@ internal sealed class MemoryReader(MemoryIndex index, PageTools pages, RecallPip
         return trace;
     }
 
-    public PageReading Page(PageId id, Usage usage)
+    public LoadedPage Page(PageId id, Usage usage)
     {
-        var (document, refusal) = pages.Load(id);
-        if (document is null)
-            return new PageReading(null, refusal);
+        var loaded = PageReading.Load(config.MemoryPath, id);
+        if (loaded.Document is null)
+            return loaded;
         index.SyncPage(id);
         if (usage == Usage.Counted)
             index.RecordPageRead(id);
-        return new PageReading(document, null);
+        return loaded;
     }
 
     public BriefReading? Brief(string workstream, DateOnly? from, DateOnly? to, Usage usage)

@@ -1,7 +1,11 @@
+using System.Globalization;
 using System.Text;
 using TacitMemory.Core.Git;
 using TacitMemory.Core.Index;
+using TacitMemory.Core.Injection;
+using TacitMemory.Core.Localization;
 using TacitMemory.Core.Models;
+using TacitMemory.Core.Persona;
 using TacitMemory.Core.Recent;
 
 namespace TacitMemory.Core.Consolidation;
@@ -144,4 +148,63 @@ internal sealed record ConsolidationReport(
         BaselineKind.Init => $"Last consolidate: none yet. Counting from the init commit {baseline.Commit!.Hash}, dated {baseline.Commit.Day:yyyy-MM-dd}.",
         _ => "Last consolidate: never. The repository has no consolidate: or init: commit.",
     };
+}
+
+internal static class ConsolidationResource
+{
+    public static async Task<string> RenderAsync(TacitOptions options, TacitConfig config, ConsolidationServices services, CancellationToken cancellationToken)
+    {
+        var path = config.MemoryPath;
+        var report = await ConsolidationReport.BuildAsync(config, services, options.Today, Sync.MemorySync.TryReadLast(options), cancellationToken);
+
+        var text = new StringBuilder();
+        text.Append("# TacitMemory consolidation report\n\n");
+        text.Append("Today is ").Append(options.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append(".\n");
+        text.Append("The memory repository is at ").Append(path).Append(". Edit its files by that absolute path, and run git in that directory (git -C \"")
+            .Append(path).Append("\" ...), whatever the current directory is.\n\n");
+        text.Append(report.Render());
+        return text.ToString();
+    }
+}
+
+internal static class DomainHygiene
+{
+    public static IReadOnlyList<string> Findings(TacitConfig config)
+    {
+        var persona = PersonaDocument.Read(MemoryLayout.Full(config.MemoryPath, MemoryLayout.Persona));
+        if (persona is null)
+            return [];
+        return persona.Blocks
+            .Where(block => block.Scope.Kind == PersonaScopeKind.Domain && block.Entries.Count == 1)
+            .Select(block => $"- {block.Scope} has only 1 entry.")
+            .ToList();
+    }
+}
+
+internal static class NewActivities
+{
+    public static async Task<IReadOnlyList<(RecentFile.Activity Activity, string? Comment)>> ReadAsync(ConsolidationContext context, CancellationToken cancellationToken)
+    {
+        var result = new List<(RecentFile.Activity Activity, string? Comment)>();
+        foreach (var (relative, full) in RecentFile.MonthFiles(context.Config.MemoryPath))
+        {
+            if (TextFile.Read(full) is not { } read)
+                continue;
+            var before = context.Baseline.Commit is { } commit ? await context.Git.ShowAsync(commit.Hash, relative, cancellationToken) : null;
+            var known = before is null
+                ? new HashSet<string>(StringComparer.Ordinal)
+                : RecentFile.Activities(before).Select(activity => activity.Code).ToHashSet(StringComparer.Ordinal);
+
+            var lines = read.Text.Split('\n');
+            foreach (var activity in RecentFile.Activities(read.Text))
+            {
+                if (known.Contains(activity.Code))
+                    continue;
+                var quote = RecentFile.CommentAt(lines, activity.Line + 1)?.Quote;
+                result.Add((activity, quote is null ? null : $"{StructureWords.Quote}「{quote}」"));
+            }
+        }
+
+        return result;
+    }
 }

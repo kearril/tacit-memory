@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -38,6 +39,22 @@ internal sealed partial record PageId(string Workstream, string Slug)
         id = new PageId(workstream, slug);
         problem = "";
         return true;
+    }
+
+    public static bool TryFromRelativePath(string relative, [NotNullWhen(true)] out PageId? id)
+    {
+        var parts = relative.Split('/');
+        if (parts.Length == 3
+            && parts[0] == MemoryLayout.Pages
+            && TryParse($"{parts[1]}/{Path.GetFileNameWithoutExtension(parts[2])}", out var parsed, out _)
+            && parsed.RelativePath == relative)
+        {
+            id = parsed;
+            return true;
+        }
+
+        id = null;
+        return false;
     }
 
     internal static string Suggest(string text)

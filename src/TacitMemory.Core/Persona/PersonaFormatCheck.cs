@@ -22,7 +22,7 @@ internal static class PersonaFormatCheck
                 else
                 {
                     issues.Add(new FormatIssue("", Section(part.Heading), "Unrecognized section",
-                        "This heading is not one of the four persona sections, so its entries are not read.", FormatHandling.FixDirectly));
+                        "This heading is not one of the four persona sections, so its entries are not read."));
                 }
 
                 continue;
@@ -42,16 +42,15 @@ internal static class PersonaFormatCheck
         foreach (var block in document.Blocks)
         {
             var section = Section(block.Heading);
-            var headingLocation = $"line {block.HeadingLine + 1}";
             if (!PersonaScope.IsValidName(block.Scope.Name))
                 issues.Add(new FormatIssue("", section, "Invalid scope name",
-                    "The name must use only lowercase letters, digits, '.', '_' and '-', and must not start with '.' or '_'.", FormatHandling.FixDirectly));
+                    "The name must use only lowercase letters, digits, '.', '_' and '-', and must not start with '.' or '_'."));
             else if (!seen.Add(block.Scope))
                 issues.Add(new FormatIssue("", section, "Duplicate scope block",
-                    "This scope already has a block above. Merge the two blocks into one.", FormatHandling.FixDirectly));
+                    "This scope already has a block above. Merge the two blocks into one."));
 
             if (block.Scope.Kind == PersonaScopeKind.Domain)
-                CheckTrigger(block, headingLocation, issues);
+                CheckTrigger(block, issues);
 
             foreach (var part in block.Parts)
             {
@@ -63,14 +62,14 @@ internal static class PersonaFormatCheck
                             continue;
                         if (item.IsListItem)
                             issues.Add(Issue(item, "Entry outside a section",
-                                "This entry is not under a ### section heading, so it is not read.", FormatHandling.FixDirectly));
+                                "This entry is not under a ### section heading, so it is not read."));
                         else
                             issues.Add(Issue(item, "Unrecognized content", "This line is not a list item, so it is not an entry."));
                     }
 
                     if (part.Heading is not null)
                         issues.Add(new FormatIssue("", Section(part.Heading), "Unrecognized section",
-                            "This heading is not one of the four persona sections, so its entries are not read.", FormatHandling.FixDirectly));
+                            "This heading is not one of the four persona sections, so its entries are not read."));
                     continue;
                 }
 
@@ -80,16 +79,15 @@ internal static class PersonaFormatCheck
         }
     }
 
-    private static void CheckTrigger(PersonaBlock block, string headingLocation, List<FormatIssue> issues)
+    private static void CheckTrigger(PersonaBlock block, List<FormatIssue> issues)
     {
         if (string.IsNullOrWhiteSpace(block.Trigger))
-            issues.Add(new FormatIssue("", headingLocation, "Domain without trigger",
-                "The domain has no trigger line under its heading, so the resident index cannot show when it applies. Add one line: trigger: when the domain applies.",
-                FormatHandling.FixDirectly));
+            issues.Add(FormatIssue.AtLine(block.HeadingLine + 1, "Domain without trigger",
+                "The domain has no trigger line under its heading, so the resident index cannot show when it applies. Add one line: trigger: when the domain applies."));
     }
 
-    private static FormatIssue Issue(PersonaEntry item, string kind, string description, FormatHandling handling = FormatHandling.FixDirectly) =>
-        new("", $"line {item.Line + 1}", kind, description, handling);
+    private static FormatIssue Issue(PersonaEntry item, string kind, string description) =>
+        FormatIssue.AtLine(item.Line + 1, kind, description);
 
     private static string Section(string name) => $"section \"{name}\"";
 }

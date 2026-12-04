@@ -18,10 +18,7 @@ internal static class FormatViolations
     }
 
     public static ConsolidationSection Automatic(IReadOnlyList<FormatIssue> issues) =>
-        new(ConsolidationTitles.FormatViolations, Findings(issues, handling => handling != FormatHandling.AskUser));
-
-    private static List<string> Findings(IReadOnlyList<FormatIssue> issues, Func<FormatHandling, bool> include) =>
-        issues.Where(issue => include(issue.Handling)).Select(issue => issue.ToFinding()).ToList();
+        new(ConsolidationTitles.FormatViolations, issues.Select(issue => issue.ToFinding()).ToList());
 
     private static IEnumerable<string> MemoryFiles(string memoryPath)
     {
@@ -47,7 +44,7 @@ internal static class FormatViolations
     {
         var read = TextFile.Read(MemoryLayout.Full(config.MemoryPath, relative));
         if (read is not { } text)
-            return [new FormatIssue("", "file", "encoding", "The file is not valid UTF-8, so the service skips it. Re-save it as UTF-8 without changing its text.", FormatHandling.FixDirectly)];
+            return [new FormatIssue("", "file", "encoding", "The file is not valid UTF-8, so the service skips it. Re-save it as UTF-8 without changing its text.")];
 
         var issues = new List<FormatIssue>();
         if (MemoryLayout.IsIn(relative, MemoryLayout.Pages))

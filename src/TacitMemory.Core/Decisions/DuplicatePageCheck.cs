@@ -30,30 +30,36 @@ internal sealed class DuplicatePageCheck(TacitConfig config, MemoryIndex index, 
 
     public async Task<DuplicateCheck> RunAsync(PageId id, PageHeader header, IReadOnlyList<PageSectionInput> sections, CancellationToken cancellationToken)
     {
-        var embeddingFailed = false;
         var outcome = await judge.AskAsync(
             Neighbours.Elsewhere,
-            async token =>
-            {
-                if (!index.HasOtherPagesInWorkstream(id))
-                    return PreparedChoice<PageId>.Nothing;
-                var vector = await embedding.EmbedAsync([string.Join('\n', [header.Title, .. header.Aliases])], token);
-                if (vector is null)
-                {
-                    embeddingFailed = true;
-                    return new PreparedChoice<PageId>(null, ChoiceJudge.NoAnswerReason(embedding.Configured));
-                }
-                await vectors.PrepareSearchAsync(vector[0].Length, token);
-                var options = Describe(config.MemoryPath, Nearest(index, id, vector[0]))
-                    .Select(described => new ChoiceOption<PageId>(described.Text, described.Page))
-                    .ToList();
-                return options.Count == 0
-                    ? PreparedChoice<PageId>.Nothing
-                    : new PreparedChoice<PageId>(new ChoiceQuestion<PageId>(State(header, sections), Instructions, NoneText, options), null);
-            },
+            token => PrepareAsync(config.MemoryPath, index, embedding, vectors, id, header, sections, token),
             config.Decision.SamePage ?? Judgment.SamePage,
             cancellationToken);
-        return new DuplicateCheck(outcome.Certain, ChoiceJudge.NoteOf(outcome.Reason, embeddingFailed, EmbeddingDown, DecisionDown));
+        return new DuplicateCheck(outcome.Certain, outcome.Note(DecisionDown, EmbeddingDown));
+    }
+
+    public static async Task<PreparedChoice<PageId>> PrepareAsync(
+        string memoryPath,
+        MemoryIndex index,
+        EmbeddingModel embedding,
+        VectorSync vectors,
+        PageId id,
+        PageHeader header,
+        IReadOnlyList<PageSectionInput> sections,
+        CancellationToken cancellationToken)
+    {
+        if (!index.HasOtherPagesInWorkstream(id))
+            return PreparedChoice<PageId>.Nothing;
+        var vector = await embedding.EmbedAsync([string.Join('\n', [header.Title, .. header.Aliases])], cancellationToken);
+        if (vector is null)
+            return PreparedChoice<PageId>.EmbeddingUnavailable(embedding.Configured);
+        await vectors.PrepareSearchAsync(vector[0].Length, cancellationToken);
+        var options = Describe(memoryPath, Nearest(index, id, vector[0]))
+            .Select(described => new ChoiceOption<PageId>(described.Text, described.Page))
+            .ToList();
+        return options.Count == 0
+            ? PreparedChoice<PageId>.Nothing
+            : new PreparedChoice<PageId>(new ChoiceQuestion<PageId>(State(header, sections), Instructions, NoneText, options), null);
     }
 
     public static string State(PageHeader header, IReadOnlyList<PageSectionInput> sections)

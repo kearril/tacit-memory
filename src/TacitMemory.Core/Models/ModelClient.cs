@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace TacitMemory.Core.Models;
 
@@ -96,4 +98,24 @@ internal sealed class ModelClient(HttpClient http, TimeProvider time)
     }
 
     private static TimeSpan Shorter(TimeSpan a, TimeSpan b) => a <= b ? a : b;
+}
+
+internal static class ModelRequest
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { TypeInfoResolver = CoreJson.Default };
+
+    public static HttpRequestMessage Post<T>(ModelConfig config, T body)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, config.Url) { Content = JsonContent.Create(body, Json.For<T>()) };
+        if (config.ApiKey is { } key)
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key.Value);
+        return request;
+    }
+}
+
+internal sealed record CloudflareEnvelope<T>(
+    [property: JsonPropertyName("success")] bool Success,
+    [property: JsonPropertyName("result")] T? Result) where T : class
+{
+    public T? Answer => Success ? Result : null;
 }

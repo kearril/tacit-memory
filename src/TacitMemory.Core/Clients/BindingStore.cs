@@ -51,3 +51,39 @@ internal sealed class BindingStore(string tacitHome, MemoryLanguage language)
 
     internal sealed record BindingsFile([property: JsonPropertyName("bindings")] List<BindingRecord> Bindings);
 }
+
+internal static class BindingPath
+{
+    public static readonly IEqualityComparer<string> Comparer = new PathComparer();
+
+    public static bool Same(string a, string b) => Comparer.Equals(a, b);
+
+    private sealed class PathComparer : IEqualityComparer<string>
+    {
+        private static readonly StringComparer Text = PathCase.Comparer;
+
+        public bool Equals(string? x, string? y) => Text.Equals(Normalize(x!), Normalize(y!));
+
+        public int GetHashCode(string obj) => Text.GetHashCode(Normalize(obj));
+
+        private static string Normalize(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+    }
+}
+
+internal static class SharedPaths
+{
+    public static IReadOnlyList<BindingRecord> ContextFileUsers(IEnumerable<BindingRecord> bindings, string client, string contextFile) =>
+        bindings.Where(binding => binding.Client != client && BindingPath.Same(binding.ContextFile, contextFile)).ToList();
+
+    public static IReadOnlyList<BindingRecord> SkillsFolderUsers(IEnumerable<BindingRecord> bindings, string client, string skillsFolder) =>
+        bindings.Where(binding => binding.Client != client && BindingPath.Same(binding.SkillsFolder, skillsFolder)).ToList();
+
+    public static IReadOnlyList<string> SharedWith(IEnumerable<BindingRecord> bindings, BindingRecord binding) =>
+        bindings
+            .Where(other => other.Client != binding.Client
+                && (BindingPath.Same(other.ContextFile, binding.ContextFile) || BindingPath.Same(other.SkillsFolder, binding.SkillsFolder)))
+            .Select(other => other.Client)
+            .ToList();
+
+    public static string Names(IEnumerable<BindingRecord> users) => string.Join(", ", users.Select(user => user.Client));
+}

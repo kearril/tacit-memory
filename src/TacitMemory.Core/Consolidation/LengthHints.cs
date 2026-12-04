@@ -1,3 +1,4 @@
+using System.Globalization;
 using TacitMemory.Core.Injection;
 using TacitMemory.Core.Persona;
 using TacitMemory.Core.Recent;
@@ -17,7 +18,7 @@ internal static class LengthHints
         {
             foreach (var entry in persona.KnownEntries())
             {
-                var length = TextLength.Of(entry.Entry.Text);
+                var length = TextLength(entry.Entry.Text);
                 if (length > entryLimit)
                     findings.Add($"- {MemoryLayout.Persona}, line {entry.Entry.Line + 1}: {length} characters (hint length {entryLimit}).");
             }
@@ -31,11 +32,13 @@ internal static class LengthHints
         var activities = new List<string>();
         foreach (var (activity, _) in await context.NewActivitiesAsync(cancellationToken))
         {
-            var length = TextLength.Of(activity.Body);
+            var length = TextLength(activity.Body);
             if (length > entryLimit)
                 activities.Add($"- {MemoryLayout.RecentMonth(activity.Day)}, line {activity.Line + 1}: {length} characters (hint length {entryLimit}).");
         }
 
         return new ConsolidationSection(ConsolidationTitles.LengthHints, findings, Increments: activities);
     }
+
+    private static int TextLength(string text) => new StringInfo(text).LengthInTextElements;
 }

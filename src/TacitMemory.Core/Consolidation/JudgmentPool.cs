@@ -1,10 +1,8 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using TacitMemory.Core.Configuration;
 using TacitMemory.Core.Decisions;
 using TacitMemory.Core.Index;
-using TacitMemory.Core.Models;
 
 namespace TacitMemory.Core.Consolidation;
 
@@ -62,10 +60,9 @@ internal sealed class JudgmentPool(MemoryIndex index, ChoiceJudge judge, TimePro
         try
         {
             var prepared = await prepare(CancellationToken.None);
-            if (prepared.Unchecked is { } reason)
-                return JudgmentOutcome<T>.Unchecked(reason);
-            if (prepared.Question is not { } question)
-                return JudgmentOutcome<T>.NothingToAsk;
+            // TryReady rejects unconfigured decision models before AskAsync reads the cache so stale answers do not stand in for a removed model.
+            if (!judge.TryReady(prepared, out var question, out var shortcut))
+                return shortcut;
             return await AskAsync(question, threshold, queue);
         }
         finally
@@ -74,13 +71,10 @@ internal sealed class JudgmentPool(MemoryIndex index, ChoiceJudge judge, TimePro
         }
     }
 
-    // Never read the cache when the decision model is unconfigured so stale cached answers do not stand in for a removed model.
     private async Task<JudgmentOutcome<T>> AskAsync<T>(ChoiceQuestion<T> question, Threshold threshold, CancellationToken queue)
     {
         var choice = ChoiceJudge.Number(question);
         var cacheKey = CacheKey(choice.State, choice.Instructions, choice.Options);
-        if (!judge.Configured)
-            return JudgmentOutcome<T>.Unchecked(UncheckedReason.Unconfigured);
         var probabilities = index.CachedJudgment(cacheKey);
         if (probabilities is null)
         {
@@ -103,7 +97,7 @@ internal sealed class JudgmentPool(MemoryIndex index, ChoiceJudge judge, TimePro
                 "choice", state, instructions,
                 options.OrderBy(option => option.Key, StringComparer.Ordinal).Select(option => new[] { option.Key, option.Value }).ToArray()),
             CoreJson.Default.CacheKeyContent);
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
+        return ContentHash.Of(content);
     }
 
     internal sealed record CacheKeyContent(
@@ -111,4 +105,53 @@ internal sealed class JudgmentPool(MemoryIndex index, ChoiceJudge judge, TimePro
         [property: JsonPropertyName("state")] string State,
         [property: JsonPropertyName("instructions")] string Instructions,
         [property: JsonPropertyName("options")] string[][] Options);
+}
+
+internal sealed class JudgmentSession(JudgmentPool pool, TimeProvider time, CancellationToken cancellationToken) : IDisposable
+{
+    private readonly CancellationToken _request = cancellationToken;
+
+    private readonly CancellationTokenSource _queue = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+    private readonly CancellationTokenSource _ended = new();
+
+    private Task? _expired;
+
+    public bool BudgetRanOut { get; private set; }
+
+    public bool ModelUnavailable { get; private set; }
+
+    public Task<JudgmentOutcome<T>> Submit<T>(Func<CancellationToken, Task<PreparedChoice<T>>> prepare, Threshold threshold) =>
+        pool.Start(prepare, threshold, _queue.Token);
+
+    public void StartBudget(TimeSpan budget)
+    {
+        if (_expired is not null)
+            throw new InvalidOperationException("The budget of a consolidation is started once.");
+        _expired = Task.Delay(budget, time, _ended.Token).ContinueWith(_ => _queue.Cancel(), TaskScheduler.Default);
+    }
+
+    public async Task<JudgmentOutcome<T>> CollectAsync<T>(Task<JudgmentOutcome<T>> judgment)
+    {
+        var expired = _expired ?? throw new InvalidOperationException("The budget of a consolidation starts before its judgments are collected.");
+        _request.ThrowIfCancellationRequested();
+        if (!judgment.IsCompleted)
+            await Task.WhenAny(judgment, expired);
+        _request.ThrowIfCancellationRequested();
+        if (judgment.IsCompleted)
+        {
+            var outcome = await judgment;
+            if (outcome.Reason == UncheckedReason.ModelUnavailable)
+                ModelUnavailable = true;
+            return outcome;
+        }
+        BudgetRanOut = true;
+        return JudgmentOutcome<T>.Unchecked(UncheckedReason.Budget);
+    }
+
+    public void Dispose()
+    {
+        _ended.Cancel();
+        _queue.Cancel();
+    }
 }

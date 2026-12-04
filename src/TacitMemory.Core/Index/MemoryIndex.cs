@@ -2,12 +2,11 @@ using System.Buffers;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using SQLitePCL;
+using TacitMemory.Core.Configuration;
 using TacitMemory.Core.Injection;
 using TacitMemory.Core.Pages;
 using TacitMemory.Core.Persona;
@@ -565,30 +564,20 @@ internal sealed class MemoryIndex : IDisposable
             return [];
         lock (_gate)
         {
-            if (Meta("dimension") != vector.Length.ToString(CultureInfo.InvariantCulture))
-                return [];
             var sql = $"""
                 SELECT v.id, v.embedding
                 FROM units_vectors v JOIN units u ON u.id = v.id
                 WHERE {Filters}
                 ORDER BY u.id
                 """;
-            var top = NearestIds(sql, stmt => BindFilterParameters(stmt, filter), vector, limit);
-            if (top.Length == 0)
-                return [];
-
-            var ids = new long[top.Length];
-            for (var i = 0; i < top.Length; i++)
-                ids[i] = top[i].Id;
-            var byId = HydrateById<ScoredRow>($"SELECT {HitColumns} FROM units u WHERE u.id IN @ids", ids, row => row.Id);
-            var hits = new List<ScoredHit>(top.Length);
-            foreach (var (id, distance) in top)
-            {
-                if (byId.TryGetValue(id, out var row))
-                    hits.Add(row.ToHit() with { Score = distance });
-            }
-
-            return hits;
+            return SearchNearest<ScoredRow, ScoredHit>(
+                sql,
+                stmt => BindFilterParameters(stmt, filter),
+                vector,
+                limit,
+                $"SELECT {HitColumns} FROM units u WHERE u.id IN @ids",
+                row => row.Id,
+                (row, distance) => row.ToHit() with { Score = distance });
         }
     }
 
@@ -604,8 +593,6 @@ internal sealed class MemoryIndex : IDisposable
             return [];
         lock (_gate)
         {
-            if (Meta("dimension") != vector.Length.ToString(CultureInfo.InvariantCulture))
-                return [];
             var scopeValues = scopes?.Select(scope => scope.ToString()).ToList();
             var sourceClause = InPlaceholders("sk", sourceKinds.Count);
             var unitClause = InPlaceholders("uk", effectiveUnitKinds.Count);
@@ -616,7 +603,7 @@ internal sealed class MemoryIndex : IDisposable
                 WHERE s.kind IN ({sourceClause}) AND u.kind IN ({unitClause}) {scopeClause}
                 ORDER BY u.id
                 """;
-            var top = NearestIds(
+            return SearchNearest<JudgmentRow, JudgmentHit>(
                 sql,
                 stmt =>
                 {
@@ -626,26 +613,40 @@ internal sealed class MemoryIndex : IDisposable
                         BindInValues(stmt, "sc", scopeValues);
                 },
                 vector,
-                limit);
-            if (top.Length == 0)
-                return [];
-
-            var ids = new long[top.Length];
-            for (var i = 0; i < top.Length; i++)
-                ids[i] = top[i].Id;
-            var byId = HydrateById<JudgmentRow>(
+                limit,
                 "SELECT u.id AS Id, u.kind AS Kind, u.section AS Section, u.raw AS Text, u.scope AS Scope FROM units u WHERE u.id IN @ids",
-                ids,
-                row => row.Id);
-            var hits = new List<JudgmentHit>(top.Length);
-            foreach (var (id, _) in top)
-            {
-                if (byId.TryGetValue(id, out var row))
-                    hits.Add(new JudgmentHit(row.Kind, PersonaSectionNamed(row.Section), row.Text, PersonaScope.Stored(row.Scope ?? "global")));
-            }
-
-            return hits;
+                row => row.Id,
+                (row, _) => new JudgmentHit(row.Kind, PersonaSectionNamed(row.Section), row.Text, PersonaScope.Stored(row.Scope ?? "global")));
         }
+    }
+
+    private IReadOnlyList<THit> SearchNearest<TRow, THit>(
+        string vectorSql,
+        Action<sqlite3_stmt> bind,
+        float[] vector,
+        int limit,
+        string hydrateSql,
+        Func<TRow, long> idOf,
+        Func<TRow, double, THit> project)
+    {
+        if (Meta("dimension") != vector.Length.ToString(CultureInfo.InvariantCulture))
+            return [];
+        var top = NearestIds(vectorSql, bind, vector, limit);
+        if (top.Length == 0)
+            return [];
+
+        var ids = new long[top.Length];
+        for (var i = 0; i < top.Length; i++)
+            ids[i] = top[i].Id;
+        var byId = HydrateById(hydrateSql, ids, idOf);
+        var hits = new List<THit>(top.Length);
+        foreach (var (id, distance) in top)
+        {
+            if (byId.TryGetValue(id, out var row))
+                hits.Add(project(row, distance));
+        }
+
+        return hits;
     }
 
     private sealed record JudgmentRow(long Id, string Kind, string? Section, string Text, string? Scope);
@@ -1043,10 +1044,24 @@ internal sealed class MemoryIndex : IDisposable
 
     private static byte[] Blob(float[] vector) => MemoryMarshal.AsBytes(vector.AsSpan()).ToArray();
 
-    private void Sync(PageId id, string fullPath, string? knownHash, HashSet<string>? skipped = null, LazyBatchTransaction? batch = null)
+    private void RemoveIn(string relativePath, LazyBatchTransaction? batch)
+    {
+        if (batch is not null)
+            RemoveRows(relativePath, batch.Ensure());
+        else
+            Remove(relativePath);
+    }
+
+    private void SyncSource(
+        string relativePath,
+        string fullPath,
+        string? knownHash,
+        HashSet<string>? skipped,
+        LazyBatchTransaction? batch,
+        Action<(string Text, bool HasBom), string, SqliteTransaction> write)
     {
         var bytes = TextFile.ReadSharedBytes(fullPath);
-        var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        var hash = ContentHash.Of(bytes);
         if (hash == knownHash)
             return;
 
@@ -1054,34 +1069,41 @@ internal sealed class MemoryIndex : IDisposable
         if (TextFile.Decode(bytes) is not { } read)
         {
             if (knownHash is not null)
-            {
-                if (batch is not null)
-                    RemoveRows(id.RelativePath, batch.Ensure());
-                else
-                    Remove(id.RelativePath);
-            }
-
-            skippedSet.Add(id.RelativePath);
+                RemoveIn(relativePath, batch);
+            skippedSet.Add(relativePath);
             return;
         }
 
-        skippedSet.Remove(id.RelativePath);
-        var document = PageDocument.Parse(read.Text, read.HasBom, id.Slug);
-        var source = id.ToString();
-        var previous = SectionStates(source, batch?.Current);
-        var carried = UsageStates(source, batch?.Current);
-        // A section a full build meets first is dated by its file's last commit; any other new or changed section is today's.
-        var firstSeen = _today();
-        if (_fullBuild && knownHash is null)
-        {
-            _commitDayCache ??= _commitDays();
-            firstSeen = _commitDayCache.GetValueOrDefault(id.RelativePath, firstSeen);
-        }
-
+        skippedSet.Remove(relativePath);
         var own = batch is null ? _connection.BeginTransaction() : null;
         try
         {
             var transaction = own ?? batch!.Ensure();
+            write(read, hash, transaction);
+            own?.Commit();
+        }
+        finally
+        {
+            own?.Dispose();
+        }
+    }
+
+    private void Sync(PageId id, string fullPath, string? knownHash, HashSet<string>? skipped = null, LazyBatchTransaction? batch = null)
+    {
+        SyncSource(id.RelativePath, fullPath, knownHash, skipped, batch, (read, hash, transaction) =>
+        {
+            var document = PageDocument.Parse(read.Text, read.HasBom, id.Slug);
+            var source = id.ToString();
+            var previous = SectionStates(source, transaction);
+            var carried = UsageStates(source, transaction);
+            // A section a full build meets first is dated by its file's last commit; any other new or changed section is today's.
+            var firstSeen = _today();
+            if (_fullBuild && knownHash is null)
+            {
+                _commitDayCache ??= _commitDays();
+                firstSeen = _commitDayCache.GetValueOrDefault(id.RelativePath, firstSeen);
+            }
+
             RemoveRows(id.RelativePath, transaction);
             var header = document.Header;
             var pageType = PageDocument.IsPageType(header.Type) ? header.Type : null;
@@ -1099,19 +1121,13 @@ internal sealed class MemoryIndex : IDisposable
                 var section = document.Sections[i];
                 var raw = section.Name + "\n" + section.Body;
                 // Trailing whitespace is not content, so a newline at the end of a file does not make its last section changed.
-                var contentHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw.TrimEnd())));
+                var contentHash = ContentHash.Of(raw.TrimEnd());
                 var unchanged = previous.TryGetValue(section.Name, out var before) && before.Hash == contentHash && before.Changed is not null;
                 var changed = unchanged ? before!.Changed! : DateText(firstSeen)!;
                 AddUnit(source, UnitKinds.Section, section.Name, i + 1, raw, scope, transaction, hash: contentHash, changed: changed, carried: carried,
                     passage: header.Title + "\n" + raw);
             }
-
-            own?.Commit();
-        }
-        finally
-        {
-            own?.Dispose();
-        }
+        });
     }
 
     private Dictionary<string, (string Hash, string? Changed)> SectionStates(string source, SqliteTransaction? transaction = null)
@@ -1164,13 +1180,13 @@ internal sealed class MemoryIndex : IDisposable
 
     private sealed class LazyBatchTransaction(SqliteConnection connection) : IDisposable
     {
-        public SqliteTransaction? Current { get; private set; }
+        private SqliteTransaction? _current;
 
-        public SqliteTransaction Ensure() => Current ??= connection.BeginTransaction();
+        public SqliteTransaction Ensure() => _current ??= connection.BeginTransaction();
 
-        public void Commit() => Current?.Commit();
+        public void Commit() => _current?.Commit();
 
-        public void Dispose() => Current?.Dispose();
+        public void Dispose() => _current?.Dispose();
     }
 
     private sealed record UsageState(long Returns, string? Returned);
@@ -1179,32 +1195,9 @@ internal sealed class MemoryIndex : IDisposable
 
     private void SyncActivity(string relativePath, string fullPath, string? knownHash, HashSet<string>? skipped = null, LazyBatchTransaction? batch = null)
     {
-        var bytes = TextFile.ReadSharedBytes(fullPath);
-        var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        if (hash == knownHash)
-            return;
-
-        var skippedSet = skipped ?? _skipped;
-        if (TextFile.Decode(bytes) is not { } read)
+        SyncSource(relativePath, fullPath, knownHash, skipped, batch, (read, hash, transaction) =>
         {
-            if (knownHash is not null)
-            {
-                if (batch is not null)
-                    RemoveRows(relativePath, batch.Ensure());
-                else
-                    Remove(relativePath);
-            }
-
-            skippedSet.Add(relativePath);
-            return;
-        }
-
-        skippedSet.Remove(relativePath);
-        var carried = UsageStates(relativePath, batch?.Current);
-        var own = batch is null ? _connection.BeginTransaction() : null;
-        try
-        {
-            var transaction = own ?? batch!.Ensure();
+            var carried = UsageStates(relativePath, transaction);
             RemoveRows(relativePath, transaction);
             _connection.Execute(
                 "INSERT INTO sources (id, kind, path, hash) VALUES (@id, @kind, @path, @hash)",
@@ -1222,13 +1215,7 @@ internal sealed class MemoryIndex : IDisposable
                 var kind = summary.Kind == SummaryKind.Week ? "week" : "month";
                 AddUnit(relativePath, UnitKinds.Summary, kind, summary.Line, summary.Text, new UnitScope("", DateText(summary.First), DateText(summary.Last)), transaction, carried: carried);
             }
-
-            own?.Commit();
-        }
-        finally
-        {
-            own?.Dispose();
-        }
+        });
     }
 
     private void SyncJudgment(
@@ -1239,47 +1226,18 @@ internal sealed class MemoryIndex : IDisposable
         HashSet<string>? skipped = null,
         LazyBatchTransaction? batch = null)
     {
-        var skippedSet = skipped ?? _skipped;
         var fullPath = MemoryLayout.Full(_memoryPath, relativePath);
         if (!File.Exists(fullPath))
         {
             if (knownHash is not null)
-            {
-                if (batch is not null)
-                    RemoveRows(relativePath, batch.Ensure());
-                else
-                    Remove(relativePath);
-            }
-
-            skippedSet.Remove(relativePath);
+                RemoveIn(relativePath, batch);
+            (skipped ?? _skipped).Remove(relativePath);
             return;
         }
 
-        var bytes = TextFile.ReadSharedBytes(fullPath);
-        var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        if (hash == knownHash)
-            return;
-
-        if (TextFile.Decode(bytes) is not { } read)
+        SyncSource(relativePath, fullPath, knownHash, skipped, batch, (read, hash, transaction) =>
         {
-            if (knownHash is not null)
-            {
-                if (batch is not null)
-                    RemoveRows(relativePath, batch.Ensure());
-                else
-                    Remove(relativePath);
-            }
-
-            skippedSet.Add(relativePath);
-            return;
-        }
-
-        skippedSet.Remove(relativePath);
-        var units = unitsOf(read.Text);
-        var own = batch is null ? _connection.BeginTransaction() : null;
-        try
-        {
-            var transaction = own ?? batch!.Ensure();
+            var units = unitsOf(read.Text);
             RemoveRows(relativePath, transaction);
             _connection.Execute(
                 "INSERT INTO sources (id, kind, path, hash) VALUES (@id, @kind, @path, @hash)",
@@ -1288,12 +1246,7 @@ internal sealed class MemoryIndex : IDisposable
             var scope = new UnitScope("", null, null);
             for (var i = 0; i < units.Count; i++)
                 AddUnit(relativePath, units[i].Kind, units[i].Section.ToString(), i + 1, units[i].Text, scope, transaction, judgmentScope: units[i].Scope.ToString());
-            own?.Commit();
-        }
-        finally
-        {
-            own?.Dispose();
-        }
+        });
     }
 
     private static IReadOnlyList<JudgmentUnit> PersonaUnits(string text) =>
@@ -1396,9 +1349,7 @@ internal sealed class MemoryIndex : IDisposable
         foreach (var file in Directory.EnumerateFiles(pages, "*.md", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(_memoryPath, file).Replace('\\', '/');
-            var parts = relative.Split('/');
-            if (parts.Length == 3 && PageId.TryParse($"{parts[1]}/{Path.GetFileNameWithoutExtension(parts[2])}", out var id, out _)
-                && id.RelativePath == relative)
+            if (PageId.TryFromRelativePath(relative, out var id))
                 yield return (id, file);
         }
     }

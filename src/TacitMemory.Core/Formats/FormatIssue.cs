@@ -1,21 +1,25 @@
+using TacitMemory.Core.Consolidation;
+
 namespace TacitMemory.Core.Formats;
 
-internal enum FormatHandling
+internal sealed record FormatIssue(string File, string Location, string Kind, string Description, int? Line = null)
 {
-    FixDirectly,
-    AskUser,
-    HintOnly,
+    public static FormatIssue AtLine(int line, string kind, string description) =>
+        new("", $"line {line}", kind, description, line);
+
+    public string ToFinding() => $"- {File}, {Location} ({Kind}): {Description} Fix directly.";
 }
 
-internal sealed record FormatIssue(string File, string Location, string Kind, string Description, FormatHandling Handling)
+internal static class MemoryFileReport
 {
-    public string ToFinding() => $"- {File}, {Location} ({Kind}): {Description} {HandlingPhrase(Handling)}";
-
-    private static string HandlingPhrase(FormatHandling handling) => handling switch
+    public static MemoryFileInfo Of(TacitConfig config, string relative)
     {
-        FormatHandling.FixDirectly => "Fix directly.",
-        FormatHandling.AskUser => "Ask the user.",
-        FormatHandling.HintOnly => "Hint only, no change needed.",
-        _ => throw new ArgumentOutOfRangeException(nameof(handling), handling, null),
-    };
+        var path = Path.GetFullPath(MemoryLayout.Full(config.MemoryPath, relative));
+        var problems = File.Exists(path)
+            ? FormatViolations.FileIssues(config, relative)
+                .Select(issue => new FileProblem(issue.Line, issue.Location, issue.Kind, issue.Description))
+                .ToList()
+            : [];
+        return new MemoryFileInfo(path, problems);
+    }
 }

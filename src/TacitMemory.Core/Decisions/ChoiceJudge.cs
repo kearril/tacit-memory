@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using TacitMemory.Core.Index;
 using TacitMemory.Core.Models;
@@ -8,9 +9,12 @@ internal sealed record ChoiceOption<T>(string Text, T Target);
 
 internal sealed record ChoiceQuestion<T>(string State, string Instructions, string NoneText, IReadOnlyList<ChoiceOption<T>> Options);
 
-internal sealed record PreparedChoice<T>(ChoiceQuestion<T>? Question, UncheckedReason? Unchecked)
+internal sealed record PreparedChoice<T>(ChoiceQuestion<T>? Question, UncheckedReason? Unchecked, bool EmbeddingFailed = false)
 {
     public static PreparedChoice<T> Nothing { get; } = new(null, null);
+
+    public static PreparedChoice<T> EmbeddingUnavailable(bool configured) =>
+        new(null, ChoiceJudge.NoAnswerReason(configured), EmbeddingFailed: true);
 }
 
 internal enum UncheckedReason
@@ -20,13 +24,19 @@ internal enum UncheckedReason
     Budget,
 }
 
-internal sealed record JudgmentOutcome<T>(Tier? Tier, T? Target, UncheckedReason? Reason)
+internal sealed record JudgmentOutcome<T>(Tier? Tier, T? Target, UncheckedReason? Reason, bool EmbeddingFailed = false)
 {
     public static JudgmentOutcome<T> NothingToAsk { get; } = new(Decisions.Tier.Unlikely, default, null);
 
-    public static JudgmentOutcome<T> Unchecked(UncheckedReason reason) => new(null, default, reason);
+    public static JudgmentOutcome<T> Unchecked(UncheckedReason reason, bool embeddingFailed = false) =>
+        new(null, default, reason, embeddingFailed);
 
     public T? Certain => Tier == Decisions.Tier.Certain ? Target : default;
+
+    public string? Note(string decisionDown, string? embeddingDown = null) =>
+        Reason == UncheckedReason.ModelUnavailable
+            ? (EmbeddingFailed ? embeddingDown ?? decisionDown : decisionDown)
+            : null;
 }
 
 internal enum Neighbours
@@ -50,8 +60,6 @@ internal sealed class ChoiceJudge(MemoryIndex index, SystemOneDecisionModel deci
 {
     public const string NoneKey = "none";
 
-    public bool Configured => decision.Configured;
-
     public ModelHealth Health => decision.Health;
 
     public static NumberedChoice<T> Number<T>(ChoiceQuestion<T> question)
@@ -73,18 +81,42 @@ internal sealed class ChoiceJudge(MemoryIndex index, SystemOneDecisionModel deci
     public Task<IReadOnlyDictionary<string, double>?> ProbabilitiesAsync<T>(NumberedChoice<T> choice, CancellationToken cancellationToken) =>
         decision.ChooseAsync(choice.State, choice.Instructions, choice.Options, cancellationToken);
 
+    public bool TryReady<T>(
+        PreparedChoice<T> prepared,
+        [NotNullWhen(true)] out ChoiceQuestion<T>? question,
+        [NotNullWhen(false)] out JudgmentOutcome<T>? shortcut)
+    {
+        if (prepared.Unchecked is { } reason)
+        {
+            question = null;
+            shortcut = JudgmentOutcome<T>.Unchecked(reason, prepared.EmbeddingFailed);
+            return false;
+        }
+        if (prepared.Question is not { } ready)
+        {
+            question = null;
+            shortcut = JudgmentOutcome<T>.NothingToAsk;
+            return false;
+        }
+        if (!decision.Configured)
+        {
+            question = null;
+            shortcut = JudgmentOutcome<T>.Unchecked(UncheckedReason.Unconfigured);
+            return false;
+        }
+        question = ready;
+        shortcut = null;
+        return true;
+    }
+
     public async Task<JudgmentOutcome<T>> AskAsync<T>(
         Neighbours neighbours, Func<CancellationToken, Task<PreparedChoice<T>>> prepare, Threshold threshold, CancellationToken cancellationToken)
     {
         if (neighbours == Neighbours.PersonaEntries)
             SyncPersonaEntries();
         var prepared = await prepare(cancellationToken);
-        if (prepared.Unchecked is { } reason)
-            return JudgmentOutcome<T>.Unchecked(reason);
-        if (prepared.Question is not { } question)
-            return JudgmentOutcome<T>.NothingToAsk;
-        if (!decision.Configured)
-            return JudgmentOutcome<T>.Unchecked(UncheckedReason.Unconfigured);
+        if (!TryReady(prepared, out var question, out var shortcut))
+            return shortcut;
 
         var choice = Number(question);
         var probabilities = await ProbabilitiesAsync(choice, cancellationToken);
@@ -92,9 +124,6 @@ internal sealed class ChoiceJudge(MemoryIndex index, SystemOneDecisionModel deci
             ? JudgmentOutcome<T>.Unchecked(UncheckedReason.ModelUnavailable)
             : choice.Outcome(probabilities, threshold);
     }
-
-    public static string? NoteOf(UncheckedReason? reason, bool embeddingFailed, string embeddingDown, string decisionDown) =>
-        reason == UncheckedReason.ModelUnavailable ? embeddingFailed ? embeddingDown : decisionDown : null;
 
     public static UncheckedReason NoAnswerReason(bool configured) =>
         configured ? UncheckedReason.ModelUnavailable : UncheckedReason.Unconfigured;

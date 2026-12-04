@@ -15,6 +15,17 @@ internal static class Initializer
 {
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
+    private const string MemoryGitignore = ".cache/\n";
+
+    private static readonly string PersonaTemplate =
+        Sections(StructureWords.RedLines, StructureWords.WorkingRules, StructureWords.Preferences, StructureWords.Profile);
+
+    private static readonly string CandidatesTemplate = Sections(StructureWords.Candidates, StructureWords.RejectionList);
+
+    private static readonly string WorkstreamsTemplate = Sections(StructureWords.Workstream);
+
+    private static string Sections(params string[] headings) => string.Join("\n", headings.Select(heading => $"## {heading}\n"));
+
     private static MemoryLanguage AskLanguage(InitRequest request) =>
         request.AskLanguage?.Invoke()
         ?? throw new InvalidOperationException("init needs a language: none was given, the config names none, and there is no one to ask.");
@@ -105,10 +116,10 @@ internal static class Initializer
                 await git.RunAsync(cancellationToken, "init", "--quiet");
             skeletonAdded = new[]
             {
-                Write(Path.Combine(memory, ".gitignore"), Templates.MemoryGitignore),
-                Write(MemoryLayout.Full(memory, MemoryLayout.Persona), Templates.Persona),
-                Write(MemoryLayout.Full(memory, MemoryLayout.Candidates), Templates.Candidates),
-                Write(MemoryLayout.Full(memory, MemoryLayout.Workstreams), Templates.Workstreams),
+                Write(Path.Combine(memory, ".gitignore"), MemoryGitignore),
+                Write(MemoryLayout.Full(memory, MemoryLayout.Persona), PersonaTemplate),
+                Write(MemoryLayout.Full(memory, MemoryLayout.Candidates), CandidatesTemplate),
+                Write(MemoryLayout.Full(memory, MemoryLayout.Workstreams), WorkstreamsTemplate),
                 Write(MemoryLayout.Full(memory, MemoryLayout.In(MemoryLayout.Recent, ".gitkeep")), ""),
                 Write(MemoryLayout.Full(memory, MemoryLayout.In(MemoryLayout.Pages, ".gitkeep")), ""),
             }.Any(added => added);

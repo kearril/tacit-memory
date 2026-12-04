@@ -1,5 +1,4 @@
 using TacitMemory.Core.Decisions;
-using TacitMemory.Core.Index;
 using TacitMemory.Core.Persona;
 
 namespace TacitMemory.Core.Consolidation;
@@ -25,7 +24,11 @@ internal static class ConflictingEntries
 
         var threshold = config.Decision.RuleConflict ?? Judgment.RuleConflict;
         var submitted = changed
-            .Select(entry => (Entry: entry, Job: judgments.Submit(token => PrepareAsync(config, services, persona, entries.Count, entry, token), threshold)))
+            .Select(entry => (Entry: entry, Job: judgments.Submit(
+                token => RuleConflictCheck.PrepareAsync(
+                    services.Index, services.Embedding, services.Vectors,
+                    entry.Entry.JudgmentText, entry.Section, entry.Scope, persona, entry.Entry.Line, token),
+                threshold)))
             .ToList();
 
         return async () =>
@@ -57,35 +60,6 @@ internal static class ConflictingEntries
             return null;
         var text = await context.Git.ShowAsync(commit.Hash, MemoryLayout.Persona, cancellationToken);
         return PersonaDocument.Parse(text ?? "").CodesByLine().Values.ToHashSet(StringComparer.Ordinal);
-    }
-
-    private static async Task<PreparedChoice<ConflictingEntry>> PrepareAsync(
-        TacitConfig config, ConsolidationServices services, PersonaDocument persona, int entryCount, ConflictingEntry entry, CancellationToken cancellationToken)
-    {
-        if (entryCount < 2)
-            return new PreparedChoice<ConflictingEntry>(null, null);
-
-        var vector = await services.Embedding.EmbedAsync([entry.Entry.JudgmentText], cancellationToken);
-        if (vector is null)
-            return new PreparedChoice<ConflictingEntry>(null, ChoiceJudge.NoAnswerReason(services.Embedding.Configured));
-
-        await services.Vectors.PrepareSearchAsync(vector[0].Length, cancellationToken);
-        // One more than the offered count: the entry itself may be among the nearest and is skipped by Nearest.
-        var hits = services.Index.SearchJudgments(
-            vector[0], [SourceKinds.Persona], RuleConflictCheck.OtherOptions + 1, scopes: RuleConflictCheck.ScopesJudged(entry.Scope));
-        var nearest = RuleConflictCheck.Nearest(hits, persona, entry.Entry.Line);
-        if (nearest.Count == 0)
-            return new PreparedChoice<ConflictingEntry>(null, null);
-
-        var options = nearest
-            .Select(other => new ChoiceOption<ConflictingEntry>(RuleConflictCheck.OptionText(other.Section, other.Entry.JudgmentText), other))
-            .ToList();
-        var question = new ChoiceQuestion<ConflictingEntry>(
-            RuleConflictCheck.StateOf(entry.Entry.JudgmentText, entry.Section),
-            RuleConflictCheck.Instructions,
-            RuleConflictCheck.NoneText,
-            options);
-        return new PreparedChoice<ConflictingEntry>(question, null);
     }
 
     private static string Describe(ConflictingEntry entry) =>

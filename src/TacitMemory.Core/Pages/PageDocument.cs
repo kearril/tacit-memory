@@ -54,36 +54,40 @@ internal sealed partial class PageDocument
         var problems = new List<FormatIssue>();
         if (HeaderBroken)
         {
-            problems.Add(Fix("YAML header", "yaml header", "The YAML header between the --- lines is missing or cannot be parsed."));
+            problems.Add(new FormatIssue("", "YAML header", "yaml header", "The YAML header between the --- lines is missing or cannot be parsed."));
         }
         else
         {
-            var aliases = LocationOf("aliases");
             if (Header.Aliases.Count < limits.MinAliases)
-                problems.Add(Fix(aliases, "alias count", $"The page has {Header.Aliases.Count} aliases; at least {limits.MinAliases} are needed."));
+                problems.Add(HeaderIssue("aliases", "alias count", $"The page has {Header.Aliases.Count} aliases; at least {limits.MinAliases} are needed."));
 
             if (!HasHeaderKey("type"))
-                problems.Add(Fix("YAML header", "page type", $"The page has no type; it must be one of: {PageTypeList}."));
+                problems.Add(new FormatIssue("", "YAML header", "page type", $"The page has no type; it must be one of: {PageTypeList}."));
             else if (!IsPageType(Header.Type))
-                problems.Add(Fix(LocationOf("type"), "page type", $"Type \"{Header.Type}\" is not one of: {PageTypeList}."));
+                problems.Add(HeaderIssue("type", "page type", $"Type \"{Header.Type}\" is not one of: {PageTypeList}."));
         }
 
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var section in Sections)
             if (!names.Add(section.Name))
-                problems.Add(Fix($"line {section.HeadingLine + 1}", "duplicate section", $"Section \"{section.Name}\" appears more than once on this page."));
+                problems.Add(FormatIssue.AtLine(section.HeadingLine + 1, "duplicate section", $"Section \"{section.Name}\" appears more than once on this page."));
         return problems;
     }
 
-    public string LocationOf(string key)
+    public int? LineOf(string key)
     {
         for (var i = 1; i < HeaderEndLine - 1; i++)
             if (BlockKey().Match(Lines[i]) is { Success: true } match && match.Groups[1].Value == key)
-                return $"line {i + 1}";
-        return "YAML header";
+                return i + 1;
+        return null;
     }
 
-    public bool HasHeaderKey(string key) => LocationOf(key) != "YAML header";
+    public FormatIssue HeaderIssue(string key, string kind, string description) =>
+        LineOf(key) is { } line
+            ? FormatIssue.AtLine(line, kind, description)
+            : new("", "YAML header", kind, description);
+
+    public bool HasHeaderKey(string key) => LineOf(key) is not null;
 
     public static string PageTypeList => string.Join(", ", ToolValues.PageTypes.All);
 
@@ -116,9 +120,6 @@ internal sealed partial class PageDocument
         : StructureWords.Is(name, StructureWords.Overturned) ? RecognizedSection.Overturned
         : StructureWords.Is(name, StructureWords.Leftovers) ? RecognizedSection.Leftovers
         : null;
-
-    private static FormatIssue Fix(string location, string kind, string description) =>
-        new("", location, kind, description, FormatHandling.FixDirectly);
 
     public static PageDocument? TryLoad(string memoryPath, PageId id)
     {

@@ -26,7 +26,10 @@ internal sealed record CandidateReview(IReadOnlyList<CandidateJudgment> Judgment
 
         var threshold = config.Decision.SamePreference ?? Judgment.SamePreference;
         var submitted = CandidatesDocument.Parse(candidates.Value.Text).Candidates
-            .Select(candidate => (Candidate: candidate, Job: judgments.Submit(token => PrepareAsync(services, candidate, token), threshold)))
+            .Select(candidate => (Candidate: candidate, Job: judgments.Submit(
+                token => SamePreferenceCheck.PrepareAsync(
+                    services.Index, services.Embedding, services.Vectors, candidate.Text, candidate.Section, token, OfferedKinds),
+                threshold)))
             .ToList();
         var persona = PersonaDocument.Read(MemoryLayout.Full(config.MemoryPath, MemoryLayout.Persona)) ?? PersonaDocument.Parse("");
         var codes = PersonaCodesOf(persona);
@@ -38,34 +41,6 @@ internal sealed record CandidateReview(IReadOnlyList<CandidateJudgment> Judgment
                 judged.Add(new CandidateJudgment(candidate, DayCount(candidate), await judgments.CollectAsync(job)));
             return new CandidateReview(judged, codes);
         };
-    }
-
-    private static async Task<PreparedChoice<PreferenceMatch>> PrepareAsync(
-        ConsolidationServices services, PersonaCandidate candidate, CancellationToken cancellationToken)
-    {
-        var vector = await services.Embedding.EmbedAsync([candidate.Text], cancellationToken);
-        if (vector is null)
-            return new PreparedChoice<PreferenceMatch>(null, ChoiceJudge.NoAnswerReason(services.Embedding.Configured));
-
-        await services.Vectors.PrepareSearchAsync(vector[0].Length, cancellationToken);
-        var options = new List<ChoiceOption<PreferenceMatch>>();
-        foreach (var hit in services.Index.SearchJudgments(vector[0], SamePreferenceCheck.Sources, SamePreferenceCheck.OtherOptions, OfferedKinds))
-        {
-            if (hit.Section is not { } section)
-                continue;
-            options.Add(new ChoiceOption<PreferenceMatch>(
-                SamePreferenceCheck.OptionText(hit.Kind, hit.Scope, section, hit.Text),
-                new PreferenceMatch(hit.Kind, section, hit.Text, hit.Scope)));
-        }
-
-        if (options.Count == 0)
-            return new PreparedChoice<PreferenceMatch>(null, null);
-        var question = new ChoiceQuestion<PreferenceMatch>(
-            SamePreferenceCheck.StateOf(candidate.Text, candidate.Section),
-            SamePreferenceCheck.Instructions,
-            SamePreferenceCheck.NoneText,
-            options);
-        return new PreparedChoice<PreferenceMatch>(question, null);
     }
 
     private static Dictionary<string, string> PersonaCodesOf(PersonaDocument persona)

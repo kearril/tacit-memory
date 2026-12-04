@@ -606,7 +606,7 @@ internal sealed class RecallPipeline(
             if (document.Header.First is { } first && document.Header.Last is { } last)
                 text.Append(CultureInfo.InvariantCulture, $"Dates: {first:yyyy-MM-dd} to {last:yyyy-MM-dd}\n");
             foreach (var section in sections)
-                text.Append(CultureInfo.InvariantCulture, $"### {section.Name} [{section.Code}]{SectionDates.Note(changed, section.Name)}\n{section.Body}\n");
+                text.Append(CultureInfo.InvariantCulture, $"### {section.Name} [{section.Code}]{PageReading.SectionDateNote(changed, section.Name)}\n{section.Body}\n");
             if (others.Count > 0)
                 text.Append(CultureInfo.InvariantCulture, $"Other sections: {string.Join(", ", others)}\n");
 
