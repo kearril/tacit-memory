@@ -1,14 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
-import {
-  RELEASES_URL,
-  REPOSITORY_URL,
-  compareSemver,
-  fetchLatestStableRelease,
-  isNewerStableVersion,
-  parseSemver,
-  readCachedRelease,
-  writeCachedRelease,
-} from "./update-check";
+import { describe, expect, it } from "vitest";
+import { ApiError } from "../api/client";
+import { en } from "../i18n/en";
+import { zh } from "../i18n/zh";
+import { compareSemver, isNewerStableVersion, parseSemver, updateFailureText } from "./update-check";
 
 describe("parseSemver", () => {
   it("parses plain, v-prefixed, prerelease, and build-metadata versions", () => {
@@ -55,73 +49,26 @@ describe("isNewerStableVersion", () => {
   });
 });
 
-describe("cached release storage", () => {
-  function memoryStorage(): Storage {
-    const map = new Map<string, string>();
-    return {
-      get length() {
-        return map.size;
-      },
-      clear: () => map.clear(),
-      getItem: (key) => map.get(key) ?? null,
-      key: (index) => [...map.keys()][index] ?? null,
-      removeItem: (key) => {
-        map.delete(key);
-      },
-      setItem: (key, value) => {
-        map.set(key, value);
-      },
-    };
+describe("updateFailureText", () => {
+  function failure(error: ApiError["error"]): ApiError {
+    return new ApiError(502, error === null ? { error: null, message: "" } : { error, message: "x" });
   }
 
-  it("round-trips a cached release entry and handles corrupt JSON", () => {
-    const storage = memoryStorage();
-    const entry = { checkedAt: 1700000000000, latestVersion: "0.2.0", releaseUrl: `${RELEASES_URL}/tag/v0.2.0` };
-    writeCachedRelease(entry, storage);
-    expect(readCachedRelease(storage)).toEqual(entry);
-
-    storage.setItem("tacit.updateCheck", "{not-json");
-    expect(readCachedRelease(storage)).toBeNull();
-  });
-});
-
-describe("fetchLatestStableRelease", () => {
-  it("parses a valid stable release and strips the leading v", async () => {
-    const mockFetch = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          tag_name: "v0.2.0",
-          html_url: `${REPOSITORY_URL}/releases/tag/v0.2.0`,
-          draft: false,
-          prerelease: false,
-        }),
-        { status: 200 },
-      ),
-    );
-    await expect(fetchLatestStableRelease(undefined, mockFetch)).resolves.toEqual({
-      latestVersion: "0.2.0",
-      releaseUrl: `${REPOSITORY_URL}/releases/tag/v0.2.0`,
-    });
+  it("names each reason the service gives in both languages", () => {
+    for (const text of [zh.dashboard.service, en.dashboard.service]) {
+      const shown = [
+        updateFailureText(text, failure("UpdateCheckUnreachable")),
+        updateFailureText(text, failure("UpdateCheckRefused")),
+        updateFailureText(text, failure("UpdateCheckUnrecognized")),
+      ];
+      expect(shown).toEqual([text.checkUpdateUnreachable, text.checkUpdateRefused, text.checkUpdateUnrecognized]);
+      expect(new Set(shown).size).toBe(3);
+    }
   });
 
-  it("returns null when no stable release exists yet (404)", async () => {
-    const mockFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 404 }));
-    await expect(fetchLatestStableRelease(undefined, mockFetch)).resolves.toEqual({
-      latestVersion: null,
-      releaseUrl: null,
-    });
-  });
-
-  it("ignores draft or prerelease responses and rejects non-OK HTTP statuses", async () => {
-    const prereleaseFetch = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(new Response(JSON.stringify({ tag_name: "v0.2.0-rc.1", prerelease: true }), { status: 200 }));
-    await expect(fetchLatestStableRelease(undefined, prereleaseFetch)).resolves.toEqual({
-      latestVersion: null,
-      releaseUrl: null,
-    });
-
-    const failingFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 403 }));
-    await expect(fetchLatestStableRelease(undefined, failingFetch)).rejects.toThrow("HTTP 403");
+  it("falls back to the general failure for anything else", () => {
+    const text = zh.dashboard.service;
+    expect(updateFailureText(text, failure("InternalFailure"))).toBe(text.checkUpdateFailed);
+    expect(updateFailureText(text, new TypeError("Failed to fetch"))).toBe(text.checkUpdateFailed);
   });
 });

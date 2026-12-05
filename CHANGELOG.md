@@ -6,6 +6,12 @@ Format: each release has a `## <version> - <date>` heading (without the `v` pref
 
 ## Unreleased
 
+- **Update checks no longer hit GitHub's API rate limit**: The service now finds the latest release from where GitHub's `releases/latest` page redirects and keeps it for five hours for every browser, instead of each browser calling the unauthenticated GitHub API (60 requests an hour per address). A manual check now says whether GitHub was unreachable, refused the request, or answered with no recognizable version.
+
+---
+
+- **更新检查不再触发 GitHub API 限流**：改由服务端读取 GitHub `releases/latest` 页面的跳转获得最新版本，并在内存中缓存 5 小时供所有浏览器共用，不再由各浏览器直连未鉴权的 GitHub API（每地址每小时 60 次）；手动检查失败时分别提示无法连接 GitHub、GitHub 拒绝请求或无法识别版本。
+
 ## 1.1.0 - 2026-11-22
 
 - **Explicit page evolution (`supersedes`) and 1-hop graph recall**: Detail pages now support an optional `supersedes` header field via `write_page` (`create` / `update_header`) with cycle checks and consolidation format validation. Superseded pages are automatically treated as overturned in retrieval and workstream briefs, and `recall` performs bounded 1-hop expansion along `supersedes` and `related` links while surfacing status headers (`overturned -> <replacement>`) and concise `Links:` hints.

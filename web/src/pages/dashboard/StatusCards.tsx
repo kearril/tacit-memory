@@ -56,7 +56,7 @@ import { IconTile } from "../../components/ui/icon-tile";
 import { type Dictionary, errorTextOf } from "../../i18n/messages";
 import { type AgentRow, agentsOf } from "./agents";
 import { clockOf, dayText, fileNameOf, remainingOf, sizeOf, timeText, versionText } from "../../lib/format";
-import { RELEASES_URL, useUpdateCheck } from "../../lib/update-check";
+import { RELEASES_URL, updateFailureText, useUpdateCheck } from "../../lib/update-check";
 import { classifyFailure, type TitledFailure } from "../../components/command-failure";
 import { QueryResult } from "../../components/query-result";
 import { BusyIcon } from "../../components/ui/busy-icon";
@@ -738,8 +738,8 @@ export function ServiceCard({ report, className }: Omit<CardProps, "locale">) {
     try {
       const found = await checkNow();
       showToast(found === null ? text.upToDate : text.updateFound(found.version));
-    } catch {
-      showToast(text.checkUpdateFailed);
+    } catch (error) {
+      showToast(updateFailureText(text, error));
     }
   }
 

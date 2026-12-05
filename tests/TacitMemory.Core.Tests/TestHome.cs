@@ -56,11 +56,15 @@ internal sealed partial class TestHome : IDisposable
             Secrets = EnvironmentVariables,
         };
         WithSources(ref options);
+        WithReleaseAddress(ref options);
         return options;
     }
 
     /// <summary>Gives the options the changes a Core test tells the service of; the hosts' tests watch the files.</summary>
     partial void WithSources(ref TacitOptions options);
+
+    /// <summary>Points the release check away from GitHub; only the Core tests can reach that option.</summary>
+    partial void WithReleaseAddress(ref TacitOptions options);
 
     public Tacit Tacit() => new(Options());
 

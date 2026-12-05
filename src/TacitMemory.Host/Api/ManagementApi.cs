@@ -173,6 +173,13 @@ internal static class ManagementApi
         })
             .Produces<ConsolidationDue>()
             .ProducesErrors();
+        api.MapGet("/update-check", async (bool? refresh, HttpContext context) =>
+        {
+            var release = await service.Reports.LatestReleaseAsync(refresh ?? false, context.RequestAborted);
+            return Json(release);
+        })
+            .Produces<LatestRelease>()
+            .ProducesErrors(StatusCodes.Status502BadGateway);
         api.MapGet("/logs", () => Json(service.Reports.LogDays()))
             .Produces<ServiceLogDays>()
             .ProducesErrors();
@@ -565,6 +572,8 @@ internal static class ManagementApi
         TacitError.BindingNotFound or TacitError.PromptUnknown
             or TacitError.LogDateNotFound or TacitError.MemoryNotFound => StatusCodes.Status404NotFound,
         TacitError.LoginLimited => StatusCodes.Status429TooManyRequests,
+        TacitError.UpdateCheckUnreachable or TacitError.UpdateCheckRefused
+            or TacitError.UpdateCheckUnrecognized => StatusCodes.Status502BadGateway,
         _ => StatusCodes.Status409Conflict,
     };
 
