@@ -25,6 +25,8 @@ public sealed record TacitOptions
 
     internal Func<Task>? BeforeBackupPack { get; init; }
 
+    internal Uri LatestReleaseAddress { get; init; } = Updates.ReleaseCheck.GitHubLatest;
+
     public static TacitOptions FromEnvironment()
     {
         var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

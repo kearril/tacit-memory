@@ -89,6 +89,12 @@ public enum TacitError
     PasswordClearRefused,
 
     PasswordClearRemoteRefused,
+
+    UpdateCheckUnreachable,
+
+    UpdateCheckRefused,
+
+    UpdateCheckUnrecognized,
 }
 
 public sealed class TacitException(TacitError error, string message, Exception? inner = null) : Exception(message, inner)
