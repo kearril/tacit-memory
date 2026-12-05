@@ -5,32 +5,23 @@ using TacitMemory.Core.Show;
 
 namespace TacitMemory.Core.Tests;
 
-/// <summary>The two memory commands, generated as skills only the user can run, beside the memory skill.</summary>
-public sealed class CommandSkillTests : IDisposable
+public sealed class CommandSkillTests : CoreTestBase
 {
-    private readonly TestHome _home = new();
+    public CommandSkillTests() => InitReady();
 
-    public CommandSkillTests() => _home.InitReady();
-
-    public void Dispose() => _home.Dispose();
-
-    private string SkillFile(string name) => Path.Combine(_home.TacitHome, "skills", name, "SKILL.md");
-
-    private static string Frontmatter(string text)
-    {
-        Assert.StartsWith("---\n", text, StringComparison.Ordinal);
-        return text[4..text.IndexOf("\n---\n", 4, StringComparison.Ordinal)];
-    }
+    private string SkillFile(string name) => Path.Combine(Home.TacitHome, "skills", name, "SKILL.md");
 
     [Theory]
     [InlineData("tacit-remember")]
     [InlineData("tacit-consolidate")]
     public void Generation_writes_a_memory_command_the_model_may_not_invoke_on_its_own(string name)
     {
-        var result = _home.Tacit().GenerateSkills();
+        var result = Home.Tacit().GenerateSkills();
 
         Assert.True(Assert.Single(result.Skills, skill => skill.Name == name).Written);
-        var frontmatter = Frontmatter(File.ReadAllText(SkillFile(name)));
+        var text = File.ReadAllText(SkillFile(name));
+        Assert.StartsWith("---\n", text, StringComparison.Ordinal);
+        var frontmatter = text[4..text.IndexOf("\n---\n", 4, StringComparison.Ordinal)];
         Assert.Contains($"name: {name}\n", frontmatter + "\n", StringComparison.Ordinal);
         Assert.Contains("disable-model-invocation: true", frontmatter, StringComparison.Ordinal);
         var description = Regex.Match(frontmatter, "^description: \"(.*)\"$", RegexOptions.Multiline).Groups[1].Value;
@@ -38,150 +29,82 @@ public sealed class CommandSkillTests : IDisposable
     }
 
     [Fact]
-    public void Starting_the_service_writes_every_skill()
+    public async Task Startup_writes_all_skills_skips_unchanged_rewrites_and_ignores_memory_content()
     {
-        using var service = _home.Tacit().OpenService(_ => { }, NullLoggerFactory.Instance);
-
+        var service = Service;
         Assert.True(File.Exists(SkillFile("tacit-memory")));
         Assert.True(File.Exists(SkillFile("tacit-remember")));
         Assert.True(File.Exists(SkillFile("tacit-consolidate")));
-    }
 
-    [Fact]
-    public void Generating_again_rewrites_none_of_the_unchanged_skills()
-    {
-        var tacit = _home.Tacit();
-        var first = tacit.GenerateSkills();
+        var tacit = Home.Tacit();
         var old = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        foreach (var skill in first.Skills)
-            File.SetLastWriteTimeUtc(skill.Path, old);
+        foreach (var name in new[] { "tacit-memory", "tacit-remember", "tacit-consolidate" })
+            File.SetLastWriteTimeUtc(SkillFile(name), old);
 
         var again = tacit.GenerateSkills();
-
         Assert.All(again.Skills, skill =>
         {
             Assert.False(skill.Written);
             Assert.Equal(old, File.GetLastWriteTimeUtc(skill.Path));
         });
-    }
 
-    [Fact]
-    public async Task The_remember_skill_does_not_depend_on_the_memory()
-    {
-        var tacit = _home.Tacit();
-        tacit.GenerateSkills();
         var before = File.ReadAllText(SkillFile("tacit-remember"));
-        using (var service = tacit.OpenService(_ => { }, NullLoggerFactory.Instance))
-            await service.Tools.WriteRecentAsync(new WriteRecentRequest { Text = "写了一条今天的活动" });
-
+        await service.Tools.WriteRecentAsync(new WriteRecentRequest { Text = "写了一条今天的活动" });
         tacit.GenerateSkills();
-
         Assert.Equal(before, File.ReadAllText(SkillFile("tacit-remember")));
         Assert.DoesNotContain("写了一条今天的活动", before, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void The_remember_skill_has_five_steps_and_leaves_the_workstream_to_consolidation()
+    public void Command_skills_preserve_steps_structure_words_titles_and_language_invariance()
     {
-        _home.Tacit().GenerateSkills();
+        Home.Tacit().GenerateSkills();
+        var remember = File.ReadAllText(SkillFile("tacit-remember"));
+        Assert.Contains("\n5. List what you wrote, one line each", remember, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n6. ", remember, StringComparison.Ordinal);
+        Assert.DoesNotContain("workstreams.md", remember, StringComparison.OrdinalIgnoreCase);
 
-        var text = File.ReadAllText(SkillFile("tacit-remember"));
+        var consolidate = File.ReadAllText(SkillFile("tacit-consolidate"));
+        var resource = consolidate.IndexOf("tacit://consolidation-report", StringComparison.Ordinal);
+        Assert.True(resource >= 0 && resource < consolidate.IndexOf("## Steps\n", StringComparison.Ordinal));
+        Assert.Contains("tacit serve", consolidate, StringComparison.Ordinal);
 
-        Assert.Contains("\n5. List what you wrote, one line each", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("\n6. ", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("workstreams.md", text, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void The_consolidation_skill_has_six_steps_in_order_and_ends_with_a_consolidation_commit()
-    {
-        _home.Tacit().GenerateSkills();
-
-        var text = File.ReadAllText(SkillFile("tacit-consolidate"));
-
-        Assert.Contains("## Steps\n", text, StringComparison.Ordinal);
         var position = 0;
         for (var step = 1; step <= 6; step++)
         {
-            var found = text.IndexOf($"\n{step}. ", position, StringComparison.Ordinal);
+            var found = consolidate.IndexOf($"\n{step}. ", position, StringComparison.Ordinal);
             Assert.True(found >= 0, $"step {step} is missing or out of order");
             position = found;
         }
-        Assert.DoesNotContain("\n7. ", text, StringComparison.Ordinal);
-        Assert.Contains("consolidate:", text, StringComparison.Ordinal);
-        Assert.Contains("--allow-empty", text, StringComparison.Ordinal);
-    }
+        Assert.DoesNotContain("\n7. ", consolidate, StringComparison.Ordinal);
+        Assert.Contains("consolidate:", consolidate, StringComparison.Ordinal);
+        Assert.Contains("--allow-empty", consolidate, StringComparison.Ordinal);
+        Assert.Contains("YYYY-Www", consolidate, StringComparison.Ordinal);
+        Assert.DoesNotMatch(new Regex(@"\b\d{4}-\d{2}-\d{2}\b"), consolidate);
+        Assert.DoesNotMatch(new Regex(@"\b\d{4}-W\d{2}\b"), consolidate);
 
-    [Fact]
-    public void The_consolidation_skill_reads_the_report_resource_first_and_stops_without_it()
-    {
-        _home.Tacit().GenerateSkills();
-
-        var text = File.ReadAllText(SkillFile("tacit-consolidate"));
-
-        var resource = text.IndexOf("tacit://consolidation-report", StringComparison.Ordinal);
-        Assert.True(resource >= 0);
-        Assert.True(resource < text.IndexOf("## Steps", StringComparison.Ordinal));
-        Assert.Contains("tacit serve", text, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void The_consolidation_skill_names_every_report_title_from_the_shared_definition()
-    {
-        _home.Tacit().GenerateSkills();
-
-        var text = File.ReadAllText(SkillFile("tacit-consolidate"));
         var titles = typeof(ConsolidationTitles).GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(field => field.FieldType == typeof(string))
             .Select(field => (string)field.GetValue(null)!)
             .ToList();
-
         Assert.Equal(16, titles.Count);
         foreach (var title in titles)
-            Assert.Contains(title, text, StringComparison.Ordinal);
-    }
+            Assert.Contains(title, consolidate, StringComparison.Ordinal);
 
-    [Fact]
-    public void The_consolidation_skill_has_no_real_dates()
-    {
-        _home.Tacit().GenerateSkills();
-        var text = File.ReadAllText(SkillFile("tacit-consolidate"));
-        Assert.Contains("YYYY-Www", text, StringComparison.Ordinal);
-        Assert.DoesNotMatch(new Regex(@"\b\d{4}-\d{2}-\d{2}\b"), text);
-        Assert.DoesNotMatch(new Regex(@"\b\d{4}-W\d{2}\b"), text);
-    }
+        foreach (var marker in new[]
+        {
+            "## Domain:", "\nTrigger: ", "## Candidates\n", "Belongs to:", "\nScope:",
+            "## Rejection list\n", "rejected quote「", "## Workstream\n", "\nBackground:",
+            "\nRecent:", "## Summary\n- YYYY-Www：",
+        })
+            Assert.Contains(marker, consolidate, StringComparison.Ordinal);
 
-    [Fact]
-    public void The_memory_and_consolidation_skills_are_the_same_in_either_language()
-    {
-        _home.Tacit().GenerateSkills();
         using var english = new TestHome();
         english.InitReady(language: MemoryLanguage.En);
         english.Tacit().GenerateSkills();
-
         foreach (var name in new[] { "tacit-memory", "tacit-consolidate" })
             Assert.Equal(File.ReadAllText(SkillFile(name)), File.ReadAllText(Path.Combine(english.TacitHome, "skills", name, "SKILL.md")));
-        var memory = File.ReadAllText(SkillFile("tacit-memory"));
-        Assert.Contains("## Lesson\n", memory, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void The_consolidation_skill_shows_the_english_structure_words_in_its_examples()
-    {
-        _home.Tacit().GenerateSkills();
-        var skill = File.ReadAllText(SkillFile("tacit-consolidate"));
-
-        Assert.Contains("## Domain:", skill, StringComparison.Ordinal);
-        Assert.Contains("\nTrigger: ", skill, StringComparison.Ordinal);
-        Assert.Contains("## Candidates\n", skill, StringComparison.Ordinal);
-        Assert.Contains("Belongs to:", skill, StringComparison.Ordinal);
-        Assert.Contains("\nScope:", skill, StringComparison.Ordinal);
-        Assert.Contains("## Rejection list\n", skill, StringComparison.Ordinal);
-        Assert.Contains("rejected quote「", skill, StringComparison.Ordinal);
-        Assert.Contains("## Workstream\n", skill, StringComparison.Ordinal);
-        Assert.Contains("\nBackground:", skill, StringComparison.Ordinal);
-        Assert.Contains("\nRecent:", skill, StringComparison.Ordinal);
-        Assert.Contains("## Summary\n- YYYY-Www：", skill, StringComparison.Ordinal);
+        Assert.Contains("## Lesson\n", File.ReadAllText(SkillFile("tacit-memory")), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -189,7 +112,7 @@ public sealed class CommandSkillTests : IDisposable
     [InlineData(ShowTarget.Consolidation, "tacit-consolidate")]
     public async Task Show_prints_a_memory_command_as_written_and_has_no_built_in_default(ShowTarget target, string name)
     {
-        var tacit = _home.Tacit();
+        var tacit = Home.Tacit();
         tacit.GenerateSkills();
 
         var result = await tacit.ShowAsync(target);

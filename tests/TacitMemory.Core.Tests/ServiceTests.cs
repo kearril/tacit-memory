@@ -1,267 +1,124 @@
-using System.Collections.Concurrent;
-
 namespace TacitMemory.Core.Tests;
 
-public sealed class ServiceTests : IDisposable
+public sealed class ServiceTests : CoreTestBase
 {
-    private readonly TestHome _home = new();
-    private readonly ConcurrentQueue<string> _notices = new();
+    public ServiceTests() => InitReady();
 
-    public ServiceTests() => _home.InitReady();
-
-    public void Dispose() => _home.Dispose();
-
-    private string AgentsMd => Path.Combine(_home.UserHome, ".omp", "agent", "AGENTS.md");
-
-    private string Pages => Path.Combine(_home.DefaultMemory, "pages");
-
-    private string RulesMd => Path.Combine(_home.TacitHome, "prompts", "rules.md");
-
-    private string ConfigYaml => Path.Combine(_home.TacitHome, "config.yaml");
-
-    private MemoryService Open() => _home.Tacit().OpenService(_notices.Enqueue, NullLoggerFactory.Instance);
+    private string AgentsMd => Path.Combine(Home.UserHome, ".omp", "agent", "AGENTS.md");
+    private string Pages => Path.Combine(Memory, "pages");
+    private string RulesMd => Path.Combine(Home.TacitHome, "prompts", "rules.md");
+    private string ConfigYaml => Path.Combine(Home.TacitHome, "config.yaml");
 
     [Fact]
-    public async Task Server_instructions_hold_the_memory_rules_and_language_norms_but_no_workstreams()
+    public async Task Server_instructions_include_rules_language_criteria_non_utf8_status_and_omit_workstreams()
     {
         Directory.CreateDirectory(Path.Combine(Pages, "tacit-memory"));
         Directory.CreateDirectory(Path.Combine(Pages, "my-app"));
         Directory.CreateDirectory(Path.Combine(Pages, "_topics"));
+        Directory.CreateDirectory(Path.Combine(Pages, "demo"));
+        File.WriteAllBytes(Path.Combine(Pages, "demo", "gbk.md"), [0xD6, 0xD0, 0xCE, 0xC4, 0xFF, 0xFE]);
+        File.WriteAllText(RulesMd, "## Worth recording\n- 用户说「记住这个」时\n- 部署事故的根因\n\n## Not recorded\n- 日常闲聊\n");
 
-        using var service = Open();
-        var instructions = await service.Tools.ServerInstructionsAsync();
+        var instructions = await Service.Tools.ServerInstructionsAsync();
 
         Assert.Contains("<user_memory>", instructions);
         Assert.Contains("## Using memory", instructions);
         Assert.Contains("## Write\n", instructions);
+        Assert.Contains("## Recall", instructions);
         Assert.Contains("Memory is written in Chinese.", instructions);
+        Assert.Contains("Write `recall` queries in Chinese too.", instructions);
+        Assert.Contains("## Worth recording\n- 用户说「记住这个」时\n- 部署事故的根因\n\n## Not recorded\n- 日常闲聊", instructions);
+        Assert.Contains("- Files not searchable because they are not UTF-8: pages/demo/gbk.md.", instructions);
         Assert.DoesNotContain("## Workstreams", instructions);
         Assert.DoesNotContain("my-app", instructions);
         Assert.DoesNotContain("_topics", instructions);
-        Assert.Contains("## Recall", instructions);
-        Assert.Contains("Write `recall` queries in Chinese too.", instructions);
+
+        using var english = new TestHome();
+        english.InitReady(language: MemoryLanguage.En);
+        using var enSvc = english.Tacit().OpenService(_ => { }, NullLoggerFactory.Instance);
+        var enInstructions = await enSvc.Tools.ServerInstructionsAsync();
+        Assert.Contains("## Worth recording", enInstructions);
+        Assert.Contains("Memory is written in English.", enInstructions);
     }
 
     [Fact]
-    public async Task The_recording_criteria_of_rules_md_go_into_the_instructions_word_for_word()
+    public async Task Model_failure_appears_in_status_until_recovery_and_is_absent_when_healthy()
     {
-        File.WriteAllText(RulesMd, "## Worth recording\n- 用户说「记住这个」时\n- 部署事故的根因\n\n## Not recorded\n- 日常闲聊\n");
+        File.WriteAllText(ConfigYaml, Models.ModelsYaml(decisionKey: "key").ReplaceLineEndings("\n"));
+        Assert.DoesNotContain("## Status", await Service.Tools.ServerInstructionsAsync());
 
-        using var service = Open();
+        Models.EmbeddingDown = true;
+        await RecallAsync(query: "部署");
+        Assert.Contains("## Status\n- Unavailable auxiliary models: embedding.", await Service.Tools.ServerInstructionsAsync());
 
-        Assert.Contains("## Worth recording\n- 用户说「记住这个」时\n- 部署事故的根因\n\n## Not recorded\n- 日常闲聊", await service.Tools.ServerInstructionsAsync());
+        Models.EmbeddingDown = false;
+        Home.Clock.Advance(TimeSpan.FromMinutes(1));
+        await RecallAsync(query: "部署");
+        Assert.DoesNotContain("## Status", await Service.Tools.ServerInstructionsAsync());
     }
 
     [Fact]
-    public async Task Editing_rules_md_while_running_changes_the_next_instructions()
+    public async Task Prompt_live_reloads_enforce_limits_isolate_bad_skill_and_preserve_previous_valid_text()
     {
-        _home.UseManualSources();
-        using var service = Open();
+        File.WriteAllText(RulesMd, "## Worth recording\n" + string.Concat(Enumerable.Repeat($"- {new string('长', 200)}\n", 10)) + "## Not recorded\n- 日常闲聊\n");
+        var startErr = Assert.Throws<TacitException>(() => OpenService());
+        Assert.Equal(TacitError.PromptInvalid, startErr.Error);
+        Assert.Contains("rules.md", startErr.Message);
+        Assert.Matches(@"超出 \d+ 字符", startErr.Message);
+
+        File.Delete(RulesMd);
+        File.WriteAllText(Path.Combine(Home.TacitHome, "prompts", "instructions.md"), "## 核心\n- 旧的核心规则\n");
+        Home.UseManualSources();
+        var service = OpenService();
         Assert.DoesNotContain("新加的一条", await service.Tools.ServerInstructionsAsync());
 
+        File.WriteAllText(Path.Combine(Home.TacitHome, "prompts", "skill.md"), new string('长', 3001));
         File.WriteAllText(RulesMd, "## Worth recording\n- 新加的一条\n\n## Not recorded\n- 日常闲聊\n");
-        _home.Sources!.PromptsChanged();
-
+        Home.Sources!.PromptsChanged();
         await service.SettledAsync();
-        Assert.Contains("- 新加的一条", (await service.Tools.ServerInstructionsAsync()));
-    }
+        Assert.Contains("- 新加的一条", await service.Tools.ServerInstructionsAsync());
+        Assert.Contains(Notices, notice => notice.Contains("skill.md", StringComparison.Ordinal));
 
-    [Theory]
-    [InlineData(MemoryLanguage.Zh)]
-    [InlineData(MemoryLanguage.En)]
-    public async Task A_freshly_initialized_home_starts_in_either_memory_language(MemoryLanguage language)
-    {
-        using var home = new TestHome();
-        home.InitReady(language: language);
-
-        using var service = home.Tacit().OpenService(_ => { }, NullLoggerFactory.Instance);
-
-        Assert.Contains("## Worth recording", await service.Tools.ServerInstructionsAsync());
-    }
-
-    [Fact]
-    public void Criteria_that_push_the_fixed_part_past_3000_characters_stop_the_service_and_say_by_how_much()
-    {
-        var item = new string('长', 200);
-        File.WriteAllText(RulesMd, "## Worth recording\n" + string.Concat(Enumerable.Repeat($"- {item}\n", 10)) + "## Not recorded\n- 日常闲聊\n");
-
-        var error = Assert.Throws<TacitException>(() => Open());
-
-        Assert.Equal(TacitError.PromptInvalid, error.Error);
-        Assert.Contains("rules.md", error.Message);
-        Assert.Matches(@"超出 \d+ 字符", error.Message);
-    }
-
-    [Fact]
-    public async Task Too_long_criteria_saved_while_running_are_reported_and_the_previous_ones_kept()
-    {
-        _home.UseManualSources();
-        using var service = Open();
-        var before = await service.Tools.ServerInstructionsAsync();
-
-        File.WriteAllText(RulesMd, "## Worth recording\n" + string.Concat(Enumerable.Repeat($"- {new string('长', 200)}\n", 10)));
-        _home.Sources!.PromptsChanged();
-
-        await service.SettledAsync();
-        Assert.Contains(_notices, notice => notice.Contains("rules.md", StringComparison.Ordinal));
-        Assert.Equal(before, await service.Tools.ServerInstructionsAsync());
-    }
-
-    [Fact]
-    public async Task Without_problems_there_is_no_status_part()
-    {
-        using var models = new ModelDouble();
-        File.WriteAllText(ConfigYaml, models.ModelsYaml(decisionKey: "key").ReplaceLineEndings("\n"));
-
-        using var service = Open();
-
-        Assert.DoesNotContain("## Status", await service.Tools.ServerInstructionsAsync());
-    }
-
-    [Fact]
-    public async Task A_model_that_failed_is_named_in_the_status_until_it_answers_again()
-    {
-        using var models = new ModelDouble { EmbeddingDown = true };
-        File.WriteAllText(ConfigYaml, models.ModelsYaml(decisionKey: "key").ReplaceLineEndings("\n"));
-        using var service = Open();
-
-        await service.Tools.RecallAsync(new RecallRequest { Query = "部署" });
-        Assert.Contains("## Status\n- Unavailable auxiliary models: embedding.", await service.Tools.ServerInstructionsAsync());
-
-        models.EmbeddingDown = false;
-        _home.Clock.Advance(TimeSpan.FromMinutes(1));
-        await service.Tools.RecallAsync(new RecallRequest { Query = "部署" });
-        Assert.DoesNotContain("## Status", await service.Tools.ServerInstructionsAsync());
-    }
-
-    [Fact]
-    public async Task Page_files_that_are_not_utf8_are_named_in_the_status()
-    {
-        Directory.CreateDirectory(Path.Combine(Pages, "demo"));
-        File.WriteAllBytes(Path.Combine(Pages, "demo", "gbk.md"), [0xD6, 0xD0, 0xCE, 0xC4, 0xFF, 0xFE]);
-
-        using var service = Open();
-
-        Assert.Contains("- Files not searchable because they are not UTF-8: pages/demo/gbk.md.", await service.Tools.ServerInstructionsAsync());
-    }
-
-    [Fact]
-    public async Task Without_workstreams_the_workstreams_part_is_left_out()
-    {
-        using var service = Open();
-
-        Assert.DoesNotContain("## Workstreams", await service.Tools.ServerInstructionsAsync());
-    }
-
-    [Fact]
-    public async Task English_memory_language_is_named_in_the_language_norms()
-    {
-        var config = Path.Combine(_home.TacitHome, "config.yaml");
-        File.WriteAllText(config, File.ReadAllText(config).Replace("language: zh", "language: en"));
-
-        using var service = Open();
-
-        Assert.Contains("Memory is written in English.", await service.Tools.ServerInstructionsAsync());
-    }
-
-    [Fact]
-    public void Starting_the_service_renders_every_binding()
-    {
-        _home.Bind();
-        File.WriteAllText(Path.Combine(_home.DefaultMemory, "persona.md"), "## Preferences\n- 沟通：先要结论\n");
-
-        using var service = Open();
-
-        Assert.Equal(BlockState.Written, Assert.Single(service.StartupRender).State);
-        Assert.Contains("- 沟通：先要结论\n", File.ReadAllText(AgentsMd));
-    }
-
-    [Fact]
-    public void Starting_the_service_renders_a_context_file_two_clients_share_once()
-    {
-        _home.Bind();
-        _home.Bind("beta");
-        File.WriteAllText(Path.Combine(_home.DefaultMemory, "persona.md"), "## Preferences\n- 沟通：先要结论\n");
-
-        using var service = Open();
-
-        Assert.Equal(BlockState.Written, Assert.Single(service.StartupRender).State);
-        Assert.Equal(1, File.ReadAllText(AgentsMd).Split("<!-- tacit:begin").Length - 1);
-    }
-
-    [Fact]
-    public async Task Saving_persona_md_while_running_updates_the_resident_block()
-    {
-        _home.Bind();
-        using var service = Open();
-
-        File.WriteAllText(Path.Combine(_home.DefaultMemory, "persona.md"), "## Profile\n- 系统：Windows 11\n");
-
-        await Watchers.Eventually(service, () => File.ReadAllText(AgentsMd).Contains("- 系统：Windows 11\n"));
-        await Watchers.Eventually(service, () => _notices.Any(notice => notice.Contains("已写入常驻区块")));
-    }
-
-    [Fact]
-    public async Task A_broken_bindings_json_is_reported_and_the_service_keeps_running()
-    {
-        _home.Bind();
-        _home.UseManualSources();
-        using var service = Open();
-        File.WriteAllText(Path.Combine(_home.TacitHome, "bindings.json"), "{ not json");
-
-        File.WriteAllText(Path.Combine(_home.DefaultMemory, "persona.md"), "## Profile\n- 系统：Windows 11\n");
-        _home.Sources!.MemoryChanged("persona.md");
-
-        await service.SettledAsync();
-        Assert.Contains(_notices, notice => notice.Contains("bindings.json"));
-        File.Delete(Path.Combine(_home.TacitHome, "bindings.json"));
-        Assert.Contains("Memory is written in Chinese.", await service.Tools.ServerInstructionsAsync());
-    }
-
-    [Fact]
-    public async Task A_bad_skill_md_saved_while_running_does_not_hold_back_a_valid_rules_md()
-    {
-        _home.UseManualSources();
-        using var service = Open();
-        File.WriteAllText(Path.Combine(_home.TacitHome, "prompts", "skill.md"), new string('长', 3001));
-        File.WriteAllText(RulesMd, "## Worth recording\n- 新加的一条\n\n## Not recorded\n- 日常闲聊\n");
-        _home.Sources!.PromptsChanged();
-
-        await service.SettledAsync();
-        Assert.Contains("- 新加的一条", (await service.Tools.ServerInstructionsAsync()));
-        await service.SettledAsync();
-        Assert.Contains(_notices, notice => notice.Contains("skill.md", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task Rules_md_and_instructions_md_that_exceed_the_limit_together_both_keep_their_previous_text()
-    {
-        Directory.CreateDirectory(Path.Combine(_home.TacitHome, "prompts"));
-        File.WriteAllText(Path.Combine(_home.TacitHome, "prompts", "instructions.md"), "## 核心\n- 旧的核心规则\n");
-        _home.UseManualSources();
-        using var service = Open();
-        var before = await service.Tools.ServerInstructionsAsync();
-
-        File.WriteAllText(Path.Combine(_home.TacitHome, "prompts", "instructions.md"), "## 核心\n" + new string('核', 2000) + "\n");
+        var valid = await service.Tools.ServerInstructionsAsync();
+        File.WriteAllText(Path.Combine(Home.TacitHome, "prompts", "instructions.md"), "## 核心\n" + new string('核', 2000) + "\n");
         File.WriteAllText(RulesMd, "## Worth recording\n" + string.Concat(Enumerable.Repeat($"- {new string('长', 90)}\n", 8)) + "## Not recorded\n- 日常闲聊\n");
-        _home.Sources!.PromptsChanged();
-
+        Home.Sources.PromptsChanged();
         await service.SettledAsync();
-        Assert.Contains(_notices, notice => notice.Contains("rules.md", StringComparison.Ordinal));
-        Assert.Equal(before, await service.Tools.ServerInstructionsAsync());
+        Assert.Contains(Notices, notice => notice.Contains("rules.md", StringComparison.Ordinal));
+        Assert.Equal(valid, await service.Tools.ServerInstructionsAsync());
     }
 
     [Fact]
-    public async Task Deleting_the_prompts_folder_while_running_recreates_it_and_keeps_watching_it()
+    public async Task Startup_and_live_watchers_render_shared_bindings_recover_deleted_prompts_and_survive_broken_bindings()
     {
-        using var service = Open();
-        Directory.Delete(Path.Combine(_home.TacitHome, "prompts"), recursive: true);
+        Home.Bind();
+        Home.Bind("beta");
+        File.WriteAllText(Path.Combine(Memory, "persona.md"), "## Preferences\n- 沟通：先要结论\n");
 
-        await Watchers.Eventually(service, () => Directory.Exists(Path.Combine(_home.TacitHome, "prompts")));
-        File.WriteAllText(Path.Combine(_home.TacitHome, "prompts", "skill.md"), "Use Chinese page titles.");
+        Assert.Equal(BlockState.Written, Assert.Single(Service.StartupRender).State);
+        var agents = File.ReadAllText(AgentsMd);
+        Assert.Contains("- 沟通：先要结论\n", agents);
+        Assert.Equal(1, agents.Split("<!-- tacit:begin").Length - 1);
 
-        var skill = Path.Combine(_home.TacitHome, "skills", "tacit-memory", "SKILL.md");
-        await Watchers.Eventually(service, () => File.ReadAllText(skill).Contains("Use Chinese page titles.", StringComparison.Ordinal));
+        File.WriteAllText(Path.Combine(Memory, "persona.md"), "## Profile\n- 系统：Windows 11\n");
+        await Watchers.Eventually(Service, () => File.ReadAllText(AgentsMd).Contains("- 系统：Windows 11\n"));
+        await Watchers.Eventually(Service, () => Notices.Any(notice => notice.Contains("已写入常驻区块")));
+
+        Directory.Delete(Path.Combine(Home.TacitHome, "prompts"), recursive: true);
+        await Watchers.Eventually(Service, () => Directory.Exists(Path.Combine(Home.TacitHome, "prompts")));
+        File.WriteAllText(Path.Combine(Home.TacitHome, "prompts", "skill.md"), "Use Chinese page titles.");
+        var skill = Path.Combine(Home.TacitHome, "skills", "tacit-memory", "SKILL.md");
+        await Watchers.Eventually(Service, () => File.ReadAllText(skill).Contains("Use Chinese page titles.", StringComparison.Ordinal));
+
+        CloseService();
+        Home.UseManualSources();
+        var manualSvc = OpenService();
+        File.WriteAllText(Path.Combine(Home.TacitHome, "bindings.json"), "{ not json");
+        File.WriteAllText(Path.Combine(Memory, "persona.md"), "## Profile\n- 系统：Linux\n");
+        Home.Sources!.MemoryChanged("persona.md");
+        await manualSvc.SettledAsync();
+        Assert.Contains(Notices, notice => notice.Contains("bindings.json"));
+        File.Delete(Path.Combine(Home.TacitHome, "bindings.json"));
+        Assert.Contains("Memory is written in Chinese.", await manualSvc.Tools.ServerInstructionsAsync());
     }
-
 }

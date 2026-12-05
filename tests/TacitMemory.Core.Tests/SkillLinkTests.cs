@@ -3,87 +3,83 @@ using System.Text.Json.Nodes;
 
 namespace TacitMemory.Core.Tests;
 
-/// <summary>The skill link <c>connect</c> and <c>disconnect</c> make under the omp skill folder. Real links are created.</summary>
-public sealed class SkillLinkTests : IDisposable
+public sealed class SkillLinkTests : CoreTestBase
 {
-    private readonly TestHome _home = new();
-
-    public SkillLinkTests() => _home.InitReady();
-
-    public void Dispose()
-    {
-        // Unlink first, so the recursive delete of the test home never walks into a link.
-        foreach (var name in Names)
-        {
-            if (IsLinkEntry(LinkOf(name)))
-                Unlink(LinkOf(name));
-        }
-        _home.Dispose();
-    }
-
-    /// <summary>Removes the link entry itself, never what it points to.</summary>
-    private static void Unlink(string link)
-    {
-        if (OperatingSystem.IsWindows())
-            Directory.Delete(link, recursive: false);
-        else
-            File.Delete(link);
-    }
-
-    /// <summary>Every skill connect links into the client's skill folder.</summary>
     private static readonly string[] Names = ["tacit-memory", "tacit-remember", "tacit-consolidate"];
 
     public static TheoryData<string> SkillNames => new(Names);
+    public static IEnumerable<object[]> BlockerCases => from k in new[] { "dir", "file", "foreign-link" } from n in Names select new object[] { k, n };
+    public static IEnumerable<object[]> DisconnectForeignCases => from k in new[] { "dir", "foreign-link" } from n in Names select new object[] { k, n };
 
-    private string LinkOf(string name) => Path.Combine(_home.UserHome, ".omp", "agent", "skills", name);
+    public SkillLinkTests() => InitReady();
 
-    private string FolderOf(string name) => Path.Combine(_home.TacitHome, "skills", name);
-
-    private string Link => LinkOf("tacit-memory");
-
-    private string SkillFolder => Path.Combine(_home.TacitHome, "skills", "tacit-memory");
-
-    private string SkillFile => Path.Combine(SkillFolder, "SKILL.md");
-
-    private string AgentsMd => Path.Combine(_home.UserHome, ".omp", "agent", "AGENTS.md");
-
-    private string BindingsJson => Path.Combine(_home.TacitHome, "bindings.json");
-
-    private static bool IsLinkEntry(string path) => new DirectoryInfo(path).LinkTarget is not null;
-
-    /// <summary>Where the link at <paramref name="path"/> leads, or <c>null</c> when it is not a link.</summary>
-    private static string? LeadsTo(string path) => IsLinkEntry(path)
-        ? new DirectoryInfo(path).ResolveLinkTarget(returnFinalTarget: true)?.FullName
-        : null;
-
-    /// <summary>Makes a link the way another program would: a junction on Windows, a symbolic link elsewhere.</summary>
-    private static void MakeForeignLink(string link, string target)
+    protected override void DisposeResources()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            Directory.CreateSymbolicLink(link, target);
-            return;
-        }
-        using var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
-        {
-            Arguments = $"/d /c mklink /J \"{link}\" \"{target}\"",
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        })!;
-        process.WaitForExit();
-        Assert.Equal(0, process.ExitCode);
+        foreach (var name in Names)
+            if (IsLinkEntry(LinkOf(name))) Unlink(LinkOf(name));
     }
 
-    private static string Same(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+    private string SkillsFolder => Path.Combine(Home.UserHome, ".omp", "agent", "skills");
+    private string LinkOf(string name) => Path.Combine(SkillsFolder, name);
+    private string FolderOf(string name) => Path.Combine(Home.TacitHome, "skills", name);
+    private string Link => LinkOf("tacit-memory");
+    private string SkillFolder => FolderOf("tacit-memory");
+    private string SkillFile => Path.Combine(SkillFolder, "SKILL.md");
+    private string AgentsMd => Path.Combine(Home.UserHome, ".omp", "agent", "AGENTS.md");
+    private string BetaAgentsMd => Path.Combine(Home.UserHome, "beta", "AGENTS.md");
+    private string BindingsJson => Path.Combine(Home.TacitHome, "bindings.json");
 
+    private static bool IsLinkEntry(string path) => new DirectoryInfo(path).LinkTarget is not null;
+    private static string? LeadsTo(string path) => IsLinkEntry(path) ? new DirectoryInfo(path).ResolveLinkTarget(returnFinalTarget: true)?.FullName : null;
+    private static string Same(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
     private static StringComparison Comparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    private static void Unlink(string link)
+    {
+        if (OperatingSystem.IsWindows()) Directory.Delete(link, recursive: false);
+        else File.Delete(link);
+    }
+
+    private string PlantBlocker(string kind, string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (kind == "dir")
+        {
+            Directory.CreateDirectory(path);
+            File.WriteAllText(Path.Combine(path, "mine.md"), "my own skill");
+            return path;
+        }
+        if (kind == "file")
+        {
+            File.WriteAllText(path, "not a skill");
+            return path;
+        }
+        var other = Home.PathFor("other-skill");
+        Directory.CreateDirectory(other);
+        File.WriteAllText(Path.Combine(other, "SKILL.md"), "someone else's");
+        if (!OperatingSystem.IsWindows())
+            Directory.CreateSymbolicLink(path, other);
+        else
+        {
+            using var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe")) { Arguments = $"/d /c mklink /J \"{path}\" \"{other}\"", UseShellExecute = false, CreateNoWindow = true })!;
+            p.WaitForExit();
+            Assert.Equal(0, p.ExitCode);
+        }
+        return other;
+    }
+
+    private static void AssertBlockerIntact(string kind, string path, string target)
+    {
+        if (kind == "dir") Assert.Equal("my own skill", File.ReadAllText(Path.Combine(path, "mine.md")));
+        else if (kind == "file") Assert.Equal("not a skill", File.ReadAllText(path));
+        else Assert.Equal(Same(target), Same(LeadsTo(path)!));
+    }
 
     [Theory]
     [MemberData(nameof(SkillNames))]
-    public void Connect_generates_each_skill_and_links_it_into_the_omp_skills_folder(string name)
+    public void Connect_generates_each_skill_and_links_it_into_the_skills_folder(string name)
     {
-        _home.Bind();
-
+        Home.Bind();
         var link = LinkOf(name);
         Assert.True(File.Exists(Path.Combine(FolderOf(name), "SKILL.md")));
         Assert.True(IsLinkEntry(link));
@@ -94,149 +90,74 @@ public sealed class SkillLinkTests : IDisposable
     [Fact]
     public void Connect_makes_a_real_directory_junction_on_windows()
     {
-        if (!OperatingSystem.IsWindows())
-            return;
-
-        _home.Bind();
-
-        // cmd lists a junction as <JUNCTION>; a symbolic link would be listed as <SYMLINKD>.
-        var listing = RunCmd($"dir /AL \"{Path.GetDirectoryName(Link)}\"");
+        if (!OperatingSystem.IsWindows()) return;
+        Home.Bind();
+        using var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), $"/d /c dir /AL \"{SkillsFolder}\"") { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true })!;
+        var listing = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
         Assert.Contains("<JUNCTION>", listing);
         Assert.Contains("tacit-memory", listing);
     }
 
     [Fact]
-    public void Connecting_again_keeps_the_existing_link()
+    public void Reconnecting_preserves_existing_links_and_restores_missing_ones()
     {
-        _home.Bind();
+        Home.Bind();
         var created = new DirectoryInfo(Link).CreationTimeUtc;
+        Assert.Equal(SkillsFolder, (string?)JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]![0]!["skillsFolder"]);
+
         Thread.Sleep(50);
-
-        _home.Bind();
-
+        Home.Bind();
         Assert.Equal(created, new DirectoryInfo(Link).CreationTimeUtc);
-        Assert.Equal(Same(SkillFolder), Same(LeadsTo(Link)!));
         Assert.Single(JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]!.AsArray());
-    }
 
-    [Fact]
-    public void The_binding_record_holds_the_skills_folder()
-    {
-        _home.Bind();
-
-        var binding = JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]![0]!;
-        Assert.Equal(Path.GetDirectoryName(Link), (string?)binding["skillsFolder"]);
-    }
-
-    [Theory]
-    [MemberData(nameof(SkillNames))]
-    public void A_directory_with_the_name_of_any_skill_refuses_connect_and_writes_nothing(string name)
-    {
-        var taken = LinkOf(name);
-        Directory.CreateDirectory(taken);
-        File.WriteAllText(Path.Combine(taken, "mine.md"), "my own skill");
-
-        var error = Assert.Throws<TacitException>(() => _home.Bind());
-
-        Assert.Equal(TacitError.SkillLinkRefused, error.Error);
-        Assert.Contains(taken, error.Message);
-        Assert.Equal("my own skill", File.ReadAllText(Path.Combine(taken, "mine.md")));
-        Assert.All(Names, other => Assert.False(IsLinkEntry(LinkOf(other))));
-        Assert.False(File.Exists(AgentsMd));
-        Assert.False(File.Exists(BindingsJson));
-        Assert.False(Directory.Exists(Path.Combine(_home.TacitHome, "skills")));
-    }
-
-    [Theory]
-    [MemberData(nameof(SkillNames))]
-    public void A_file_with_the_name_of_any_skill_refuses_connect_and_no_link_is_made(string name)
-    {
-        var taken = LinkOf(name);
-        Directory.CreateDirectory(Path.GetDirectoryName(taken)!);
-        File.WriteAllText(taken, "not a skill");
-
-        var error = Assert.Throws<TacitException>(() => _home.Bind());
-
-        Assert.Equal(TacitError.SkillLinkRefused, error.Error);
-        Assert.Equal("not a skill", File.ReadAllText(taken));
-        Assert.All(Names.Where(other => other != name), other => Assert.False(IsLinkEntry(LinkOf(other))));
-        Assert.False(File.Exists(AgentsMd));
-    }
-
-    [Theory]
-    [MemberData(nameof(SkillNames))]
-    public void A_link_elsewhere_with_the_name_of_any_skill_refuses_connect_and_keeps_pointing_there(string name)
-    {
-        var other = _home.PathFor("other-skill");
-        Directory.CreateDirectory(other);
-        File.WriteAllText(Path.Combine(other, "SKILL.md"), "someone else's");
-        var taken = LinkOf(name);
-        Directory.CreateDirectory(Path.GetDirectoryName(taken)!);
-        MakeForeignLink(taken, other);
-
-        var error = Assert.Throws<TacitException>(() => _home.Bind());
-
-        Assert.Equal(TacitError.SkillLinkRefused, error.Error);
-        Assert.Equal(Same(other), Same(LeadsTo(taken)!));
-        Assert.Equal("someone else's", File.ReadAllText(Path.Combine(other, "SKILL.md")));
-        Assert.All(Names.Where(n => n != name), n => Assert.False(IsLinkEntry(LinkOf(n))));
-        Assert.False(File.Exists(AgentsMd));
-    }
-
-    [Fact]
-    public void Connecting_again_adds_a_missing_link_and_keeps_the_others()
-    {
-        _home.Bind();
-        var created = new DirectoryInfo(Link).CreationTimeUtc;
-        // As after an upgrade that brought a new skill: its link is not there yet.
         Unlink(LinkOf("tacit-remember"));
         Thread.Sleep(50);
-
-        _home.Bind();
-
+        Home.Bind();
         Assert.Equal(created, new DirectoryInfo(Link).CreationTimeUtc);
         Assert.All(Names, name => Assert.Equal(Same(FolderOf(name)), Same(LeadsTo(LinkOf(name))!)));
     }
 
-
-    [Fact]
-    public void A_skills_folder_that_is_a_file_is_refused_and_changes_nothing_else()
+    [Theory]
+    [MemberData(nameof(BlockerCases))]
+    public void Existing_entry_with_a_skill_name_refuses_connect_without_side_effects(string kind, string name)
     {
-        // A file where the skills folder should be: no folder can be made there, so connect refuses before it writes anything.
-        Directory.CreateDirectory(Path.Combine(_home.UserHome, ".omp", "agent"));
-        var blocker = Path.Combine(_home.UserHome, ".omp", "agent", "skills");
-        File.WriteAllText(blocker, "in the way");
+        var taken = LinkOf(name);
+        var target = PlantBlocker(kind, taken);
 
-        var error = Assert.Throws<TacitException>(() => _home.Tacit().Connect(new ConnectRequest("omp", AgentsMd, blocker)));
+        var error = Assert.Throws<TacitException>(() => Home.Bind());
 
-        Assert.Equal(TacitError.FolderIsAFile, error.Error);
-        Assert.Equal("in the way", File.ReadAllText(blocker));
+        Assert.Equal(TacitError.SkillLinkRefused, error.Error);
+        Assert.Contains(taken, error.Message);
+        Assert.All(Names.Where(otherName => otherName != name), otherName => Assert.False(IsLinkEntry(LinkOf(otherName))));
         Assert.False(File.Exists(AgentsMd));
+        Assert.False(File.Exists(BindingsJson));
+        Assert.False(Directory.Exists(Path.Combine(Home.TacitHome, "skills")));
+        AssertBlockerIntact(kind, taken, target);
     }
 
     [Fact]
-    public void A_refusal_on_broken_markers_makes_no_link_and_writes_no_skill()
+    public void Refusals_and_read_only_bindings_file_leave_no_links_behind()
     {
-        // Broken markers in AGENTS.md are refused before any write, so no link and no skill is made.
+        Directory.CreateDirectory(Path.GetDirectoryName(SkillsFolder)!);
+        File.WriteAllText(SkillsFolder, "in the way");
+        Assert.Equal(TacitError.FolderIsAFile, Assert.Throws<TacitException>(() => Home.Tacit().Connect(new ConnectRequest("omp", AgentsMd, SkillsFolder))).Error);
+        Assert.Equal("in the way", File.ReadAllText(SkillsFolder));
+        Assert.False(File.Exists(AgentsMd));
+        File.Delete(SkillsFolder);
+
         Directory.CreateDirectory(Path.GetDirectoryName(AgentsMd)!);
         File.WriteAllText(AgentsMd, "<!-- tacit:end -->\n<!-- tacit:begin -->\n");
-
-        var error = Assert.Throws<TacitException>(() => _home.Bind());
-
-        Assert.Equal(TacitError.MarkersBroken, error.Error);
+        Assert.Equal(TacitError.MarkersBroken, Assert.Throws<TacitException>(() => Home.Bind()).Error);
         Assert.All(Names, name => Assert.False(Directory.Exists(LinkOf(name))));
         Assert.False(File.Exists(SkillFile));
-    }
+        File.Delete(AgentsMd);
 
-    [Fact]
-    public void A_bindings_file_that_cannot_be_written_removes_the_link_it_made()
-    {
         File.WriteAllText(BindingsJson, "{\n  \"bindings\": []\n}\n");
         File.SetAttributes(BindingsJson, FileAttributes.ReadOnly);
         try
         {
-            Assert.Throws<UnauthorizedAccessException>(() => _home.Bind());
-
+            Assert.Throws<UnauthorizedAccessException>(() => Home.Bind());
             Assert.All(Names, name => Assert.False(IsLinkEntry(LinkOf(name))));
         }
         finally
@@ -246,136 +167,57 @@ public sealed class SkillLinkTests : IDisposable
     }
 
     [Fact]
-    public void Disconnect_removes_only_the_links_and_keeps_the_skills()
+    public void Disconnect_removes_links_keeps_skills_and_reports_already_missing_links()
     {
-        _home.Bind();
+        Home.Bind();
         var skill = File.ReadAllBytes(SkillFile);
         File.WriteAllText(Path.Combine(SkillFolder, "other.txt"), "stays");
 
-        _home.Unbind();
-
-        Assert.All(Names, name =>
-        {
-            Assert.False(IsLinkEntry(LinkOf(name)));
-            Assert.False(Directory.Exists(LinkOf(name)));
-            Assert.True(File.Exists(Path.Combine(FolderOf(name), "SKILL.md")));
-        });
+        Home.Unbind();
+        Assert.All(Names, name => { Assert.False(IsLinkEntry(LinkOf(name))); Assert.False(Directory.Exists(LinkOf(name))); Assert.True(File.Exists(Path.Combine(FolderOf(name), "SKILL.md"))); });
         Assert.Equal(skill, File.ReadAllBytes(SkillFile));
         Assert.Equal("stays", File.ReadAllText(Path.Combine(SkillFolder, "other.txt")));
         Assert.Empty(JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]!.AsArray());
-    }
 
-    [Fact]
-    public void Disconnect_reports_a_link_that_is_already_gone_and_removes_the_others()
-    {
-        _home.Bind();
+        Home.Bind();
         var missing = LinkOf("tacit-remember");
         Unlink(missing);
-
-        var result = _home.Unbind();
-
-        Assert.Contains(missing, result.Report);
-        Assert.All(Names.Where(name => name != "tacit-remember"), name => Assert.False(IsLinkEntry(LinkOf(name))));
-        Assert.Empty(JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]!.AsArray());
-    }
-
-    [Fact]
-    public void Disconnect_of_a_binding_made_before_the_memory_commands_removes_the_memory_skill_link()
-    {
-        _home.Bind();
-        // An older connect made only the memory skill's link.
-        Unlink(LinkOf("tacit-remember"));
-
-        _home.Unbind();
-
+        Assert.Contains(missing, Home.Unbind().Report);
         Assert.All(Names, name => Assert.False(Directory.Exists(LinkOf(name))));
     }
 
     [Theory]
-    [MemberData(nameof(SkillNames))]
-    public void Disconnect_leaves_a_directory_with_the_name_of_a_skill_alone(string name)
+    [MemberData(nameof(DisconnectForeignCases))]
+    public void Disconnect_leaves_foreign_directory_or_link_alone(string kind, string name)
     {
-        _home.Bind();
+        Home.Bind();
         var taken = LinkOf(name);
         Unlink(taken);
-        Directory.CreateDirectory(taken);
-        File.WriteAllText(Path.Combine(taken, "mine.md"), "my own skill");
+        var target = PlantBlocker(kind, taken);
 
-        _home.Unbind();
+        Home.Unbind();
 
-        Assert.Equal("my own skill", File.ReadAllText(Path.Combine(taken, "mine.md")));
-        Assert.All(Names.Where(other => other != name), other => Assert.False(Directory.Exists(LinkOf(other))));
-    }
-
-    [Theory]
-    [MemberData(nameof(SkillNames))]
-    public void Disconnect_leaves_a_link_elsewhere_with_the_name_of_a_skill_alone(string name)
-    {
-        var other = _home.PathFor("other-skill");
-        Directory.CreateDirectory(other);
-        File.WriteAllText(Path.Combine(other, "SKILL.md"), "someone else's");
-        _home.Bind();
-        var taken = LinkOf(name);
-        Unlink(taken);
-        MakeForeignLink(taken, other);
-
-        _home.Unbind();
-
-        Assert.Equal(Same(other), Same(LeadsTo(taken)!));
-        Assert.Equal("someone else's", File.ReadAllText(Path.Combine(other, "SKILL.md")));
-    }
-
-    private string SkillsFolder => Path.Combine(_home.UserHome, ".omp", "agent", "skills");
-
-    private string BetaAgentsMd => Path.Combine(_home.UserHome, "beta", "AGENTS.md");
-
-    /// <summary>Binds omp, then beta with its own context file on the same skills folder; returns beta's result.</summary>
-    private BindingResult BindBetaOnTheSameSkills()
-    {
-        _home.Bind();
-        Directory.CreateDirectory(Path.GetDirectoryName(BetaAgentsMd)!);
-        return _home.Tacit().Connect(new ConnectRequest("beta", BetaAgentsMd, SkillsFolder));
-    }
-
-    [Fact]
-    public void A_second_client_on_a_skills_folder_reuses_the_links_and_says_whose_they_are()
-    {
-        var result = BindBetaOnTheSameSkills();
-
-        Assert.Contains("已由 omp 使用", result.Report);
-        Assert.All(Names, name => Assert.True(IsLinkEntry(LinkOf(name))));
-        Assert.Equal(2, JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]!.AsArray().Count);
+        AssertBlockerIntact(kind, taken, target);
+        Assert.All(Names.Where(otherName => otherName != name), otherName => Assert.False(Directory.Exists(LinkOf(otherName))));
     }
 
     [Theory]
     [InlineData("omp")]
     [InlineData("beta")]
-    public void Unbinding_one_of_two_clients_on_a_skills_folder_keeps_the_links_until_the_last_one_leaves(string first)
+    public void Shared_skills_folder_reuses_links_and_keeps_them_until_the_last_client_leaves(string first)
     {
-        BindBetaOnTheSameSkills();
+        Home.Bind();
+        Directory.CreateDirectory(Path.GetDirectoryName(BetaAgentsMd)!);
+        var joined = Home.Tacit().Connect(new ConnectRequest("beta", BetaAgentsMd, SkillsFolder));
+        Assert.Contains("已由 omp 使用", joined.Report);
+        Assert.Equal(2, JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]!.AsArray().Count);
+
         var last = first == "omp" ? "beta" : "omp";
-
-        var result = _home.Unbind(first);
-
-        Assert.Contains($"仍被 {last} 使用，保留", result.Report);
+        Assert.Contains($"仍被 {last} 使用，保留", Home.Unbind(first).Report);
         Assert.All(Names, name => Assert.Equal(Same(FolderOf(name)), Same(LeadsTo(LinkOf(name))!)));
 
-        _home.Unbind(last);
-
+        Home.Unbind(last);
         Assert.All(Names, name => Assert.False(Directory.Exists(LinkOf(name))));
         Assert.All(Names, name => Assert.True(File.Exists(Path.Combine(FolderOf(name), "SKILL.md"))));
-    }
-
-    private static string RunCmd(string command)
-    {
-        using var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), $"/d /c {command}")
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            CreateNoWindow = true,
-        })!;
-        var output = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-        return output;
     }
 }

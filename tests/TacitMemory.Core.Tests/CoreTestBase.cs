@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -7,14 +8,14 @@ public abstract class CoreTestBase : IDisposable
 {
     private protected TestHome Home { get; } = new();
 
-    protected List<string> Notices { get; } = [];
+    protected ConcurrentQueue<string> Notices { get; } = new();
 
     private ModelDouble? _models;
     private MemoryService? _service;
 
     private protected ModelDouble Models => _models ??= new ModelDouble();
 
-    protected MemoryService Service => _service ??= Home.Tacit().OpenService(Notices.Add, NullLoggerFactory.Instance);
+    protected MemoryService Service => _service ??= Home.Tacit().OpenService(Notices.Enqueue, NullLoggerFactory.Instance);
 
     protected string Memory => Home.DefaultMemory;
 
@@ -28,7 +29,7 @@ public abstract class CoreTestBase : IDisposable
     protected MemoryService OpenService(ILoggerFactory? loggerFactory = null)
     {
         _service?.Dispose();
-        _service = Home.Tacit().OpenService(Notices.Add, loggerFactory ?? NullLoggerFactory.Instance);
+        _service = Home.Tacit().OpenService(Notices.Enqueue, loggerFactory ?? NullLoggerFactory.Instance);
         return _service;
     }
 
@@ -148,8 +149,9 @@ public abstract class CoreTestBase : IDisposable
     public void Dispose()
     {
         _models?.ReleaseDecisions();
-        DisposeResources();
+        _models?.ReleaseEmbeddings();
         _service?.Dispose();
+        DisposeResources();
         _models?.Dispose();
         Home.Dispose();
     }

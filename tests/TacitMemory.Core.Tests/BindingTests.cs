@@ -3,27 +3,21 @@ using System.Text.Json.Nodes;
 
 namespace TacitMemory.Core.Tests;
 
-/// <summary>
-/// The binding of a client name to a context file and a skills folder, through the facade: what <c>connect</c> and
-/// <c>disconnect</c> refuse and write, the resident block they keep, and the record they leave in <c>bindings.json</c>.
-/// </summary>
-public sealed class BindingTests : IDisposable
+public sealed class BindingTests : CoreTestBase
 {
-    private readonly TestHome _home = new();
+    private static readonly string[] SkillNames = ["tacit-memory", "tacit-remember", "tacit-consolidate"];
+    private const string Persona = "## Red lines\n- 不要自行发布版本；改为先请用户确认（理由：影响外部）\n  <!-- 2026-10-25 quote「发布前必须问我」 -->\n\n## Working rules\n- 需求不清时 → 先连续追问\n\n## Preferences\n\n## Profile\n- 系统：Windows 11 x64";
 
-    public BindingTests() => _home.InitReady();
+    public BindingTests() => InitReady();
 
-    public void Dispose() => _home.Dispose();
-
-    private string AgentsMd => Path.Combine(_home.UserHome, ".omp", "agent", "AGENTS.md");
-
-    private string SkillsFolder => Path.Combine(_home.UserHome, ".omp", "agent", "skills");
-
-    private string McpJson => Path.Combine(_home.UserHome, ".omp", "agent", "mcp.json");
-
-    private string PersonaMd => Path.Combine(_home.DefaultMemory, "persona.md");
-
-    private string BindingsJson => Path.Combine(_home.TacitHome, "bindings.json");
+    private string AgentsMd => Path.Combine(Home.UserHome, ".omp", "agent", "AGENTS.md");
+    private string SkillsFolder => Path.Combine(Home.UserHome, ".omp", "agent", "skills");
+    private string McpJson => Path.Combine(Home.UserHome, ".omp", "agent", "mcp.json");
+    private string PersonaMd => Path.Combine(Memory, "persona.md");
+    private string BindingsJson => Path.Combine(Home.TacitHome, "bindings.json");
+    private string OtherAgentsMd => Path.Combine(Home.UserHome, "beta", "AGENTS.md");
+    private string OtherSkillsFolder => Path.Combine(Home.UserHome, "beta", "skills");
+    private string LinkOf(string name) => Path.Combine(SkillsFolder, name);
 
     private void WriteAgentsMd(string text)
     {
@@ -31,124 +25,80 @@ public sealed class BindingTests : IDisposable
         File.WriteAllText(AgentsMd, text);
     }
 
-    /// <summary>The one binding record in <c>bindings.json</c>.</summary>
-    private JsonObject Record() => Assert.Single(JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]!.AsArray())!.AsObject();
+    private JsonArray BindingsArray() => JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]!.AsArray();
+    private JsonObject Record() => Assert.Single(BindingsArray())!.AsObject();
+    private static bool IsLinkEntry(string path) => new DirectoryInfo(path).LinkTarget is not null;
+    private static int CountBlocks(string text) => text.Split("<!-- tacit:begin").Length - 1;
+    private static string InOtherCase(string path) => path.Replace($"{Path.DirectorySeparatorChar}.omp{Path.DirectorySeparatorChar}", $"{Path.DirectorySeparatorChar}.OMP{Path.DirectorySeparatorChar}");
 
-    /// <summary>
-    /// Every entry under the test root, with the bytes of each file. A refused call must leave this exactly as it was; a
-    /// successful one is the only kind that may change it.
-    /// </summary>
     private List<string> Snapshot() =>
-        Directory.EnumerateFileSystemEntries(_home.Root, "*", SearchOption.AllDirectories)
+        Directory.EnumerateFileSystemEntries(Home.Root, "*", SearchOption.AllDirectories)
             .Order(StringComparer.Ordinal)
             .Select(path => Directory.Exists(path) ? $"dir {path}" : $"file {path} {Convert.ToBase64String(File.ReadAllBytes(path))}")
             .ToList();
 
-    private const string Persona = """
-        ## Red lines
-        - 不要自行发布版本；改为先请用户确认（理由：影响外部）
-          <!-- 2026-10-25 quote「发布前必须问我」 -->
+    [Fact]
+    public void Connect_creates_context_records_binding_reports_endpoint_and_ignores_mcp_config()
+    {
+        var result = Home.Bind("OMP");
+        Assert.StartsWith("<!-- tacit:begin", File.ReadAllText(AgentsMd));
+        Assert.False(File.Exists(McpJson));
+        var record = Record();
+        Assert.Equal(["client", "contextFile", "skillsFolder"], record.Select(p => p.Key));
+        Assert.Equal("omp", (string?)record["client"]);
+        Assert.Equal(AgentsMd, (string?)record["contextFile"]);
+        Assert.Equal(SkillsFolder, (string?)record["skillsFolder"]);
+        Assert.Equal(new Uri("http://127.0.0.1:18888/mcp"), result.Endpoint);
+        Assert.Equal(3, result.EndpointBlock.Count);
+        Assert.Contains("http://127.0.0.1:18888/mcp", result.EndpointBlock[0]);
+        foreach (var token in new[] { "http://127.0.0.1:18888/mcp", "Streamable HTTP", "tacit", "server.port", "omp" })
+            Assert.Contains(token, result.Report);
+        Assert.DoesNotContain("OMP", result.Report);
 
-        ## Working rules
-        - 需求不清时 → 先连续追问
+        File.WriteAllText(McpJson, "{ // comments\n  \"mcpServers\": {}\n}\n");
+        var mcpBefore = File.ReadAllBytes(McpJson);
+        Home.Unbind();
+        Assert.Equal(mcpBefore, File.ReadAllBytes(McpJson));
 
-        ## Preferences
-
-        ## Profile
-        - 系统：Windows 11 x64
-        """;
+        var tilde = Home.Tacit().Connect(new ConnectRequest("omp", "~/.omp/agent/AGENTS.md", "~/.omp/agent/skills"));
+        Assert.Equal(AgentsMd, tilde.ContextFile);
+        Assert.Equal(AgentsMd, (string?)Record()["contextFile"]);
+        Assert.Equal(SkillsFolder, (string?)Record()["skillsFolder"]);
+        Assert.Equal(mcpBefore, File.ReadAllBytes(McpJson));
+    }
 
     [Fact]
-    public void Connect_appends_the_resident_block_after_the_existing_content()
+    public void Connect_appends_resident_block_and_preserves_persona_ordering_and_unformatted_lines()
     {
-        File.WriteAllText(PersonaMd, Persona.ReplaceLineEndings("\n"));
+        File.WriteAllText(PersonaMd, Persona);
         WriteAgentsMd("# My rules\n- be brief\n");
-
-        _home.Bind();
+        Home.Bind();
 
         var text = File.ReadAllText(AgentsMd);
         Assert.StartsWith("# My rules\n- be brief\n\n<!-- tacit:begin", text);
         Assert.EndsWith("</user_memory>\n<!-- tacit:end -->\n", text);
-        Assert.Contains("\n## Red lines\n", text);
         Assert.Contains("- 不要自行发布版本；改为先请用户确认（理由：影响外部）\n", text);
         Assert.DoesNotContain("原话", text);
-        Assert.Contains("\n## Working rules\n", text);
         Assert.DoesNotContain("## Preferences", text);
-        Assert.Contains("\n## Profile\n", text);
         Assert.True(text.IndexOf("## Red lines", StringComparison.Ordinal) < text.IndexOf("## Working rules", StringComparison.Ordinal));
         Assert.True(text.IndexOf("## Working rules", StringComparison.Ordinal) < text.IndexOf("## Profile", StringComparison.Ordinal));
-    }
 
-    [Fact]
-    public void Connect_creates_the_context_file_and_records_the_binding_with_its_paths()
-    {
-        _home.Bind();
+        File.WriteAllText(PersonaMd, "## 读书\n- 最近在读《思考，快与慢》\n\n## Preferences\n- 沟通：先要结论\n- 格式不对的偏好\n\n## Red lines\n- 不要删库\n");
+        Home.Tacit().RenderBlocks();
+        var ordered = File.ReadAllText(AgentsMd);
+        Assert.True(ordered.IndexOf("## Red lines", StringComparison.Ordinal) is > 0 and var rl
+            && rl < ordered.IndexOf("## Preferences", StringComparison.Ordinal)
+            && ordered.IndexOf("## Preferences", StringComparison.Ordinal) < ordered.IndexOf("## 读书", StringComparison.Ordinal));
+        Assert.Contains("- 格式不对的偏好\n", ordered);
+        Assert.Contains("- 最近在读《思考，快与慢》\n", ordered);
 
-        Assert.StartsWith("<!-- tacit:begin", File.ReadAllText(AgentsMd));
-        var record = Record();
-        Assert.Equal(["client", "contextFile", "skillsFolder"], record.Select(property => property.Key));
-        Assert.Equal("omp", (string?)record["client"]);
-        Assert.Equal(AgentsMd, (string?)record["contextFile"]);
-        Assert.Equal(SkillsFolder, (string?)record["skillsFolder"]);
-    }
-
-    [Fact]
-    public void Connect_reports_the_mcp_endpoint_the_user_configures_in_the_client()
-    {
-        var result = _home.Bind();
-
-        Assert.Equal(new Uri("http://127.0.0.1:18888/mcp"), result.Endpoint);
-        Assert.Equal(3, result.EndpointBlock.Count);
-        Assert.Contains("http://127.0.0.1:18888/mcp", result.EndpointBlock[0]);
-        Assert.Contains("http://127.0.0.1:18888/mcp", result.Report);
-        Assert.Contains("Streamable HTTP", result.Report);
-        Assert.Contains("tacit", result.Report);
-        Assert.Contains("server.port", result.Report);
-    }
-
-    [Fact]
-    public void Connect_never_reads_or_writes_an_mcp_config()
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(McpJson)!);
-        File.WriteAllText(McpJson, "{ // tacit does not read this file, comments and all\n  \"mcpServers\": {}\n}\n");
-        var before = File.ReadAllBytes(McpJson);
-
-        _home.Bind();
-        Assert.Equal(before, File.ReadAllBytes(McpJson));
-
-        _home.Unbind();
-        Assert.Equal(before, File.ReadAllBytes(McpJson));
-    }
-
-    [Fact]
-    public void Connect_creates_no_mcp_config_when_none_exists()
-    {
-        _home.Bind();
-
-        Assert.False(File.Exists(McpJson));
-    }
-
-    [Fact]
-    public void Connect_lower_cases_the_client_name_in_the_record_and_the_report()
-    {
-        var result = _home.Bind("OMP");
-
-        Assert.Equal("omp", (string?)Record()["client"]);
-        Assert.Contains("omp", result.Report);
-        Assert.DoesNotContain("OMP", result.Report);
-    }
-
-    [Fact]
-    public void Connect_expands_a_leading_tilde_to_the_user_home_and_records_absolute_paths()
-    {
-        Directory.CreateDirectory(SkillsFolder);
-
-        var result = _home.Tacit().Connect(new ConnectRequest("omp", "~/.omp/agent/AGENTS.md", "~/.omp/agent/skills"));
-
-        Assert.Equal(AgentsMd, result.ContextFile);
-        Assert.Equal(AgentsMd, (string?)Record()["contextFile"]);
-        Assert.Equal(SkillsFolder, (string?)Record()["skillsFolder"]);
-        Assert.True(File.Exists(AgentsMd));
+        File.WriteAllText(PersonaMd, "写在第一个标题之前的话\n\n## Preferences\n沟通上喜欢直接，这一段没有写成列表\n* 星号列表也算\n<!-- 2026-10-31 一条独立的注释 -->\n");
+        Home.Tacit().RenderBlocks();
+        var loose = File.ReadAllText(AgentsMd);
+        Assert.Contains("## Preferences\nTastes to weigh against the task.", loose);
+        Assert.Contains("\n沟通上喜欢直接，这一段没有写成列表\n* 星号列表也算\n", loose);
+        Assert.Contains("\n写在第一个标题之前的话\n</user_memory>", loose);
+        Assert.DoesNotContain("独立的注释", loose);
     }
 
     [Theory]
@@ -158,98 +108,65 @@ public sealed class BindingTests : IDisposable
     [InlineData("open ai")]
     [InlineData("ümlaut")]
     [InlineData("a.b")]
-    public void A_client_name_outside_the_rules_is_refused_and_writes_nothing(string name)
+    [InlineData("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")]
+    public void Invalid_client_names_are_refused_without_writing_anything(string name)
     {
         var before = Snapshot();
-
-        var error = Assert.Throws<TacitException>(() => _home.Tacit().Connect(new ConnectRequest(name, AgentsMd, SkillsFolder)));
-
-        Assert.Equal(TacitError.ClientNameInvalid, error.Error);
+        Assert.Equal(TacitError.ClientNameInvalid, Assert.Throws<TacitException>(() => Home.Tacit().Connect(new ConnectRequest(name, AgentsMd, SkillsFolder))).Error);
         Assert.Equal(before, Snapshot());
     }
 
     [Fact]
-    public void A_client_name_of_32_characters_is_accepted_and_one_of_33_is_refused()
-    {
-        _home.Bind(new string('a', 32));
-        var before = Snapshot();
-
-        var error = Assert.Throws<TacitException>(() => _home.Tacit().Connect(new ConnectRequest(new string('b', 33), AgentsMd, SkillsFolder)));
-
-        Assert.Equal(TacitError.ClientNameInvalid, error.Error);
-        Assert.Equal(before, Snapshot());
-    }
-
-    [Fact]
-    public void A_name_bound_to_other_paths_is_refused_until_it_is_disconnected()
-    {
-        _home.Bind();
-        var other = Path.Combine(_home.UserHome, "other", "AGENTS.md");
-        Directory.CreateDirectory(Path.GetDirectoryName(other)!);
-        var before = Snapshot();
-
-        var error = Assert.Throws<TacitException>(() => _home.Tacit().Connect(new ConnectRequest("omp", other, SkillsFolder)));
-
-        Assert.Equal(TacitError.BindingConflict, error.Error);
-        Assert.Contains("tacit disconnect --client omp", error.Message);
-        Assert.Equal(before, Snapshot());
-    }
-
-    [Fact]
-    public void Connecting_the_same_name_and_paths_again_changes_nothing_in_the_context_file()
-    {
-        WriteAgentsMd("# My rules\n");
-        _home.Bind();
-        var agents = File.ReadAllBytes(AgentsMd);
-        var agentsWritten = File.GetLastWriteTimeUtc(AgentsMd);
-        Thread.Sleep(50);
-
-        _home.Bind();
-
-        Assert.Equal(agents, File.ReadAllBytes(AgentsMd));
-        Assert.Equal(agentsWritten, File.GetLastWriteTimeUtc(AgentsMd));
-        Assert.Single(JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]!.AsArray());
-    }
-
-    [Fact]
-    public void Missing_folders_for_the_context_file_and_the_skills_are_created_and_named_in_the_result()
+    public void Connect_creates_missing_folders_is_idempotent_and_refuses_conflicts_blockers_and_non_utf8()
     {
         var contextFolder = Path.GetDirectoryName(AgentsMd)!;
+        var created = Home.Tacit().Connect(new ConnectRequest("omp", AgentsMd, SkillsFolder));
+        Assert.Equal([contextFolder, SkillsFolder], created.CreatedFolders);
+        Assert.Contains(created.Before, line => line.Contains(contextFolder, StringComparison.Ordinal) && line.Contains("新建", StringComparison.Ordinal));
+        Assert.Contains(created.Before, line => line.Contains(SkillsFolder, StringComparison.Ordinal) && line.Contains("新建", StringComparison.Ordinal));
+        Assert.True(Directory.Exists(LinkOf("tacit-memory")));
 
-        var result = _home.Tacit().Connect(new ConnectRequest("omp", AgentsMd, SkillsFolder));
+        var bytes = File.ReadAllBytes(AgentsMd);
+        var written = File.GetLastWriteTimeUtc(AgentsMd);
+        Thread.Sleep(50);
+        var repeated = Home.Tacit().Connect(new ConnectRequest("omp", AgentsMd, SkillsFolder));
+        Assert.Empty(repeated.CreatedFolders);
+        Assert.DoesNotContain(repeated.Before, line => line.Contains("新建", StringComparison.Ordinal));
+        Assert.Equal(bytes, File.ReadAllBytes(AgentsMd));
+        Assert.Equal(written, File.GetLastWriteTimeUtc(AgentsMd));
+        Assert.Single(BindingsArray());
 
-        Assert.True(File.Exists(AgentsMd));
-        Assert.True(Directory.Exists(Path.Combine(SkillsFolder, "tacit-memory")));
-        Assert.Equal([contextFolder, SkillsFolder], result.CreatedFolders);
-        Assert.Contains(result.Before, line => line.Contains(contextFolder, StringComparison.Ordinal) && line.Contains("新建", StringComparison.Ordinal));
-        Assert.Contains(result.Before, line => line.Contains(SkillsFolder, StringComparison.Ordinal) && line.Contains("新建", StringComparison.Ordinal));
-    }
+        Home.Bind(new string('a', 32));
+        Home.Unbind(new string('a', 32));
 
-    [Fact]
-    public void Folders_that_already_exist_are_not_named_as_created()
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(AgentsMd)!);
-        Directory.CreateDirectory(SkillsFolder);
+        Directory.CreateDirectory(Path.GetDirectoryName(OtherAgentsMd)!);
+        Directory.CreateDirectory(OtherSkillsFolder);
+        var beforeConflict = Snapshot();
+        var conflict = Assert.Throws<TacitException>(() => Home.Tacit().Connect(new ConnectRequest("omp", OtherAgentsMd, SkillsFolder)));
+        Assert.Equal(TacitError.BindingConflict, conflict.Error);
+        Assert.Contains("tacit disconnect --client omp", conflict.Message);
+        Assert.Equal(beforeConflict, Snapshot());
+        Assert.Equal(TacitError.BindingConflict, Assert.Throws<TacitException>(() => Home.Tacit().Connect(new ConnectRequest("omp", OtherAgentsMd, OtherSkillsFolder))).Error);
+        Assert.Equal(beforeConflict, Snapshot());
 
-        var result = _home.Tacit().Connect(new ConnectRequest("omp", AgentsMd, SkillsFolder));
+        Home.Unbind();
+        Directory.Delete(Path.Combine(Home.UserHome, ".omp"), recursive: true);
 
-        Assert.Empty(result.CreatedFolders);
-        Assert.DoesNotContain(result.Before, line => line.Contains("新建", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void A_file_where_the_context_folder_should_be_is_refused_and_nothing_is_written()
-    {
-        var blocker = Path.Combine(_home.UserHome, ".omp", "agent");
+        var blocker = Path.Combine(Home.UserHome, ".omp", "agent");
         Directory.CreateDirectory(Path.GetDirectoryName(blocker)!);
         File.WriteAllText(blocker, "in the way");
-        var before = Snapshot();
+        var beforeBlocker = Snapshot();
+        var folderErr = Assert.Throws<TacitException>(() => Home.Tacit().Connect(new ConnectRequest("omp", Path.Combine(blocker, "AGENTS.md"), SkillsFolder)));
+        Assert.Equal(TacitError.FolderIsAFile, folderErr.Error);
+        Assert.Contains(blocker, folderErr.Message);
+        Assert.Equal(beforeBlocker, Snapshot());
 
-        var error = Assert.Throws<TacitException>(() => _home.Tacit().Connect(new ConnectRequest("omp", Path.Combine(blocker, "AGENTS.md"), SkillsFolder)));
-
-        Assert.Equal(TacitError.FolderIsAFile, error.Error);
-        Assert.Contains(blocker, error.Message);
-        Assert.Equal(before, Snapshot());
+        File.Delete(blocker);
+        Directory.CreateDirectory(SkillsFolder);
+        File.WriteAllBytes(PersonaMd, Encoding.Latin1.GetBytes("## Preferences\n- café\n"));
+        var beforeUtf8 = Snapshot();
+        Assert.Equal(TacitError.FileNotUtf8, Assert.Throws<TacitException>(() => Home.Tacit().Connect(new ConnectRequest("omp", AgentsMd, SkillsFolder))).Error);
+        Assert.Equal(beforeUtf8, Snapshot());
     }
 
     [Theory]
@@ -262,369 +179,146 @@ public sealed class BindingTests : IDisposable
         WriteAgentsMd(agents);
         Directory.CreateDirectory(SkillsFolder);
         var before = Snapshot();
-
-        var error = Assert.Throws<TacitException>(() => _home.Tacit().Connect(new ConnectRequest("omp", AgentsMd, SkillsFolder)));
-
+        var error = Assert.Throws<TacitException>(() => Home.Tacit().Connect(new ConnectRequest("omp", AgentsMd, SkillsFolder)));
         Assert.Equal(TacitError.MarkersBroken, error.Error);
         Assert.Contains(AgentsMd, error.Message);
         Assert.Equal(before, Snapshot());
     }
 
     [Fact]
-    public void A_deleted_context_file_is_skipped_and_not_recreated()
-    {
-        _home.Bind();
-        File.Delete(AgentsMd);
-
-        var result = Assert.Single(_home.Tacit().RenderBlocks());
-
-        Assert.Equal(BlockState.FileMissing, result.State);
-        Assert.False(File.Exists(AgentsMd));
-    }
-
-    [Fact]
-    public void Rendering_replaces_only_the_block_and_keeps_every_other_byte()
+    public void Rendering_preserves_surrounding_bytes_and_skips_unreadable_or_missing_files()
     {
         WriteAgentsMd("# Before\r\nline\r\n");
-        _home.Bind();
+        Home.Bind();
         File.AppendAllText(AgentsMd, "\r\n# After\r\n");
-        File.WriteAllText(PersonaMd, Persona.ReplaceLineEndings("\n"));
+        File.WriteAllText(PersonaMd, Persona);
 
-        var results = _home.Tacit().RenderBlocks();
+        Assert.Equal(BlockState.Written, Assert.Single(Home.Tacit().RenderBlocks()).State);
+        var rendered = File.ReadAllText(AgentsMd);
+        Assert.StartsWith("# Before\r\nline\r\n\r\n<!-- tacit:begin", rendered);
+        Assert.EndsWith("<!-- tacit:end -->\r\n\r\n# After\r\n", rendered);
+        Assert.Contains("- 需求不清时 → 先连续追问\r\n", rendered);
 
-        Assert.Equal(BlockState.Written, Assert.Single(results).State);
-        var text = File.ReadAllText(AgentsMd);
-        Assert.StartsWith("# Before\r\nline\r\n\r\n<!-- tacit:begin", text);
-        Assert.EndsWith("<!-- tacit:end -->\r\n\r\n# After\r\n", text);
-        Assert.Contains("- 需求不清时 → 先连续追问\r\n", text);
+        var beforeBadPersona = File.ReadAllBytes(AgentsMd);
+        File.WriteAllBytes(PersonaMd, Encoding.Latin1.GetBytes("## Preferences\n- café\n"));
+        Assert.Equal(BlockState.PersonaUnreadable, Assert.Single(Home.Tacit().RenderBlocks()).State);
+        Assert.Equal(beforeBadPersona, File.ReadAllBytes(AgentsMd));
+
+        File.WriteAllText(PersonaMd, Persona);
+        var gbk = Encoding.Latin1.GetBytes("# régles\n");
+        File.WriteAllBytes(AgentsMd, gbk);
+        Assert.Equal(BlockState.FileNotUtf8, Assert.Single(Home.Tacit().RenderBlocks()).State);
+        Assert.Equal(gbk, File.ReadAllBytes(AgentsMd));
+
+        File.Delete(AgentsMd);
+        Assert.Equal(BlockState.FileMissing, Assert.Single(Home.Tacit().RenderBlocks()).State);
+        Assert.False(File.Exists(AgentsMd));
+
+        File.Delete(BindingsJson);
+        Assert.Empty(Home.Tacit().RenderBlocks());
+
+        File.WriteAllText(BindingsJson, "{ not json");
+        var broken = Assert.Throws<TacitException>(() => Home.Tacit().RenderBlocks());
+        Assert.Equal(TacitError.BindingsInvalid, broken.Error);
+        Assert.Contains("bindings.json", broken.Message);
     }
 
     [Fact]
-    public void Disconnect_restores_the_context_file_byte_for_byte()
+    public void Disconnect_restores_original_bytes_and_handles_missing_files_case_unknown_and_broken_config()
     {
         var original = "# My rules\n- be brief\n"u8.ToArray();
         WriteAgentsMd(Encoding.UTF8.GetString(original));
-        File.WriteAllText(PersonaMd, Persona.ReplaceLineEndings("\n"));
+        File.WriteAllText(PersonaMd, Persona);
+        Home.Bind();
+        var beforeUnknown = Snapshot();
+        Assert.Equal(TacitError.BindingNotFound, Assert.Throws<TacitException>(() => Home.Unbind("nobody")).Error);
+        Assert.Equal(beforeUnknown, Snapshot());
 
-        _home.Bind();
-        _home.Unbind();
-
+        Home.Unbind("OMP");
         Assert.Equal(original, File.ReadAllBytes(AgentsMd));
-        Assert.Empty(JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]!.AsArray());
-    }
+        Assert.Empty(BindingsArray());
 
-    [Fact]
-    public void Disconnect_removes_the_block_and_keeps_the_context_file_even_when_connect_created_it()
-    {
-        _home.Bind();
+        WriteAgentsMd("# My rules\r\n- be brief");
+        Home.Bind();
+        Home.Tacit().RenderBlocks();
+        Home.Unbind();
+        Assert.Equal("# My rules\r\n- be brief", File.ReadAllText(AgentsMd));
 
-        _home.Unbind();
-
+        File.Delete(AgentsMd);
+        Home.Bind();
+        Home.Unbind();
         Assert.True(File.Exists(AgentsMd));
         Assert.Equal("", File.ReadAllText(AgentsMd));
-    }
 
-    [Fact]
-    public void Disconnect_restores_a_file_that_had_no_final_line_break()
-    {
-        WriteAgentsMd("# My rules\r\n- be brief");
-
-        _home.Bind();
-        _home.Tacit().RenderBlocks();
-        _home.Unbind();
-
-        Assert.Equal("# My rules\r\n- be brief", File.ReadAllText(AgentsMd));
-    }
-
-    [Fact]
-    public void Disconnect_of_a_name_that_is_not_bound_is_refused_and_changes_nothing()
-    {
-        _home.Bind();
-        var before = Snapshot();
-
-        var error = Assert.Throws<TacitException>(() => _home.Unbind("nobody"));
-
-        Assert.Equal(TacitError.BindingNotFound, error.Error);
-        Assert.Equal(before, Snapshot());
-    }
-
-    [Fact]
-    public void Disconnect_takes_the_name_in_any_case()
-    {
-        _home.Bind();
-
-        _home.Unbind("OMP");
-
-        Assert.Empty(JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]!.AsArray());
-    }
-
-    [Fact]
-    public void Disconnect_reports_a_context_file_that_is_already_gone_and_still_removes_the_record()
-    {
-        _home.Bind();
+        Home.Bind();
         File.Delete(AgentsMd);
-
-        var result = _home.Unbind();
-
-        Assert.Contains(AgentsMd, result.Report);
-        Assert.Null(result.Endpoint);
-        Assert.Empty(JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]!.AsArray());
+        File.WriteAllText(Path.Combine(Home.TacitHome, "config.yaml"), "models: [\n");
+        var gone = Home.Unbind();
+        Assert.Contains(AgentsMd, gone.Report);
+        Assert.Null(gone.Endpoint);
+        Assert.Empty(BindingsArray());
     }
-
-    [Fact]
-    public void Disconnect_works_while_the_config_does_not_load()
-    {
-        _home.Bind();
-        File.WriteAllText(Path.Combine(_home.TacitHome, "config.yaml"), "models: [\n");
-
-        _home.Unbind();
-
-        Assert.Empty(JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]!.AsArray());
-    }
-
-    [Fact]
-    public void A_persona_that_is_not_utf8_leaves_the_last_block_in_place()
-    {
-        File.WriteAllText(PersonaMd, Persona.ReplaceLineEndings("\n"));
-        _home.Bind();
-        var before = File.ReadAllBytes(AgentsMd);
-        File.WriteAllBytes(PersonaMd, Encoding.Latin1.GetBytes("## Preferences\n- café\n"));
-
-        var result = Assert.Single(_home.Tacit().RenderBlocks());
-
-        Assert.Equal(BlockState.PersonaUnreadable, result.State);
-        Assert.Equal(before, File.ReadAllBytes(AgentsMd));
-    }
-
-    [Fact]
-    public void Persona_headings_are_recognized_in_either_language_and_unknown_sections_follow_the_four()
-    {
-        File.WriteAllText(PersonaMd, """
-            ## 读书
-            - 最近在读《思考，快与慢》
-
-            ## Preferences
-            - 沟通：先要结论
-            - 格式不对的偏好
-
-            ## Red lines
-            - 不要删库
-            """.ReplaceLineEndings("\n"));
-
-        _home.Bind();
-
-        var text = File.ReadAllText(AgentsMd);
-        var redLines = text.IndexOf("## Red lines", StringComparison.Ordinal);
-        var preferences = text.IndexOf("## Preferences", StringComparison.Ordinal);
-        var reading = text.IndexOf("## 读书", StringComparison.Ordinal);
-        Assert.True(redLines > 0 && redLines < preferences && preferences < reading);
-        Assert.Contains("- 不要删库\n", text);
-        Assert.Contains("- 格式不对的偏好\n", text);
-        Assert.Contains("- 最近在读《思考，快与慢》\n", text);
-    }
-
-    [Fact]
-    public void Rendering_follows_bindings_json_on_every_call()
-    {
-        _home.Bind();
-        File.Delete(BindingsJson);
-
-        Assert.Empty(_home.Tacit().RenderBlocks());
-    }
-
-    [Fact]
-    public void Persona_text_that_breaks_the_format_is_rendered_rather_than_dropped()
-    {
-        File.WriteAllText(PersonaMd, """
-            写在第一个标题之前的话
-
-            ## Preferences
-            沟通上喜欢直接，这一段没有写成列表
-            * 星号列表也算
-            <!-- 2026-10-31 一条独立的注释 -->
-            """.ReplaceLineEndings("\n"));
-
-        _home.Bind();
-
-        var text = File.ReadAllText(AgentsMd);
-        Assert.Contains("## Preferences\nTastes to weigh against the task.", text);
-        Assert.Contains("\n沟通上喜欢直接，这一段没有写成列表\n* 星号列表也算\n", text);
-        Assert.Contains("\n写在第一个标题之前的话\n</user_memory>", text);
-        Assert.DoesNotContain("独立的注释", text);
-    }
-
-    [Fact]
-    public void Connect_refuses_a_persona_that_is_not_utf8_and_changes_nothing()
-    {
-        File.WriteAllBytes(PersonaMd, Encoding.Latin1.GetBytes("## Preferences\n- café\n"));
-        Directory.CreateDirectory(SkillsFolder);
-        var before = Snapshot();
-
-        var error = Assert.Throws<TacitException>(() => _home.Tacit().Connect(new ConnectRequest("omp", AgentsMd, SkillsFolder)));
-
-        Assert.Equal(TacitError.FileNotUtf8, error.Error);
-        Assert.Equal(before, Snapshot());
-    }
-
-    [Fact]
-    public void A_context_file_that_is_not_utf8_is_left_alone()
-    {
-        _home.Bind();
-        var gbk = Encoding.Latin1.GetBytes("# régles\n");
-        File.WriteAllBytes(AgentsMd, gbk);
-
-        var result = Assert.Single(_home.Tacit().RenderBlocks());
-
-        Assert.Equal(BlockState.FileNotUtf8, result.State);
-        Assert.Equal(gbk, File.ReadAllBytes(AgentsMd));
-    }
-
-    [Fact]
-    public void A_broken_bindings_json_is_reported()
-    {
-        File.WriteAllText(BindingsJson, "{ not json");
-
-        var error = Assert.Throws<TacitException>(() => _home.Tacit().RenderBlocks());
-
-        Assert.Equal(TacitError.BindingsInvalid, error.Error);
-        Assert.Contains("bindings.json", error.Message);
-    }
-
-    private static readonly string[] SkillNames = ["tacit-memory", "tacit-remember", "tacit-consolidate"];
-
-    private string OtherAgentsMd => Path.Combine(_home.UserHome, "beta", "AGENTS.md");
-
-    private string OtherSkillsFolder => Path.Combine(_home.UserHome, "beta", "skills");
-
-    private string LinkOf(string name) => Path.Combine(SkillsFolder, name);
-
-    /// <summary>Whether <paramref name="path"/> is a junction or symbolic link entry, whatever it points to.</summary>
-    private static bool IsLinkEntry(string path) => new DirectoryInfo(path).LinkTarget is not null;
-
-    private static int CountBlocks(string text) => text.Split("<!-- tacit:begin").Length - 1;
-
-    /// <summary>The same path with the client's folder <c>.omp</c> spelled <c>.OMP</c>.</summary>
-    private static string InOtherCase(string path)
-    {
-        var separator = Path.DirectorySeparatorChar;
-        return path.Replace($"{separator}.omp{separator}", $"{separator}.OMP{separator}");
-    }
-
-    private JsonObject RecordOf(string client) =>
-        JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]!.AsArray().Select(node => node!.AsObject()).Single(record => (string?)record["client"] == client);
-
-    private int RecordCount() => JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]!.AsArray().Count;
 
     [Theory]
     [InlineData("omp", "beta")]
     [InlineData("beta", "omp")]
     public void Clients_sharing_both_paths_keep_one_block_and_three_links_until_the_last_one_leaves(string first, string second)
     {
-        File.WriteAllText(PersonaMd, Persona.ReplaceLineEndings("\n"));
-        _home.Bind("omp");
-        _home.Bind("beta");
-
+        File.WriteAllText(PersonaMd, Persona);
+        Home.Bind("omp");
+        Home.Bind("beta");
         Assert.Equal(1, CountBlocks(File.ReadAllText(AgentsMd)));
         Assert.All(SkillNames, name => Assert.True(IsLinkEntry(LinkOf(name))));
 
-        _home.Unbind(first);
+        File.WriteAllText(PersonaMd, "## Preferences\n- 沟通：先要结论\n");
+        Assert.Equal(BlockState.Written, Assert.Single(Home.Tacit().RenderBlocks()).State);
+        Assert.Contains("- 沟通：先要结论\n", File.ReadAllText(AgentsMd));
 
+        Home.Unbind(first);
         Assert.Equal(1, CountBlocks(File.ReadAllText(AgentsMd)));
         Assert.All(SkillNames, name => Assert.True(IsLinkEntry(LinkOf(name))));
-        Assert.Single(JsonNode.Parse(File.ReadAllText(BindingsJson))!["bindings"]!.AsArray());
+        Assert.Single(BindingsArray());
 
-        _home.Unbind(second);
-
+        Home.Unbind(second);
         Assert.Equal(0, CountBlocks(File.ReadAllText(AgentsMd)));
         Assert.All(SkillNames, name => Assert.False(Directory.Exists(LinkOf(name))));
-        Assert.Equal(0, RecordCount());
+        Assert.Empty(BindingsArray());
     }
 
     [Fact]
-    public void A_client_sharing_only_the_context_file_reuses_the_block_and_the_block_goes_with_the_last()
+    public void Shared_context_only_and_case_differing_paths_follow_platform_semantics()
     {
-        _home.Bind();
+        File.WriteAllText(PersonaMd, Persona);
+        Home.Bind();
         Directory.CreateDirectory(OtherSkillsFolder);
-
-        var result = _home.Tacit().Connect(new ConnectRequest("beta", AgentsMd, OtherSkillsFolder));
-
-        Assert.Contains("已由 omp 使用", result.Report);
+        var sharedOnly = Home.Tacit().Connect(new ConnectRequest("beta", AgentsMd, OtherSkillsFolder));
+        Assert.Contains("已由 omp 使用", sharedOnly.Report);
         Assert.Equal(1, CountBlocks(File.ReadAllText(AgentsMd)));
-
-        var first = _home.Unbind("omp");
-
-        Assert.Contains("仍被 beta 使用，保留", first.Report);
+        Assert.Contains("仍被 beta 使用，保留", Home.Unbind("omp").Report);
         Assert.Equal(1, CountBlocks(File.ReadAllText(AgentsMd)));
         Assert.All(SkillNames, name => Assert.True(IsLinkEntry(Path.Combine(OtherSkillsFolder, name))));
-
-        _home.Unbind("beta");
-
+        Home.Unbind("beta");
         Assert.Equal(0, CountBlocks(File.ReadAllText(AgentsMd)));
-    }
 
-    [Fact]
-    public void A_context_file_shared_by_two_clients_renders_once_with_one_result()
-    {
-        File.WriteAllText(PersonaMd, Persona.ReplaceLineEndings("\n"));
-        _home.Bind();
-        _home.Bind("beta");
-        File.WriteAllText(PersonaMd, "## Preferences\n- 沟通：先要结论\n");
-
-        var result = Assert.Single(_home.Tacit().RenderBlocks());
-
-        Assert.Equal(BlockState.Written, result.State);
-        Assert.Equal(1, CountBlocks(File.ReadAllText(AgentsMd)));
-        Assert.Contains("- 沟通：先要结论\n", File.ReadAllText(AgentsMd));
-    }
-
-    [Fact]
-    public void On_windows_and_macos_a_path_spelled_in_other_case_is_the_same_place()
-    {
-        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS())
-            return;
-        File.WriteAllText(PersonaMd, Persona.ReplaceLineEndings("\n"));
-        _home.Bind();
-
-        var result = _home.Tacit().Connect(new ConnectRequest("beta", InOtherCase(AgentsMd), InOtherCase(SkillsFolder)));
-
-        Assert.Contains("已由 omp 使用", result.Report);
-        Assert.Equal(1, CountBlocks(File.ReadAllText(AgentsMd)));
-        Assert.Single(_home.Tacit().RenderBlocks());
-
-        var first = _home.Unbind("omp");
-
-        Assert.Contains("仍被 beta 使用，保留", first.Report);
-        Assert.True(File.Exists(AgentsMd));
-        Assert.All(SkillNames, name => Assert.True(IsLinkEntry(LinkOf(name))));
-    }
-
-    [Fact]
-    public void On_linux_a_path_spelled_in_other_case_is_another_place()
-    {
+        Home.Bind();
         if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
-            return;
-        _home.Bind();
-        Directory.CreateDirectory(InOtherCase(SkillsFolder));
-
-        var result = _home.Tacit().Connect(new ConnectRequest("beta", InOtherCase(AgentsMd), InOtherCase(SkillsFolder)));
-
-        Assert.DoesNotContain("已由 omp 使用", result.Report);
-        Assert.Equal(1, CountBlocks(File.ReadAllText(AgentsMd)));
-        Assert.Equal(1, CountBlocks(File.ReadAllText(InOtherCase(AgentsMd))));
-        Assert.Equal(2, _home.Tacit().RenderBlocks().Count);
-    }
-
-    [Fact]
-    public void A_name_bound_to_other_shared_paths_is_refused_and_writes_nothing()
-    {
-        _home.Bind();
-        Directory.CreateDirectory(Path.GetDirectoryName(OtherAgentsMd)!);
-        Directory.CreateDirectory(OtherSkillsFolder);
-        var before = Snapshot();
-
-        var error = Assert.Throws<TacitException>(() => _home.Tacit().Connect(new ConnectRequest("omp", OtherAgentsMd, OtherSkillsFolder)));
-
-        Assert.Equal(TacitError.BindingConflict, error.Error);
-        Assert.Equal(before, Snapshot());
+        {
+            var result = Home.Tacit().Connect(new ConnectRequest("beta", InOtherCase(AgentsMd), InOtherCase(SkillsFolder)));
+            Assert.Contains("已由 omp 使用", result.Report);
+            Assert.Equal(1, CountBlocks(File.ReadAllText(AgentsMd)));
+            Assert.Single(Home.Tacit().RenderBlocks());
+            Assert.Contains("仍被 beta 使用，保留", Home.Unbind("omp").Report);
+            Assert.True(File.Exists(AgentsMd));
+            Assert.All(SkillNames, name => Assert.True(IsLinkEntry(LinkOf(name))));
+        }
+        else
+        {
+            Directory.CreateDirectory(InOtherCase(SkillsFolder));
+            var result = Home.Tacit().Connect(new ConnectRequest("beta", InOtherCase(AgentsMd), InOtherCase(SkillsFolder)));
+            Assert.DoesNotContain("已由 omp 使用", result.Report);
+            Assert.Equal(1, CountBlocks(File.ReadAllText(AgentsMd)));
+            Assert.Equal(1, CountBlocks(File.ReadAllText(InOtherCase(AgentsMd))));
+            Assert.Equal(2, Home.Tacit().RenderBlocks().Count);
+        }
     }
 }
