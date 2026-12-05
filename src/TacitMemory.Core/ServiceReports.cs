@@ -6,6 +6,7 @@ using TacitMemory.Core.Logging;
 using TacitMemory.Core.Models;
 using TacitMemory.Core.Recent;
 using TacitMemory.Core.Status;
+using TacitMemory.Core.Updates;
 using TacitMemory.Core.Upkeep;
 
 namespace TacitMemory.Core;
@@ -17,10 +18,13 @@ public sealed class ServiceReports
     private readonly DerivedUpkeep _upkeep;
     private readonly Func<ReportRuntime> _runtime;
     private readonly Func<ExtraListenerStatus?> _extraListener;
+    private readonly ReleaseCheck _releases;
 
     internal ServiceReports(
-        TacitOptions options, DateTimeOffset startedAt, DerivedUpkeep upkeep, Func<ReportRuntime> runtime, Func<ExtraListenerStatus?> extraListener)
+        TacitOptions options, DateTimeOffset startedAt, DerivedUpkeep upkeep, Func<ReportRuntime> runtime, Func<ExtraListenerStatus?> extraListener,
+        ReleaseCheck releases)
     {
+        _releases = releases;
         _options = options;
         _startedAt = startedAt;
         _upkeep = upkeep;
@@ -54,6 +58,13 @@ public sealed class ServiceReports
         var summary = await ConsolidationSummary.ReadAsync(config, _options.Today, cancellationToken);
         return new ConsolidationDue(summary.IsDue(config.Consolidation));
     }
+
+    /// <summary>
+    /// The latest stable release on GitHub, kept for five hours. <paramref name="refresh"/> asks GitHub now and fails with
+    /// the reason when that fails; otherwise a failure answers the last release found, if there is one.
+    /// </summary>
+    public Task<LatestRelease> LatestReleaseAsync(bool refresh = false, CancellationToken cancellationToken = default) =>
+        _releases.LatestAsync(refresh, Language, cancellationToken);
 
     public ServiceLogDays LogDays() => new(_options.Today, ServiceLogReader.Days(_options.TacitHome));
 

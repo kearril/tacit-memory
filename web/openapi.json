@@ -157,6 +157,74 @@
         }
       }
     },
+    "/api/update-check": {
+      "get": {
+        "tags": [
+          "management"
+        ],
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LatestRelease"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/logs": {
       "get": {
         "tags": [
@@ -3936,6 +4004,26 @@
         ],
         "default": "none"
       },
+      "LatestRelease": {
+        "required": [
+          "latestVersion",
+          "releaseUrl",
+          "checkedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "latestVersion": {
+            "type": "string"
+          },
+          "releaseUrl": {
+            "type": "string"
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "LimitsFile": {
         "type": "object",
         "properties": {
@@ -6111,7 +6199,10 @@
           "PasswordWrong",
           "LoginLimited",
           "PasswordClearRefused",
-          "PasswordClearRemoteRefused"
+          "PasswordClearRemoteRefused",
+          "UpdateCheckUnreachable",
+          "UpdateCheckRefused",
+          "UpdateCheckUnrecognized"
         ]
       },
       "ThresholdFile": {

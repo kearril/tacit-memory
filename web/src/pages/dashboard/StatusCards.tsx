@@ -732,15 +732,15 @@ export function ServiceCard({ report, className }: Omit<CardProps, "locale">) {
   const text = dictionary.dashboard.service;
   const service = report.service;
   const showToast = useToast();
+  const failed = useCardFailure();
   const { available, checking, checkNow } = useUpdateCheck(service?.version);
 
-  async function handleCheckUpdate() {
-    try {
-      const found = await checkNow();
-      showToast(found === null ? text.upToDate : text.updateFound(found.version));
-    } catch {
-      showToast(text.checkUpdateFailed);
-    }
+  function handleCheckUpdate() {
+    failed.clear();
+    checkNow(undefined, {
+      onSuccess: (found) => showToast(found === null ? text.upToDate : text.updateFound(found.version)),
+      onError: (error) => failed.fail(text.checkUpdateFailed, error),
+    });
   }
 
   return (
@@ -776,7 +776,7 @@ export function ServiceCard({ report, className }: Omit<CardProps, "locale">) {
               <button
                 type="button"
                 disabled={checking}
-                onClick={() => void handleCheckUpdate()}
+                onClick={handleCheckUpdate}
                 className={`${SERVICE_PILL_BASE} cursor-pointer bg-surface-raised text-ink-muted transition-colors hover:bg-accent-soft hover:text-accent disabled:pointer-events-none disabled:opacity-50`}
               >
                 <BusyIcon busy={checking} icon={RefreshCw} />
@@ -824,6 +824,7 @@ export function ServiceCard({ report, className }: Omit<CardProps, "locale">) {
           </InfoRow>
         </dl>
       )}
+      <FailureAlert failure={failed.failure} />
     </Card>
   );
 }

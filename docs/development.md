@@ -62,7 +62,7 @@ flowchart LR
 
 ## 2. 测试接缝与常用命令
 
-所有测试围绕公开契约编写，不访问公网或真实模型，使用进程内 HTTP 替身（`ModelDouble`、`WebDavDouble`）与本地临时裸仓库模拟同步：
+所有测试围绕公开契约编写，不访问公网或真实模型，使用进程内 HTTP 替身（`ModelDouble`、`WebDavDouble`、`ReleaseDouble`）与本地临时裸仓库模拟同步；`TestHome.ReleaseAddress` 默认指向无人监听的回环端口，更新检查不会访问 GitHub：
 
 1. **`tests/TacitMemory.Core.Tests`**：通过 `Core` 公开门面测试，每用例使用独立临时 `TestHome` 与真实 `git`；异步刷新通过 internal 入口 `SettledAsync` 与 `TestHome.Clock` 确定性推进。
 2. **`tests/TacitMemory.Host.Tests`**：进程内启动真实 HTTP `ServiceHost`，以 `127.0.0.2` 模拟其他设备连接。

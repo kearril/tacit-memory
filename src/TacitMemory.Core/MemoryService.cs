@@ -20,6 +20,7 @@ using TacitMemory.Core.Retrieval;
 using TacitMemory.Core.Skills;
 using TacitMemory.Core.Status;
 using TacitMemory.Core.Sync;
+using TacitMemory.Core.Updates;
 using TacitMemory.Core.Upkeep;
 using TacitMemory.Core.Workstreams;
 
@@ -31,6 +32,7 @@ public sealed class MemoryService : IDisposable
 
     private readonly TacitOptions _options;
     private readonly ServiceLog _log;
+    private readonly ReleaseCheck _releases;
     private readonly ClientRecordStore _clients;
     private readonly DerivedUpkeep _upkeep;
     private readonly MaintenanceGate _gate = new();
@@ -51,6 +53,7 @@ public sealed class MemoryService : IDisposable
         _log.Record(LogLevel.Information, LogMessages.Started, ProductVersion.Current, config.Port, config.MemoryPath);
         foreach (var render in StartupRender)
             _log.Record(DerivedUpkeep.LevelOf(render), render.Message);
+        _releases = new ReleaseCheck(options.LatestReleaseAddress, options.Time);
         _clients = new ClientRecordStore(ClientRecordStore.PathFor(options), options.Time, _log);
 
         _upkeep = new DerivedUpkeep(
@@ -83,7 +86,7 @@ public sealed class MemoryService : IDisposable
         {
             var r = CurrentRuntime;
             return new ReportRuntime(r.Config, r.Models);
-        }, () => _extraListener);
+        }, () => _extraListener, _releases);
         Settings = new ServiceSettings(options, _gate, _upkeep, _runner, Access, () => Config, ReloadCore);
         Maintenance = new ServiceMaintenance(
             options, _gate, _upkeep, _runner, _log,
@@ -286,6 +289,7 @@ public sealed class MemoryService : IDisposable
             runtime.SyncSchedule.Completion.Wait(TimeSpan.FromSeconds(5));
         }
         CloseRuntime();
+        _releases.Dispose();
         _gate.Dispose();
     }
 
