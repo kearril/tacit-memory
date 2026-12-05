@@ -3,186 +3,112 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using TacitMemory.Core;
-using TacitMemory.Core.Tests;
-using TacitMemory.Host.Api;
 
 namespace TacitMemory.Host.Tests;
 
-/// <summary>
-/// The connection rules over real HTTP, with the host's locality narrowed to <c>127.0.0.1</c>: a connection from anywhere
-/// else is remote. Remote connections get <c>/mcp</c> 403 always. Without a session, a remote connection gets 401 on every
-/// <c>/api</c> path except the session endpoints, which answer; the guards of <c>/api</c> run first, so a bad Origin or
-/// Content-Type is refused before the 401. A logged-in remote connection is covered in <see cref="AccessApiTests"/>.
-/// </summary>
-public sealed class ConnectionGuardTests : IAsyncLifetime
+public sealed class ConnectionGuardTests(ReadOnlyHostFixture fixture) : IClassFixture<ReadOnlyHostFixture>
 {
-    private readonly TestHome _home = new();
-    private readonly ModelDouble _models = new() { EmbeddingDown = true, RerankDown = true };
-    private readonly CapturingLoggerFactory _logs = new();
-    private MemoryService _service = null!;
-    private ServiceHost _host = null!;
-    private HttpClient _local = null!;
-    private HttpClient _remote = null!;
+    private Uri Url(string path) => fixture.Url(path);
 
-    public async Task InitializeAsync()
+    public static TheoryData<string, string> ProtectedApiRoutes() => new()
     {
-        _home.InitReady(models: _models);
-        _service = _home.Tacit().OpenService(_ => { }, _logs);
-        _host = await ServiceHost.TryStartAsync(_service, port: 0, NullLoggerProvider.Instance, PeerClients.OnlyLoopbackIsLocal)
-            ?? throw new InvalidOperationException("Port 0 is never in use.");
-        _local = PeerClients.Local();
-        _remote = PeerClients.Remote();
-    }
+        { "GET", "/api/status" }, { "GET", "/api/openapi.json" }, { "GET", "/api/activity" },
+        { "GET", "/api/backups" }, { "GET", "/api/bindings" }, { "POST", "/api/bindings" },
+        { "DELETE", "/api/bindings/omp" }, { "GET", "/api/config" }, { "PUT", "/api/config" },
+        { "GET", "/api/consolidation" }, { "GET", "/api/logs" }, { "GET", "/api/logs/2026-11-02" },
+        { "GET", "/api/memory/persona" }, { "GET", "/api/memory/pages" }, { "GET", "/api/memory/pages/ops/rollback" },
+        { "GET", "/api/memory/workstreams" }, { "GET", "/api/memory/workstreams/ops" },
+        { "GET", "/api/memory/activity" }, { "GET", "/api/memory/activity/2026-10" },
+        { "POST", "/api/probe" }, { "GET", "/api/prompts" }, { "PUT", "/api/prompts/skill" },
+        { "DELETE", "/api/prompts/skill" }, { "POST", "/api/prompts/skill/check" },
+        { "POST", "/api/recall/trace" }, { "POST", "/api/reindex" }, { "POST", "/api/backup" },
+        { "POST", "/api/restore" }, { "PUT", "/api/access-password" }, { "DELETE", "/api/access-password" },
+        { "GET", "/api/no-such-endpoint" },
+    };
 
-    public async Task DisposeAsync()
+    [Theory]
+    [MemberData(nameof(ProtectedApiRoutes))]
+    public async Task Remote_request_without_session_is_401_with_api_error_body(string method, string path)
     {
-        _local.Dispose();
-        _remote.Dispose();
-        await _host.DisposeAsync();
-        _service.Dispose();
-        _models.Dispose();
-        _home.Dispose();
-    }
+        var httpMethod = HttpMethod.Parse(method);
+        using var request = new HttpRequestMessage(httpMethod, Url(path));
+        if (httpMethod == HttpMethod.Post || httpMethod == HttpMethod.Put)
+            request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
 
-    private int Port => _host.Endpoint.Port;
+        var (status, text) = await RequestJson.SendAsync(fixture.Remote, request);
 
-    private Uri Url(string path) => new($"http://127.0.0.1:{Port}{path}");
-
-    [Fact]
-    public async Task A_remote_connection_without_a_session_gets_401_with_an_error_body_on_every_api_path_but_the_session_ones()
-    {
-        foreach (var (method, path) in new[]
-        {
-            (HttpMethod.Get, "/api/status"),
-            (HttpMethod.Get, "/api/openapi.json"),
-            (HttpMethod.Post, "/api/reindex"),
-            (HttpMethod.Post, "/api/backup"),
-            (HttpMethod.Post, "/api/restore"),
-            (HttpMethod.Get, "/api/no-such-endpoint"),
-        })
-        {
-            using var request = new HttpRequestMessage(method, Url(path));
-            if (method == HttpMethod.Post)
-                request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
-
-            var (status, text) = await Send(_remote, request);
-
-            Assert.True(status == HttpStatusCode.Unauthorized, $"{method} {path} answered {status}");
-            Assert.Equal(["error", "message"], JsonDocument.Parse(text).RootElement.EnumerateObject().Select(property => property.Name));
-            var error = JsonSerializer.Deserialize<ApiError>(text, ManagementApiJson.Options)!;
-            Assert.Equal(TacitError.ApiUnauthorized, error.Error);
-            Assert.False(string.IsNullOrWhiteSpace(error.Message));
-        }
+        Assert.Equal(HttpStatusCode.Unauthorized, status);
+        Assert.Equal(["error", "message"], JsonDocument.Parse(text).RootElement.EnumerateObject().Select(p => p.Name));
+        var error = RequestJson.ReadError(text);
+        Assert.Equal(TacitError.ApiUnauthorized, error.Error);
+        Assert.False(string.IsNullOrWhiteSpace(error.Message));
     }
 
     [Fact]
-    public async Task A_local_connection_is_not_asked_to_log_in()
+    public async Task Local_connection_reaches_api_and_mcp_without_login()
     {
-        var (status, _) = await Send(_local, new HttpRequestMessage(HttpMethod.Get, Url("/api/status")));
+        var (apiStatus, _) = await RequestJson.SendAsync(fixture.Local, new HttpRequestMessage(HttpMethod.Get, Url("/api/status")));
+        var (mcpStatus, _) = await RequestJson.SendAsync(fixture.Local, new HttpRequestMessage(HttpMethod.Get, Url("/mcp")));
 
-        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(HttpStatusCode.OK, apiStatus);
+        Assert.NotEqual(HttpStatusCode.Forbidden, mcpStatus);
+        Assert.NotEqual(HttpStatusCode.Unauthorized, mcpStatus);
     }
 
-    [Fact]
-    public async Task A_remote_connection_is_refused_at_mcp_with_403_and_an_error_body()
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("POST")]
+    public async Task Remote_connection_is_refused_at_mcp_with_403(string method)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, Url("/mcp")) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+        var httpMethod = HttpMethod.Parse(method);
+        using var request = new HttpRequestMessage(httpMethod, Url("/mcp"));
+        if (httpMethod == HttpMethod.Post)
+            request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
 
-        var (status, text) = await Send(_remote, request);
+        var (status, text) = await RequestJson.SendAsync(fixture.Remote, request);
 
         Assert.Equal(HttpStatusCode.Forbidden, status);
-        var error = JsonSerializer.Deserialize<ApiError>(text, ManagementApiJson.Options)!;
+        var error = RequestJson.ReadError(text);
         Assert.Equal(TacitError.McpRemoteRefused, error.Error);
         Assert.False(string.IsNullOrWhiteSpace(error.Message));
     }
 
     [Fact]
-    public async Task A_remote_connection_is_refused_at_mcp_whatever_the_request()
+    public async Task Remote_guards_run_before_session_check_and_log_401_once()
     {
-        var (status, _) = await Send(_remote, new HttpRequestMessage(HttpMethod.Get, Url("/mcp")));
+        using var foreignHost = new HttpRequestMessage(HttpMethod.Get, Url("/api/status"));
+        foreignHost.Headers.Host = "evil.example";
+        var (hostStatus, hostText) = await RequestJson.SendAsync(fixture.Remote, foreignHost);
+        Assert.Equal(HttpStatusCode.Unauthorized, hostStatus);
+        Assert.Equal(TacitError.ApiUnauthorized, RequestJson.ReadError(hostText).Error);
 
-        Assert.Equal(HttpStatusCode.Forbidden, status);
-    }
+        using var ownOrigin = new HttpRequestMessage(HttpMethod.Get, Url("/api/status"));
+        ownOrigin.Headers.TryAddWithoutValidation("Origin", $"http://127.0.0.1:{fixture.Port}");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await RequestJson.SendAsync(fixture.Remote, ownOrigin)).Status);
 
-    [Fact]
-    public async Task A_local_connection_reaches_mcp_as_before()
-    {
-        var (status, _) = await Send(_local, new HttpRequestMessage(HttpMethod.Get, Url("/mcp")));
+        using var foreignOrigin = new HttpRequestMessage(HttpMethod.Get, Url("/api/status"));
+        foreignOrigin.Headers.TryAddWithoutValidation("Origin", "https://evil.example");
+        var (originStatus, originText) = await RequestJson.SendAsync(fixture.Remote, foreignOrigin);
+        Assert.Equal(HttpStatusCode.Forbidden, originStatus);
+        Assert.Equal(TacitError.ApiOriginRefused, RequestJson.ReadError(originText).Error);
 
-        Assert.NotEqual(HttpStatusCode.Forbidden, status);
-        Assert.NotEqual(HttpStatusCode.Unauthorized, status);
-    }
-
-    [Fact]
-    public async Task A_remote_connection_is_not_refused_for_its_host_header()
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Get, Url("/api/status"));
-        request.Headers.Host = "evil.example";
-
-        var (status, text) = await Send(_remote, request);
-
-        Assert.Equal(HttpStatusCode.Unauthorized, status);
-        Assert.Equal(TacitError.ApiUnauthorized, JsonSerializer.Deserialize<ApiError>(text, ManagementApiJson.Options)!.Error);
-    }
-
-    [Fact]
-    public async Task A_remote_connection_with_a_foreign_origin_is_refused_by_the_guard_before_the_401()
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Get, Url("/api/status"));
-        request.Headers.TryAddWithoutValidation("Origin", "https://evil.example");
-
-        var (status, text) = await Send(_remote, request);
-
-        Assert.Equal(HttpStatusCode.Forbidden, status);
-        Assert.Equal(TacitError.ApiOriginRefused, JsonSerializer.Deserialize<ApiError>(text, ManagementApiJson.Options)!.Error);
-    }
-
-    [Fact]
-    public async Task A_remote_connection_with_its_own_origin_passes_the_guards_and_reaches_the_401()
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Get, Url("/api/status"));
-        request.Headers.TryAddWithoutValidation("Origin", $"http://127.0.0.1:{Port}");
-
-        var (status, _) = await Send(_remote, request);
-
-        Assert.Equal(HttpStatusCode.Unauthorized, status);
-    }
-
-    [Fact]
-    public async Task A_remote_post_that_is_not_json_is_refused_with_415_before_the_401()
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, Url("/api/reindex"))
+        foreach (var (method, path) in new[] { (HttpMethod.Post, "/api/reindex"), (HttpMethod.Put, "/api/status") })
         {
-            Content = new StringContent("{}", Encoding.UTF8, "text/plain"),
-        };
+            using var nonJson = new HttpRequestMessage(method, Url(path)) { Content = new StringContent("{}", Encoding.UTF8, "text/plain") };
+            var (ctStatus, ctText) = await RequestJson.SendAsync(fixture.Remote, nonJson);
+            Assert.Equal(HttpStatusCode.UnsupportedMediaType, ctStatus);
+            Assert.Equal(TacitError.ApiContentTypeRefused, RequestJson.ReadError(ctText).Error);
+        }
 
-        var (status, text) = await Send(_remote, request);
-
-        Assert.Equal(HttpStatusCode.UnsupportedMediaType, status);
-        Assert.Equal(TacitError.ApiContentTypeRefused, JsonSerializer.Deserialize<ApiError>(text, ManagementApiJson.Options)!.Error);
-    }
-
-    [Fact]
-    public async Task A_remote_put_that_is_not_json_is_refused_with_415()
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Put, Url("/api/status"))
-        {
-            Content = new StringContent("{}", Encoding.UTF8, "text/plain"),
-        };
-
-        var (status, _) = await Send(_remote, request);
-
-        Assert.Equal(HttpStatusCode.UnsupportedMediaType, status);
-    }
-
-    [Fact]
-    public async Task A_remote_refusal_of_api_is_logged_once_with_its_status()
-    {
-        await Send(_remote, new HttpRequestMessage(HttpMethod.Get, Url("/api/status")));
-
-        await _logs.WaitForAsync(entry => entry.Message.Contains("/api/status", StringComparison.Ordinal));
-        var line = Assert.Single(_logs.Entries, entry => entry.Message.Contains("/api/status", StringComparison.Ordinal));
+        const string uniquePath = "/api/no-such-logged-endpoint";
+        await RequestJson.SendAsync(fixture.Remote, new HttpRequestMessage(HttpMethod.Get, Url(uniquePath)));
+        await fixture.Logs.WaitForAsync(entry => entry.Message.Contains(uniquePath, StringComparison.Ordinal));
+        var line = Assert.Single(fixture.Logs.Entries, entry => entry.Message.Contains(uniquePath, StringComparison.Ordinal));
         Assert.Contains("401", line.Message, StringComparison.Ordinal);
+
+        var (otherStatus, otherText) = await RequestJson.SendAsync(fixture.Remote, new HttpRequestMessage(HttpMethod.Get, Url("/no-such-path")));
+        Assert.Equal(HttpStatusCode.Forbidden, otherStatus);
+        Assert.Equal(TacitError.RemotePathRefused, RequestJson.ReadError(otherText).Error);
     }
 
     [Theory]
@@ -191,25 +117,36 @@ public sealed class ConnectionGuardTests : IAsyncLifetime
     [InlineData("/aPi/status")]
     [InlineData("/MCP")]
     [InlineData("/Mcp")]
-    public async Task A_remote_connection_is_refused_on_a_path_whose_letter_case_differs_from_the_prefix(string path)
+    public async Task Remote_connection_is_refused_on_mixed_case_prefixes(string path)
     {
-        var (status, _) = await Send(_remote, new HttpRequestMessage(HttpMethod.Get, Url(path)));
-
+        var (status, _) = await RequestJson.SendAsync(fixture.Remote, new HttpRequestMessage(HttpMethod.Get, Url(path)));
         Assert.True(status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden, $"{path} answered {(int)status}");
     }
 
     [Fact]
-    public async Task A_remote_post_to_an_upper_case_reindex_path_is_refused_and_the_reindex_does_not_run()
+    public async Task Mixed_case_paths_enforce_remote_refusal_and_local_guards()
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, Url("/Api/reindex"))
-        {
-            Content = new StringContent("{}", Encoding.UTF8, "application/json"),
-        };
+        using var reindex = new HttpRequestMessage(HttpMethod.Post, Url("/Api/reindex")) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+        var (reindexStatus, _) = await RequestJson.SendAsync(fixture.Remote, reindex);
+        Assert.True(reindexStatus is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden, $"answered {(int)reindexStatus}");
+        Assert.DoesNotContain(fixture.Logs.Entries, entry => entry.Message.Contains("维护操作结束：reindex", StringComparison.Ordinal));
 
-        var (status, _) = await Send(_remote, request);
+        using var badOrigin = new HttpRequestMessage(HttpMethod.Get, Url("/API/status"));
+        badOrigin.Headers.TryAddWithoutValidation("Origin", "https://evil.example");
+        var (oStatus, oText) = await RequestJson.SendAsync(fixture.Local, badOrigin);
+        Assert.Equal(HttpStatusCode.Forbidden, oStatus);
+        Assert.Equal(TacitError.ApiOriginRefused, RequestJson.ReadError(oText).Error);
 
-        Assert.True(status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden, $"answered {(int)status}");
-        Assert.DoesNotContain(_logs.Entries, entry => entry.Message.Contains("维护操作结束：reindex", StringComparison.Ordinal));
+        using var badHost = new HttpRequestMessage(HttpMethod.Get, Url("/API/status"));
+        badHost.Headers.Host = "evil.example";
+        var (hStatus, hText) = await RequestJson.SendAsync(fixture.Local, badHost);
+        Assert.Equal(HttpStatusCode.Forbidden, hStatus);
+        Assert.Equal(TacitError.ApiHostRefused, RequestJson.ReadError(hText).Error);
+
+        using var badType = new HttpRequestMessage(HttpMethod.Post, Url("/API/backup")) { Content = new StringContent("{}", Encoding.UTF8, "text/plain") };
+        var (tStatus, tText) = await RequestJson.SendAsync(fixture.Local, badType);
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, tStatus);
+        Assert.Equal(TacitError.ApiContentTypeRefused, RequestJson.ReadError(tText).Error);
     }
 
     [Theory]
@@ -227,87 +164,31 @@ public sealed class ConnectionGuardTests : IAsyncLifetime
     [InlineData("/mcpx")]
     [InlineData("/%6Dcp")]
     [InlineData("/no-such-path")]
-    public async Task A_remote_connection_gets_no_answer_from_the_api_or_mcp_whatever_the_spelling_of_the_path(string target)
+    public async Task Remote_raw_request_gets_no_answer_from_api_or_mcp_regardless_of_path_spelling(string target)
     {
-        // The request line is sent as written, so no client normalizes the path before the server reads it.
+        // Sent over raw TCP so HttpClient does not normalize dot segments or percent-encoding first.
         var status = await RawStatusAsync(target, PeerClients.RemoteAddress);
-
         Assert.True(status is 401 or 403 or 404, $"{target} answered {status}");
     }
 
-    [Fact]
-    public async Task A_remote_connection_to_another_path_is_refused_with_403_and_the_error_body()
-    {
-        var (status, text) = await Send(_remote, new HttpRequestMessage(HttpMethod.Get, Url("/no-such-path")));
-
-        Assert.Equal(HttpStatusCode.Forbidden, status);
-        Assert.Equal(TacitError.RemotePathRefused, JsonSerializer.Deserialize<ApiError>(text, ManagementApiJson.Options)!.Error);
-    }
-
-    [Fact]
-    public async Task A_local_request_with_a_foreign_origin_is_refused_on_an_upper_case_api_path()
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Get, Url("/API/status"));
-        request.Headers.TryAddWithoutValidation("Origin", "https://evil.example");
-
-        var (status, text) = await Send(_local, request);
-
-        Assert.Equal(HttpStatusCode.Forbidden, status);
-        Assert.Equal(TacitError.ApiOriginRefused, JsonSerializer.Deserialize<ApiError>(text, ManagementApiJson.Options)!.Error);
-    }
-
-    [Fact]
-    public async Task A_local_request_with_a_foreign_host_is_refused_on_an_upper_case_api_path()
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Get, Url("/API/status"));
-        request.Headers.Host = "evil.example";
-
-        var (status, text) = await Send(_local, request);
-
-        Assert.Equal(HttpStatusCode.Forbidden, status);
-        Assert.Equal(TacitError.ApiHostRefused, JsonSerializer.Deserialize<ApiError>(text, ManagementApiJson.Options)!.Error);
-    }
-
-    [Fact]
-    public async Task A_local_text_plain_post_to_an_upper_case_backup_path_is_415_and_nothing_is_written()
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, Url("/API/backup"))
-        {
-            Content = new StringContent("{}", Encoding.UTF8, "text/plain"),
-        };
-
-        var (status, text) = await Send(_local, request);
-
-        Assert.Equal(HttpStatusCode.UnsupportedMediaType, status);
-        Assert.Equal(TacitError.ApiContentTypeRefused, JsonSerializer.Deserialize<ApiError>(text, ManagementApiJson.Options)!.Error);
-    }
-
     [Theory]
-    [InlineData("127.0.0.1")]
-    [InlineData("127.0.0.5")]
-    [InlineData("::1")]
-    [InlineData("::ffff:127.0.0.1")]
-    [InlineData("::ffff:127.0.0.5")]
-    public void Every_loopback_address_in_any_form_is_local_by_the_default_rule(string address) =>
-        Assert.True(ServiceHost.IsLoopback(IPAddress.Parse(address)));
+    [InlineData("127.0.0.1", true)]
+    [InlineData("127.0.0.5", true)]
+    [InlineData("::1", true)]
+    [InlineData("::ffff:127.0.0.1", true)]
+    [InlineData("::ffff:127.0.0.5", true)]
+    [InlineData("192.0.2.10", false)]
+    [InlineData("::ffff:192.0.2.10", false)]
+    [InlineData("2001:db8::1", false)]
+    public void IsLoopback_classifies_loopback_and_remote_addresses(string address, bool expected) =>
+        Assert.Equal(expected, ServiceHost.IsLoopback(IPAddress.Parse(address)));
 
-    [Theory]
-    [InlineData("192.0.2.10")]
-    [InlineData("::ffff:192.0.2.10")]
-    [InlineData("2001:db8::1")]
-    public void Other_addresses_are_not_local_by_the_default_rule(string address) =>
-        Assert.False(ServiceHost.IsLoopback(IPAddress.Parse(address)));
-
-    /// <summary>
-    /// Sends one request line as it is written, from <paramref name="from"/>, and returns the status code of the answer.
-    /// The client does not normalize the target, so a path such as <c>/ui/../api/status</c> reaches the server as it is.
-    /// </summary>
     private async Task<int> RawStatusAsync(string target, IPAddress from)
     {
         using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         socket.Bind(new IPEndPoint(from, 0));
-        await socket.ConnectAsync(IPAddress.Loopback, Port);
-        await socket.SendAsync(Encoding.ASCII.GetBytes($"GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{Port}\r\nConnection: close\r\n\r\n"));
+        await socket.ConnectAsync(IPAddress.Loopback, fixture.Port);
+        await socket.SendAsync(Encoding.ASCII.GetBytes($"GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{fixture.Port}\r\nConnection: close\r\n\r\n"));
 
         var reply = new StringBuilder();
         var buffer = new byte[1024];
@@ -319,11 +200,5 @@ public sealed class ConnectionGuardTests : IAsyncLifetime
             reply.Append(Encoding.ASCII.GetString(buffer, 0, read));
         }
         return int.Parse(reply.ToString().Split(' ')[1]);
-    }
-
-    private static async Task<(HttpStatusCode Status, string Text)> Send(HttpClient client, HttpRequestMessage request)
-    {
-        using var response = await client.SendAsync(request);
-        return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 }

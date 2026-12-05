@@ -5,111 +5,80 @@ using TacitMemory.Core.Tests;
 
 namespace TacitMemory.Host.Tests;
 
-/// <summary>
-/// The web interface under <c>/ui</c>: files from the web directory beside the executable, the entry page for every other
-/// path under it, a 404 for a missing file with an extension, the redirect from <c>/</c>, and the cache headers. A test passes
-/// a directory of its own as the web directory, so no real build is needed.
-/// </summary>
-public sealed class WebInterfaceTests : IAsyncDisposable, IDisposable
+public sealed class BuiltWebHostFixture : IAsyncLifetime
 {
-    private const string EntryPage = "<!doctype html><title>entry</title>";
-    private const string Password = "correct horse";
+    public const string EntryPage = "<!doctype html><title>entry</title>";
 
     private readonly TestHome _home = new();
     private readonly ModelDouble _models = new() { EmbeddingDown = true, RerankDown = true };
     private readonly string _sandbox = Path.Combine(Path.GetTempPath(), "tacit-web-" + Guid.NewGuid().ToString("N"));
-    private readonly List<IDisposable> _disposables = [];
-    private readonly List<IAsyncDisposable> _asyncDisposables = [];
+    private MemoryService _service = null!;
+    private ServiceHost _host = null!;
 
-    private string WebRoot => Path.Combine(_sandbox, "web");
+    public HttpClient Local { get; } = PeerClients.Local();
+    public HttpClient NoRedirect { get; } = PeerClients.Local(followRedirects: false);
+    public Uri Url(string path) => new($"http://127.0.0.1:{_host.Endpoint.Port}{path}");
 
-    public void Dispose()
+    public async Task InitializeAsync()
     {
-        foreach (var disposable in _disposables)
-            disposable.Dispose();
+        var webRoot = Path.Combine(_sandbox, "web");
+        Directory.CreateDirectory(Path.Combine(webRoot, "assets"));
+        File.WriteAllText(Path.Combine(webRoot, "index.html"), EntryPage, Encoding.UTF8);
+        File.WriteAllText(Path.Combine(webRoot, "assets", "app-4f3c2b.js"), "console.log('app');", Encoding.UTF8);
+        File.WriteAllText(Path.Combine(webRoot, "favicon.txt"), "icon", Encoding.UTF8);
+
+        // Files outside webRoot (including a prefix-matching sibling dir) used by traversal tests.
+        File.WriteAllText(Path.Combine(_sandbox, "secret.txt"), "TOP SECRET");
+        Directory.CreateDirectory(Path.Combine(_sandbox, "web-sibling"));
+        File.WriteAllText(Path.Combine(_sandbox, "web-sibling", "leak.txt"), "TOP SECRET");
+
+        _home.InitReady(models: _models);
+        _service = _home.Tacit().OpenService(_ => { }, NullLoggerFactory.Instance);
+        _host = await ServiceHost.TryStartAsync(_service, port: 0, NullLoggerProvider.Instance, PeerClients.OnlyLoopbackIsLocal, webRoot: webRoot)
+            ?? throw new InvalidOperationException("Port 0 is never in use.");
+    }
+
+    public async Task DisposeAsync()
+    {
+        Local.Dispose();
+        NoRedirect.Dispose();
+        await _host.DisposeAsync();
+        _service.Dispose();
         _models.Dispose();
         _home.Dispose();
         if (Directory.Exists(_sandbox))
             Directory.Delete(_sandbox, recursive: true);
     }
+}
 
-    public async ValueTask DisposeAsync()
-    {
-        foreach (var disposable in _asyncDisposables)
-            await disposable.DisposeAsync();
-        Dispose();
-    }
-
-    /// <summary>Writes a built web directory: an entry page, one hashed asset and one plain file.</summary>
-    private void BuildWebDirectory()
-    {
-        Directory.CreateDirectory(Path.Combine(WebRoot, "assets"));
-        File.WriteAllText(Path.Combine(WebRoot, "index.html"), EntryPage, Encoding.UTF8);
-        File.WriteAllText(Path.Combine(WebRoot, "assets", "app-4f3c2b.js"), "console.log('app');", Encoding.UTF8);
-        File.WriteAllText(Path.Combine(WebRoot, "favicon.txt"), "icon", Encoding.UTF8);
-    }
-
-    /// <summary>
-    /// Starts a service on a free port. <paramref name="extraConfig"/> may name a <c>server.host</c>, which needs an access
-    /// password first, the same as in the listener tests.
-    /// </summary>
-    private async Task<ServiceHost> StartAsync(string extraConfig = "")
-    {
-        _home.InitReady(extraConfig, models: _models);
-        var service = _home.Tacit().OpenService(_ => { }, NullLoggerFactory.Instance);
-        _disposables.Add(service);
-        if (extraConfig.Length > 0)
-            service.Access.SetPassword(Password, current: null, local: true, IPAddress.Loopback);
-        var host = await ServiceHost.TryStartAsync(
-            service, port: 0, NullLoggerProvider.Instance, PeerClients.OnlyLoopbackIsLocal, webRoot: WebRoot)
-            ?? throw new InvalidOperationException("Port 0 is never in use.");
-        _asyncDisposables.Add(host);
-        return host;
-    }
-
-    private static Uri Url(ServiceHost host, string path) => new($"http://127.0.0.1:{host.Endpoint.Port}{path}");
-
+public sealed class WebInterfaceTests(BuiltWebHostFixture fixture) : IClassFixture<BuiltWebHostFixture>
+{
     [Fact]
-    public async Task A_built_directory_serves_its_files_under_ui_with_their_content_type()
+    public async Task Serves_assets_spa_fallback_root_redirect_and_cache_headers()
     {
-        BuildWebDirectory();
-        var host = await StartAsync();
-        using var client = PeerClients.Local();
+        using var asset = await fixture.Local.GetAsync(fixture.Url("/ui/assets/app-4f3c2b.js"));
+        Assert.Equal(HttpStatusCode.OK, asset.StatusCode);
+        Assert.Equal("console.log('app');", await asset.Content.ReadAsStringAsync());
+        Assert.Equal("text/javascript", asset.Content.Headers.ContentType?.MediaType);
+        Assert.True(asset.Headers.CacheControl?.Public);
+        Assert.Equal(TimeSpan.FromDays(365), asset.Headers.CacheControl?.MaxAge);
 
-        using var response = await client.GetAsync(Url(host, "/ui/assets/app-4f3c2b.js"));
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("console.log('app');", await response.Content.ReadAsStringAsync());
-        Assert.Equal("text/javascript", response.Content.Headers.ContentType?.MediaType);
-    }
-
-    [Fact]
-    public async Task The_ui_root_and_paths_without_a_file_return_the_entry_page()
-    {
-        BuildWebDirectory();
-        var host = await StartAsync();
-        using var client = PeerClients.Local();
-
-        foreach (var path in new[] { "/ui", "/ui/", "/ui/settings", "/ui/settings/access" })
+        foreach (var path in new[] { "/ui", "/ui/", "/ui/index.html", "/ui/settings", "/ui/settings/access" })
         {
-            using var response = await client.GetAsync(Url(host, path));
-            Assert.True(response.StatusCode == HttpStatusCode.OK, $"{path} answered {(int)response.StatusCode}");
-            Assert.Equal(EntryPage, await response.Content.ReadAsStringAsync());
-            Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+            using var entry = await fixture.Local.GetAsync(fixture.Url(path));
+            Assert.True(entry.StatusCode == HttpStatusCode.OK, $"{path} answered {(int)entry.StatusCode}");
+            Assert.Equal(BuiltWebHostFixture.EntryPage, await entry.Content.ReadAsStringAsync());
+            Assert.Equal("text/html", entry.Content.Headers.ContentType?.MediaType);
+            Assert.True(entry.Headers.CacheControl?.NoStore == true, $"{path} must say no-store");
         }
-    }
 
-    [Fact]
-    public async Task A_missing_file_with_an_extension_is_404_and_not_the_entry_page()
-    {
-        BuildWebDirectory();
-        var host = await StartAsync();
-        using var client = PeerClients.Local();
+        using var missing = await fixture.Local.GetAsync(fixture.Url("/ui/assets/missing-0000.js"));
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.DoesNotContain("entry", await missing.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
-        using var response = await client.GetAsync(Url(host, "/ui/assets/missing-0000.js"));
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.DoesNotContain("entry", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        using var root = await fixture.NoRedirect.GetAsync(fixture.Url("/"));
+        Assert.Equal(HttpStatusCode.Found, root.StatusCode);
+        Assert.Equal("/ui/", root.Headers.Location?.ToString());
     }
 
     [Theory]
@@ -120,15 +89,7 @@ public sealed class WebInterfaceTests : IAsyncDisposable, IDisposable
     [InlineData("/ui/..%2Fweb%2F..%2Fsecret.txt")]
     public async Task Paths_outside_the_web_directory_are_never_read(string path)
     {
-        BuildWebDirectory();
-        // A file beside the web directory, and a sibling directory whose name starts with the web directory's name.
-        File.WriteAllText(Path.Combine(_sandbox, "secret.txt"), "TOP SECRET");
-        Directory.CreateDirectory(Path.Combine(_sandbox, "web-sibling"));
-        File.WriteAllText(Path.Combine(_sandbox, "web-sibling", "leak.txt"), "TOP SECRET");
-        var host = await StartAsync();
-        using var client = PeerClients.Local();
-
-        using var response = await client.GetAsync(Url(host, path));
+        using var response = await fixture.Local.GetAsync(fixture.Url(path));
         var body = await response.Content.ReadAsStringAsync();
 
         Assert.DoesNotContain("TOP SECRET", body, StringComparison.Ordinal);
@@ -136,117 +97,62 @@ public sealed class WebInterfaceTests : IAsyncDisposable, IDisposable
     }
 
     [Fact]
-    public async Task Without_a_built_directory_every_ui_path_says_the_web_interface_is_not_built()
+    public async Task Ui_prefix_is_case_insensitive_and_asset_case_follows_filesystem()
     {
-        // The web directory is never created: the state of a service run from the source tree.
-        var host = await StartAsync();
-        using var client = PeerClients.Local();
+        using var entry = await fixture.Local.GetAsync(fixture.Url("/UI/"));
+        using var asset = await fixture.Local.GetAsync(fixture.Url("/Ui/assets/app-4f3c2b.js"));
+        Assert.Equal(BuiltWebHostFixture.EntryPage, await entry.Content.ReadAsStringAsync());
+        Assert.Equal((HttpStatusCode.OK, TimeSpan.FromDays(365)), (asset.StatusCode, asset.Headers.CacheControl?.MaxAge));
+
+        using var mixedDir = await fixture.Local.GetAsync(fixture.Url("/ui/ASSETS/app-4f3c2b.js"));
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            Assert.Equal((HttpStatusCode.OK, TimeSpan.FromDays(365)), (mixedDir.StatusCode, mixedDir.Headers.CacheControl?.MaxAge));
+        else
+            Assert.Equal(HttpStatusCode.NotFound, mixedDir.StatusCode);
+    }
+}
+
+public sealed class WebInterfaceConfigTests : HostTestBase
+{
+    private readonly string _sandbox = Path.Combine(Path.GetTempPath(), "tacit-web-" + Guid.NewGuid().ToString("N"));
+
+    protected override bool AutoStart => false;
+    private protected override ModelDouble CreateModels() => new() { EmbeddingDown = true, RerankDown = true };
+
+    public override async Task DisposeAsync()
+    {
+        await base.DisposeAsync();
+        if (Directory.Exists(_sandbox))
+            Directory.Delete(_sandbox, recursive: true);
+    }
+
+    [Fact]
+    public async Task Without_a_built_directory_every_ui_path_is_404_while_api_still_works()
+    {
+        await StartAsync(webRoot: Path.Combine(_sandbox, "web"));
 
         foreach (var path in new[] { "/ui", "/ui/", "/ui/settings", "/ui/app.js" })
         {
-            using var response = await client.GetAsync(Url(host, path));
-            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-            Assert.Equal("text/plain", response.Content.Headers.ContentType?.MediaType);
-            Assert.Equal("Web 界面未构建", await response.Content.ReadAsStringAsync());
+            using var response = await Local.GetAsync(Url(path));
+            Assert.Equal((HttpStatusCode.NotFound, "text/plain", "Web 界面未构建"), (response.StatusCode, response.Content.Headers.ContentType?.MediaType, await response.Content.ReadAsStringAsync()));
         }
-
-        // The rest of the service carries on.
-        using var status = await client.GetAsync(Url(host, "/api/status"));
+        using var status = await Local.GetAsync(Url("/api/status"));
         Assert.Equal(HttpStatusCode.OK, status.StatusCode);
     }
 
     [Fact]
-    public async Task The_root_redirects_to_the_ui_root()
+    public async Task Remote_connection_opens_web_interface_and_root_without_logging_in()
     {
-        BuildWebDirectory();
-        var host = await StartAsync();
-        using var client = PeerClients.Local(followRedirects: false);
+        var webRoot = Path.Combine(_sandbox, "web");
+        Directory.CreateDirectory(webRoot);
+        File.WriteAllText(Path.Combine(webRoot, "index.html"), BuiltWebHostFixture.EntryPage, Encoding.UTF8);
 
-        using var response = await client.GetAsync(Url(host, "/"));
-
-        Assert.Equal(HttpStatusCode.Found, response.StatusCode);
-        Assert.Equal("/ui/", response.Headers.Location?.ToString());
-    }
-
-    [Fact]
-    public async Task The_entry_page_is_never_cached_and_hashed_assets_are_cached_for_a_long_time()
-    {
-        BuildWebDirectory();
-        var host = await StartAsync();
-        using var client = PeerClients.Local();
-
-        using var entry = await client.GetAsync(Url(host, "/ui/"));
-        using var asset = await client.GetAsync(Url(host, "/ui/assets/app-4f3c2b.js"));
-
-        Assert.True(entry.Headers.CacheControl?.NoStore, "the entry page must say no-store");
-        var cache = asset.Headers.CacheControl;
-        Assert.NotNull(cache);
-        Assert.True(cache.Public);
-        Assert.Equal(TimeSpan.FromDays(365), cache.MaxAge);
-    }
-
-    [Fact]
-    public async Task The_entry_page_is_no_store_whether_it_is_asked_for_directly_or_as_a_fallback()
-    {
-        BuildWebDirectory();
-        var host = await StartAsync();
-        using var client = PeerClients.Local();
-
-        foreach (var path in new[] { "/ui/", "/ui", "/ui/index.html", "/ui/settings" })
-        {
-            using var response = await client.GetAsync(Url(host, path));
-            Assert.True(response.Headers.CacheControl?.NoStore == true, $"{path} must say no-store");
-        }
-    }
-
-    [Fact]
-    public async Task The_ui_prefix_matches_whatever_its_letter_case()
-    {
-        BuildWebDirectory();
-        var host = await StartAsync();
-        using var client = PeerClients.Local();
-
-        using var entry = await client.GetAsync(Url(host, "/UI/"));
-        using var asset = await client.GetAsync(Url(host, "/Ui/assets/app-4f3c2b.js"));
-
-        Assert.Equal(EntryPage, await entry.Content.ReadAsStringAsync());
-        Assert.Equal(HttpStatusCode.OK, asset.StatusCode);
-        Assert.Equal(TimeSpan.FromDays(365), asset.Headers.CacheControl?.MaxAge);
-    }
-
-    [Fact]
-    public async Task A_file_path_in_other_letter_case_is_found_where_the_file_system_ignores_case()
-    {
-        BuildWebDirectory();
-        var host = await StartAsync();
-        using var client = PeerClients.Local();
-
-        using var asset = await client.GetAsync(Url(host, "/ui/ASSETS/app-4f3c2b.js"));
-
-        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
-        {
-            Assert.Equal(HttpStatusCode.OK, asset.StatusCode);
-            Assert.Equal(TimeSpan.FromDays(365), asset.Headers.CacheControl?.MaxAge);
-        }
-        else
-        {
-            Assert.Equal(HttpStatusCode.NotFound, asset.StatusCode);
-        }
-    }
-
-    [Fact]
-    public async Task A_remote_connection_opens_the_web_interface_and_the_root_without_logging_in()
-    {
-        BuildWebDirectory();
-        var host = await StartAsync("server:\n  host: 127.0.0.2\n");
+        await StartAsync("server:\n  host: 127.0.0.2\n", accessPassword: "correct horse", webRoot: webRoot);
         using var remote = PeerClients.Remote(followRedirects: false);
-        var port = host.Endpoint.Port;
 
-        using var entry = await remote.GetAsync(new Uri($"http://127.0.0.2:{port}/ui"));
-        using var root = await remote.GetAsync(new Uri($"http://127.0.0.2:{port}/"));
-
-        Assert.Equal(HttpStatusCode.OK, entry.StatusCode);
-        Assert.Equal(EntryPage, await entry.Content.ReadAsStringAsync());
+        using var entry = await remote.GetAsync(new Uri($"http://127.0.0.2:{Port}/ui"));
+        using var root = await remote.GetAsync(new Uri($"http://127.0.0.2:{Port}/"));
+        Assert.Equal((HttpStatusCode.OK, BuiltWebHostFixture.EntryPage), (entry.StatusCode, await entry.Content.ReadAsStringAsync()));
         Assert.Equal(HttpStatusCode.Found, root.StatusCode);
     }
 }

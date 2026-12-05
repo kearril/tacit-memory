@@ -125,11 +125,29 @@ public sealed class AccessPasswordTests : IDisposable
     }
 
     [Fact]
+    public void A_successful_login_clears_prior_wrong_password_attempts()
+    {
+        var access = Access();
+        access.SetPassword(Password, current: null, local: true, Peer);
+
+        for (var i = 0; i < 4; i++)
+            RefusedWith(TacitError.PasswordWrong, () => access.Login("wrong wrong", Peer));
+
+        Assert.NotNull(access.Login(Password, Peer));
+        Assert.Equal(0, access.TrackedAddresses);
+
+        for (var i = 0; i < 4; i++)
+            RefusedWith(TacitError.PasswordWrong, () => access.Login("wrong wrong", Peer));
+        Assert.NotNull(access.Login(Password, Peer));
+    }
+
+    [Fact]
     public void A_pause_that_has_ended_is_dropped_from_the_table_on_the_next_write()
     {
         var access = Access();
         for (var i = 0; i < 5; i++)
             RefusedWith(TacitError.PasswordWrong, () => access.Login("wrong wrong", Peer));
+        RefusedWith(TacitError.LoginLimited, () => access.Login("wrong wrong", Peer));
         Assert.Equal(1, access.TrackedAddresses);
 
         _home.Clock.Advance(AccessControl.LoginPause);

@@ -2,10 +2,6 @@ using TacitMemory.Core.Tests;
 
 namespace TacitMemory.Cli.Tests;
 
-/// <summary>
-/// <c>tacit sync</c> through the running service: a plain sync exits 0 once the remote matches, choosing a side asks for
-/// confirmation like <c>restore</c>, and with the sync off it says so and exits 0.
-/// </summary>
 [Collection(CliCollection.Name)]
 public sealed class SyncCommandTests : IDisposable
 {
@@ -14,6 +10,7 @@ public sealed class SyncCommandTests : IDisposable
     public void Dispose() => _cli.Dispose();
 
     private string Remote => Path.Combine(_cli.Home.Root, "remote.git");
+    private static string Head(string repository) => TestHome.Git(repository, "rev-parse", "HEAD").Trim();
 
     private async Task StartAsync(bool synced)
     {
@@ -26,83 +23,56 @@ public sealed class SyncCommandTests : IDisposable
         await _cli.StartServiceAsync();
     }
 
-    private string Head(string repository) => TestHome.Git(repository, "rev-parse", "HEAD").Trim();
-
     [Fact]
-    public async Task A_plain_sync_pushes_the_memory_and_exits_0()
-    {
-        await StartAsync(synced: true);
-
-        var result = await _cli.RunAsync(["sync"]);
-
-        Assert.Equal(0, result.ExitCode);
-        Assert.Equal(Head(_cli.Home.DefaultMemory), Head(Remote));
-    }
-
-    [Fact]
-    public async Task With_the_sync_off_a_plain_sync_says_so_and_exits_0()
+    public async Task Plain_sync_pushes_when_configured_and_notes_sync_remote_when_off()
     {
         await StartAsync(synced: false);
+        var disabled = await _cli.RunAsync(["sync"]);
+        Assert.Equal(0, disabled.ExitCode);
+        Assert.Contains("sync.remote", disabled.Stdout, StringComparison.Ordinal);
 
-        var result = await _cli.RunAsync(["sync"]);
+        using var configured = new CliHarness();
+        configured.InitReady();
+        var remote = Path.Combine(configured.Home.Root, "remote.git");
+        TestHome.Git(configured.Home.Root, "init", "--quiet", "--bare", remote);
+        File.AppendAllText(configured.ConfigPath, $"sync:\n  remote: '{remote}'\n");
+        await configured.StartServiceAsync();
 
-        Assert.Equal(0, result.ExitCode);
-        Assert.Contains("sync.remote", result.Stdout, StringComparison.Ordinal);
+        var synced = await configured.RunAsync(["sync"]);
+        Assert.Equal(0, synced.ExitCode);
+        Assert.Equal(Head(configured.Home.DefaultMemory), Head(remote));
     }
 
-    [Fact]
-    public async Task Choosing_a_side_without_yes_at_a_non_terminal_is_a_usage_error_and_changes_nothing()
+    [Theory]
+    [InlineData(true, "", false)]
+    [InlineData(false, "y\n", true)]
+    public async Task Confirmed_use_local_pushes_and_exits_0(bool withYesFlag, string stdin, bool isTerminal)
     {
         await StartAsync(synced: true);
 
-        var result = await _cli.RunAsync(["sync", "--use-local"], stdinIsTerminal: false);
-
-        Assert.Equal(2, result.ExitCode);
-        Assert.Contains("--yes", result.Stderr, StringComparison.Ordinal);
-        Assert.Equal("", TestHome.Git(Remote, "for-each-ref"));
-    }
-
-    [Fact]
-    public async Task Choosing_this_machine_with_yes_pushes_it_and_exits_0()
-    {
-        await StartAsync(synced: true);
-
-        var result = await _cli.RunAsync(["sync", "--use-local", "-y"], stdinIsTerminal: false);
-
-        Assert.Equal(0, result.ExitCode);
-        Assert.Equal(Head(_cli.Home.DefaultMemory), Head(Remote));
-    }
-
-    [Fact]
-    public async Task At_a_terminal_y_chooses_the_side_after_the_preview()
-    {
-        await StartAsync(synced: true);
-
-        var result = await _cli.RunAsync(["sync", "--use-local"], stdin: "y\n", stdinIsTerminal: true);
+        string[] args = withYesFlag ? ["sync", "--use-local", "-y"] : ["sync", "--use-local"];
+        var result = await _cli.RunAsync(args, stdin: stdin, stdinIsTerminal: isTerminal);
 
         Assert.Equal(0, result.ExitCode);
         Assert.Equal(Head(_cli.Home.DefaultMemory), Head(Remote));
     }
 
     [Fact]
-    public async Task At_a_terminal_any_other_answer_cancels_with_exit_1_and_changes_nothing()
+    public async Task Unconfirmed_or_invalid_side_choice_leaves_remote_untouched()
     {
         await StartAsync(synced: true);
 
-        var result = await _cli.RunAsync(["sync", "--use-local"], stdin: "n\n", stdinIsTerminal: true);
+        var nonTty = await _cli.RunAsync(["sync", "--use-local"], stdinIsTerminal: false);
+        Assert.Equal(2, nonTty.ExitCode);
+        Assert.Contains("--yes", nonTty.Stderr, StringComparison.Ordinal);
 
-        Assert.Equal(1, result.ExitCode);
+        var declined = await _cli.RunAsync(["sync", "--use-local"], stdin: "n\n", stdinIsTerminal: true);
+        Assert.Equal(1, declined.ExitCode);
+
+        var emptyRemote = await _cli.RunAsync(["sync", "--use-remote", "--yes"], stdinIsTerminal: false);
+        Assert.Equal(1, emptyRemote.ExitCode);
+        Assert.Contains("--use-local", emptyRemote.Stderr, StringComparison.Ordinal);
+
         Assert.Equal("", TestHome.Git(Remote, "for-each-ref"));
-    }
-
-    [Fact]
-    public async Task Choosing_the_remote_while_it_is_empty_is_refused_with_exit_1()
-    {
-        await StartAsync(synced: true);
-
-        var result = await _cli.RunAsync(["sync", "--use-remote", "--yes"], stdinIsTerminal: false);
-
-        Assert.Equal(1, result.ExitCode);
-        Assert.Contains("--use-local", result.Stderr, StringComparison.Ordinal);
     }
 }

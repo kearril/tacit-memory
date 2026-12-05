@@ -1,9 +1,5 @@
 namespace TacitMemory.Cli.Tests;
 
-/// <summary>
-/// Usage errors exit 2 with the reason on stderr and nothing on stdout, and they are found before the config is read.
-/// Only the reason's key fact is asserted, not the whole sentence.
-/// </summary>
 [Collection(CliCollection.Name)]
 public sealed class UsageErrorTests : IDisposable
 {
@@ -53,7 +49,7 @@ public sealed class UsageErrorTests : IDisposable
 
     [Theory]
     [MemberData(nameof(UsageErrors))]
-    public async Task A_usage_error_exits_2_and_says_why_on_stderr_only(string[] args, string reason)
+    public async Task Usage_error_exits_2_with_reason_on_stderr_only(string[] args, string reason)
     {
         var result = await _cli.RunAsync(args);
 
@@ -63,31 +59,25 @@ public sealed class UsageErrorTests : IDisposable
     }
 
     [Fact]
-    public async Task A_usage_error_is_found_before_the_config_is_read()
+    public async Task Usage_error_precedes_config_load_and_enum_values_are_case_insensitive()
     {
         _cli.InitReady();
         _cli.BreakConfig();
+        var error = await _cli.RunAsync(["backup", "--to", "x", "--remote"]);
+        Assert.Equal(2, error.ExitCode);
+        Assert.Contains("--remote", error.Stderr);
 
-        var result = await _cli.RunAsync(["backup", "--to", "x", "--remote"]);
-
-        Assert.Equal(2, result.ExitCode);
-        Assert.Contains("--remote", result.Stderr);
-    }
-
-    [Fact]
-    public async Task Enum_values_are_read_without_regard_to_case()
-    {
-        var result = await _cli.RunAsync(["init", "--language", "ZH"]);
-
-        Assert.Equal(0, result.ExitCode);
-        Assert.Empty(result.Stderr);
+        using var fresh = new CliHarness();
+        var ok = await fresh.RunAsync(["init", "--language", "ZH"]);
+        Assert.Equal(0, ok.ExitCode);
+        Assert.Empty(ok.Stderr);
     }
 
     [Theory]
     [InlineData("restore", "--from", "")]
     [InlineData("backup", "--to", "   ")]
     [InlineData("init", "--memory", "")]
-    public async Task A_blank_path_option_is_a_usage_error_with_one_line_on_stderr(string command, string option, string value)
+    public async Task Blank_path_option_exits_2_with_single_line_on_stderr(string command, string option, string value)
     {
         var result = await _cli.RunAsync([command, option, value]);
 
