@@ -3,7 +3,6 @@ using TacitMemory.Core.Pages;
 
 namespace TacitMemory.Core.Persona;
 
-/// <summary>The three scopes a persona entry can have.</summary>
 internal enum PersonaScopeKind
 {
     Global,
@@ -11,18 +10,12 @@ internal enum PersonaScopeKind
     Domain,
 }
 
-/// <summary>
-/// Where a persona entry applies: everywhere (<see cref="Global"/>), in one workstream, or in one domain. The name is the
-/// workstream name or the domain label, and is empty for the global scope. A name as written in a file may break the naming
-/// rule; the format check reports that.
-/// </summary>
 internal sealed record PersonaScope(PersonaScopeKind Kind, string Name)
 {
     public static readonly PersonaScope Global = new(PersonaScopeKind.Global, "");
 
     public bool IsGlobal => Kind == PersonaScopeKind.Global;
 
-    /// <summary>The scope as <c>write_persona</c> spells it: <c>global</c>, <c>workstream:&lt;name&gt;</c> or <c>domain:&lt;label&gt;</c>.</summary>
     public override string ToString() => Kind switch
     {
         PersonaScopeKind.Workstream => "workstream:" + Name,
@@ -30,17 +23,12 @@ internal sealed record PersonaScope(PersonaScopeKind Kind, string Name)
         _ => "global",
     };
 
-    /// <summary>The order of the scope blocks in <c>persona.md</c>: domains before workstreams, each by name.</summary>
     public static int Compare(PersonaScope left, PersonaScope right)
     {
         var byKind = Rank(left.Kind).CompareTo(Rank(right.Kind));
         return byKind != 0 ? byKind : string.CompareOrdinal(left.Name, right.Name);
     }
 
-    /// <summary>
-    /// Reads a scope the way <c>write_persona</c> takes it: <c>global</c>, <c>workstream:&lt;name&gt;</c> or
-    /// <c>domain:&lt;label&gt;</c>. The keyword ignores case; the name must follow the workstream naming rule.
-    /// </summary>
     public static bool TryParse(string text, out PersonaScope scope)
     {
         scope = Global;
@@ -64,13 +52,9 @@ internal sealed record PersonaScope(PersonaScopeKind Kind, string Name)
         return true;
     }
 
-    /// <summary>Whether a domain label or workstream name follows the naming rule, which is the same for both.</summary>
     public static bool IsValidName(string name) => PageId.IsWorkstreamName(name);
 
-    /// <summary>
-    /// The scope the index stored for a unit: the text <see cref="ToString"/> gives, read back without the naming check, so a
-    /// name the file holds that breaks the rule still comes back as it was written.
-    /// </summary>
+    // Read back without re-validating names so invalid file-authored names round-trip for format checks.
     internal static PersonaScope Stored(string text)
     {
         if (text.StartsWith("workstream:", StringComparison.Ordinal))
@@ -80,10 +64,8 @@ internal sealed record PersonaScope(PersonaScopeKind Kind, string Name)
         return Global;
     }
 
-    /// <summary>The block heading, <c>Domain: &lt;label&gt;</c> or <c>Workstream: &lt;name&gt;</c>, without its <c>## </c>.</summary>
     public string Heading => Word + StructureWords.Separator + Name;
 
-    /// <summary>The structure word that names the scope's kind; null for the global scope.</summary>
     public string? Word => Kind switch
     {
         PersonaScopeKind.Workstream => StructureWords.Workstream,
@@ -91,7 +73,6 @@ internal sealed record PersonaScope(PersonaScopeKind Kind, string Name)
         _ => null,
     };
 
-    /// <summary>The scope a block heading names, as written; null when the heading does not name a domain or a workstream.</summary>
     internal static PersonaScope? OfHeading(string heading)
     {
         if (StructureWords.After(heading, StructureWords.Domain) is { } domain)

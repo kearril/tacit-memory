@@ -3,10 +3,7 @@ using ModelContextProtocol.Server;
 
 namespace TacitMemory.Host.Mcp;
 
-/// <summary>
-/// The argument names a call sent that its tool's input schema does not declare. The SDK drops such names while it binds
-/// the parameters, so they are read from the raw call. The schema is the only list of known names; values are never looked at.
-/// </summary>
+// The MCP SDK drops undeclared arguments during parameter binding, so inspect the raw call against the schema.
 internal static class UnknownArguments
 {
     public static IReadOnlyList<string> Of(RequestContext<CallToolRequestParams> request)

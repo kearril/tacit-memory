@@ -11,12 +11,6 @@ import { destinationAfterLogin, targetOf } from "./return-target";
 import { SessionContext } from "./session-context";
 import { LOGIN_PATH } from "../lib/routes";
 
-/**
- * The gate every page passes. It asks the service for the session first; a connection that is neither local nor logged
- * in goes to the login page, remembering where it was going, and a logged-in or local connection that opens the login
- * page goes on to its destination. A call that the service answers 401 (the session is gone) sends the user to the login
- * page in the same way.
- */
 export function RootLayout() {
   const location = useLocation();
   const navigate = useNavigate();

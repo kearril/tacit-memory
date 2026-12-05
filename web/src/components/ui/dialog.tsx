@@ -2,10 +2,6 @@ import * as React from "react";
 import { cn } from "cn";
 import { Dialog as DialogPrimitive } from "radix-ui";
 
-// Structure and behaviour follow shadcn/ui. The colours, sizes, layers and motion are the project's tokens (see
-// styles/tokens.css). A dialog holds a task of several steps, such as choosing and previewing; a yes-or-no question is an
-// alert dialog instead. It has no close cross: its footer says how to leave.
-
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />;
 }
@@ -18,10 +14,6 @@ function DialogClose({ ...props }: React.ComponentProps<typeof DialogPrimitive.C
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
 }
 
-/**
- * The dialog's panel over a scrim. With `locked`, neither the Escape key nor a click on the scrim closes it, for while the
- * task it started cannot be left.
- */
 function DialogContent({
   className,
   locked = false,

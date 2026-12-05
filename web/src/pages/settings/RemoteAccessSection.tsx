@@ -10,17 +10,7 @@ import { errorTextOf } from "../../i18n/messages";
 import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "../../components/ui/alert-dialog";
+import { ConfirmDialog } from "../../components/ui/alert-dialog";
 import { Label } from "../../components/ui/label";
 import { PasswordInput } from "../../components/ui/password-input";
 import { useToast } from "../../components/ui/toast-context";
@@ -32,20 +22,11 @@ interface PasswordValues {
   current: string;
 }
 
-/** What the card shows in an alert: a failure the service gave, or why the page did not ask it. */
 interface Notice {
   readonly title: string;
   readonly message: string;
 }
 
-/**
- * The remote access section of the settings page: first the access password (whether one is set, setting or changing it,
- * and clearing it from a local connection), which takes effect at once; then the extra listener, a setting saved
- * with the rest of the page, which needs the password first. The service's explanations for a refused field are shown beside that field; a success is shown
- * as a toast, and any other failure stays in the card as an alert. While an extra listener is configured the clear button
- * is unavailable: hovering or focusing it explains why, and clicking it (the only way on a touch screen) shows the same
- * explanation as an alert.
- */
 export function RemoteAccessSection({ form: settings }: { readonly form: SettingsForm }) {
   const dictionary = useDictionary();
   const text = dictionary.settings.access;
@@ -146,6 +127,7 @@ export function RemoteAccessSection({ form: settings }: { readonly form: Setting
                       : dictionary.access.setPassword}
                 </Button>
                 {session.local && session.passwordSet && blockingAddress !== null ? (
+                  // Use aria-disabled + click alert instead of disabled so touch users can still read the block reason.
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button
@@ -166,25 +148,19 @@ export function RemoteAccessSection({ form: settings }: { readonly form: Setting
                   </Tooltip>
                 ) : null}
                 {session.local && session.passwordSet && blockingAddress === null ? (
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
+                  <ConfirmDialog
+                    trigger={
                       <Button type="button" variant="outline" disabled={clear.isPending}>
                         {dictionary.access.clearPassword}
                       </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>{dictionary.access.clearTitle}</AlertDialogTitle>
-                        <AlertDialogDescription>{dictionary.access.clearBody}</AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>{dictionary.access.cancel}</AlertDialogCancel>
-                        <AlertDialogAction variant="destructive" onClick={() => clear.mutate()}>
-                          {dictionary.access.clearConfirm}
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
+                    }
+                    title={dictionary.access.clearTitle}
+                    body={dictionary.access.clearBody}
+                    cancel={dictionary.access.cancel}
+                    confirm={dictionary.access.clearConfirm}
+                    variant="destructive"
+                    onConfirm={() => clear.mutate()}
+                  />
                 ) : null}
               </div>
             }
@@ -214,7 +190,6 @@ export function RemoteAccessSection({ form: settings }: { readonly form: Setting
   );
 }
 
-/** The body of a set or change: a remote connection must give the current password, a local one does not. */
 function bodyFor(values: PasswordValues, local: boolean): AccessPasswordBody {
   return local ? { password: values.password } : { password: values.password, current: values.current };
 }
@@ -228,7 +203,6 @@ interface PasswordFieldProps {
   readonly error: string | undefined;
 }
 
-/** A password input as a row, its name on the left, the eye toggle inside it, and the service's explanation under it when refused. */
 function PasswordField({ id, label, placeholder, autoComplete, registration, error }: PasswordFieldProps) {
   const dictionary = useDictionary();
   const errorId = `${id}-error`;

@@ -5,16 +5,8 @@ using TacitMemory.Core.Workstreams;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The "Workstream proposal material" category of part B, computed without a model. It lists three things the agent drafts
-/// its workstream proposals from: the names that are not established yet (page folders and activity workstreams that
-/// <c>workstreams.md</c> does not write), the topic pages whose slugs share a prefix, and, as increments since the baseline,
-/// the activities since the baseline that have no workstream. Nothing here decides anything; the user confirms each
-/// proposal.
-/// </summary>
 internal static class WorkstreamProposals
 {
-    /// <summary>How many topic pages must share a first slug segment before that group is listed.</summary>
     private const int MinimumGroup = 3;
 
     public static async Task<ConsolidationSection> ProduceAsync(ConsolidationContext context, CancellationToken cancellationToken)
@@ -44,10 +36,6 @@ internal static class WorkstreamProposals
         return new ConsolidationSection(ConsolidationTitles.WorkstreamProposals, findings, Increments: unlabeled);
     }
 
-    /// <summary>
-    /// The number of pages in each workstream folder under <c>pages/</c>. The topics folder, invalid names and folders that hold
-    /// no page files are left out.
-    /// </summary>
     private static Dictionary<string, int> PageFolderCounts(string memory)
     {
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -68,10 +56,6 @@ internal static class WorkstreamProposals
         return counts;
     }
 
-    /// <summary>
-    /// The topic pages grouped by the first segment of their slug, for each group of at least three pages: the prefix the whole
-    /// group still shares, segment by segment, and the page IDs of the group.
-    /// </summary>
     private static List<string> PrefixGroups(string memory)
     {
         var lines = new List<string>();

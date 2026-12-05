@@ -6,7 +6,6 @@ using TacitMemory.Core;
 
 namespace TacitMemory.Host.Mcp;
 
-/// <summary>The memory tools. Each one hands its arguments to <see cref="ServiceTools"/>, which checks them.</summary>
 [McpServerToolType]
 internal sealed class MemoryTools(ServiceTools tools)
 {

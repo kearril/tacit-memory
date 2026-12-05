@@ -25,10 +25,6 @@ import {
   SettingsSection,
 } from "./fields";
 
-/**
- * The retrieval and judgment section: the three retrieval settings, then the four pairs of judgment thresholds as a small
- * table with the upper and the lower threshold side by side.
- */
 export function JudgmentSection({ form }: { readonly form: SettingsForm }) {
   const dictionary = useDictionary();
   const text = dictionary.settings.judgment;
@@ -80,16 +76,10 @@ export function JudgmentSection({ form }: { readonly form: SettingsForm }) {
 
 const BOUNDS = ["certain", "unlikely"] as const;
 
-/**
- * The four pairs of thresholds: one row each under the column heads. The heads give the defaults when every pair has the
- * same; a pair that differs from its default has the button that restores it.
- */
 function ThresholdTable({ form }: { readonly form: SettingsForm }) {
   const dictionary = useDictionary();
   const text = dictionary.settings.judgment;
-  // The names line up with the names of the rows above; the two inputs sit close, as one pair.
   const columns = "grid grid-cols-[minmax(0,var(--tk-size-setting-name))_minmax(0,1fr)] items-center gap-x-lg";
-  // Two inputs as wide together as one number input above, so the pair lines up with the rows.
   const pair =
     "grid grid-cols-[minmax(0,calc((var(--tk-size-tile)-var(--tk-space-sm))/2))_minmax(0,calc((var(--tk-size-tile)-var(--tk-space-sm))/2))_minmax(0,1fr)] items-center gap-x-sm";
   const shared = BOUNDS.map((bound) => {

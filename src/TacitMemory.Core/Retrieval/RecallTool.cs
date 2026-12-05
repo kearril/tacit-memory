@@ -8,68 +8,59 @@ using TacitMemory.Core.Tools;
 
 namespace TacitMemory.Core.Retrieval;
 
-/// <summary>
-/// The <c>recall</c> tool: reads one page by ID, reads the persona or its domain rules, returns a workstream's brief when given only a
-/// workstream, or searches pages and activities by full text and by vector, merges the two with reciprocal rank fusion, reranks the
-/// merged units and returns the best sections, merged per page. The persona is never searched. It never changes a file.
-/// </summary>
+internal enum RecallMode
+{
+    Persona,
+    Rules,
+    Brief,
+    Page,
+    Search,
+}
+
 internal sealed class RecallTool(TacitConfig config, MemoryIndex index, MemoryReader reader)
 {
-
-    /// <summary>The answer when nothing matches; also a plain result, not an error.</summary>
     public const string NoMemory = RecallPipeline.NoMemory;
 
-    /// <summary>Every parameter <c>recall</c> takes, in the order the next step lists them.</summary>
     private static readonly string[] Parameters = ["query", "page", "workstream", "from", "to", "kind", "domain"];
 
-    /// <summary>The next step when the call gave a parameter the schema does not declare.</summary>
     private static readonly string ParametersStep =
         $"Call recall again with only these parameters: {string.Join(", ", Parameters)}; give exactly one of query or page, unless kind is persona or rules.";
 
-    /// <summary>The next step for <c>kind=persona</c> or <c>kind=rules</c> when the call combined it with something it does not take.</summary>
-    private static readonly Dictionary<string, string> StructuredStep = new()
-    {
-        [ToolValues.RecallKinds.Persona] = "Call recall again with kind=persona alone to read the whole persona, or with page alone to read a page.",
-        [ToolValues.RecallKinds.Rules] = "Call recall again with kind=rules, and domain set to one domain label or left out for every domain.",
-    };
-
-    /// <summary>What a call asks for, decided from its parameters alone: <c>brief</c>, <c>page</c>, <c>persona</c>, <c>rules</c> or <c>search</c>.</summary>
-    public static string ModeOf(RecallRequest request)
+    public static RecallMode ModeOf(RecallRequest request)
     {
         var hasQuery = !string.IsNullOrWhiteSpace(request.Query);
         var hasPage = !string.IsNullOrWhiteSpace(request.Page);
-        if (request.Kind?.Trim() is ToolValues.RecallKinds.Persona or ToolValues.RecallKinds.Rules)
-            return request.Kind.Trim();
-        if (!hasQuery && !hasPage && !string.IsNullOrWhiteSpace(request.Workstream))
-            return Modes.Brief;
-        if (hasPage && !hasQuery && string.IsNullOrWhiteSpace(request.Domain))
-            return Modes.Page;
-        return Modes.Search;
+        return request.Kind?.Trim() switch
+        {
+            ToolValues.RecallKinds.Persona => RecallMode.Persona,
+            ToolValues.RecallKinds.Rules => RecallMode.Rules,
+            _ when !hasQuery && !hasPage && !string.IsNullOrWhiteSpace(request.Workstream) => RecallMode.Brief,
+            _ when hasPage && !hasQuery && string.IsNullOrWhiteSpace(request.Domain) => RecallMode.Page,
+            _ => RecallMode.Search,
+        };
     }
 
-    /// <summary>The modes of <see cref="ModeOf"/> that are not a kind.</summary>
-    public static class Modes
+    private static string ModeLabel(RecallMode mode) => mode switch
     {
-        public const string Brief = "brief";
-        public const string Page = "page";
-        public const string Search = "search";
-    }
+        RecallMode.Persona => ToolValues.RecallKinds.Persona,
+        RecallMode.Rules => ToolValues.RecallKinds.Rules,
+        RecallMode.Brief => "brief",
+        RecallMode.Page => "page",
+        RecallMode.Search => "search",
+        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null),
+    };
 
-    /// <summary>
-    /// What the log adds for a call: its mode, the filters given, and for a search its query, with each run of whitespace
-    /// as one space so the event stays on one line, and the number of results when the search ran.
-    /// </summary>
     public static string LogDetails(RecallRequest request, int? results, MemoryLanguage language)
     {
         var mode = ModeOf(request);
-        var details = new List<string> { LogMessages.RecallMode.Format(language, mode) };
+        var details = new List<string> { LogMessages.RecallMode.Format(language, ModeLabel(mode)) };
         var filters = new (string Name, string? Value)[]
         {
             ("workstream", request.Workstream), ("from", request.From), ("to", request.To), ("kind", request.Kind), ("domain", request.Domain),
         }.Where(filter => !string.IsNullOrWhiteSpace(filter.Value)).Select(filter => $"{filter.Name}={OneLine(filter.Value!)}").ToList();
         if (filters.Count > 0)
             details.Add(LogMessages.RecallFilters.Format(language, string.Join(' ', filters)));
-        if (mode == Modes.Search && !string.IsNullOrWhiteSpace(request.Query))
+        if (mode == RecallMode.Search && !string.IsNullOrWhiteSpace(request.Query))
             details.Add(LogMessages.RecallQuery.Format(language, OneLine(request.Query)));
         if (results is { } count)
             details.Add(LogMessages.RecallResults.Format(language, count));
@@ -80,17 +71,18 @@ internal sealed class RecallTool(TacitConfig config, MemoryIndex index, MemoryRe
 
     private static string OneLine(string text) => Whitespace.Replace(text.Trim(), " ");
 
-    /// <returns>The answer, and for a search that ran, how many results it shows.</returns>
     public async Task<(ToolResult Result, int? Results)> RunAsync(RecallRequest request, CancellationToken cancellationToken)
     {
         var unknown = ToolText.UnknownParameters(request.UnknownParameters);
         switch (ModeOf(request))
         {
-            case ToolValues.RecallKinds.Persona or ToolValues.RecallKinds.Rules:
-                return (ReadStructured(request, request.Kind!.Trim(), unknown), null);
-            case Modes.Brief:
+            case RecallMode.Persona:
+                return (ReadStructured(request, RecallMode.Persona, unknown), null);
+            case RecallMode.Rules:
+                return (ReadStructured(request, RecallMode.Rules, unknown), null);
+            case RecallMode.Brief:
                 return (WorkstreamBriefCall(request, unknown), null);
-            case Modes.Page:
+            case RecallMode.Page:
                 return (unknown.Count == 0 ? ReadPage(request.Page!) : ToolText.Refuse(unknown, ParametersStep), null);
         }
 
@@ -117,7 +109,6 @@ internal sealed class RecallTool(TacitConfig config, MemoryIndex index, MemoryRe
         return (ToolText.Ok(trace.Text), trace.Results.Count);
     }
 
-    /// <summary>A problem of the search request, as the agent reads it.</summary>
     private static string Describe(SearchProblem problem) => problem.Fault switch
     {
         SearchFault.DateInvalid => $"{problem.Parameter} {ToolText.Quote(problem.Given!)} must be a date written YYYY-MM-DD.",
@@ -126,26 +117,22 @@ internal sealed class RecallTool(TacitConfig config, MemoryIndex index, MemoryRe
         _ => $"Parameter {problem.Parameter} is not valid.",
     };
 
-    /// <summary>A whole page, with the date each section last changed.</summary>
     private ToolResult ReadPage(string raw)
     {
         if (!PageId.TryParse(raw, out var id, out var problem))
             return ToolText.Refuse(problem, "Call recall again with a valid page ID.");
         var read = reader.Page(id, Usage.Counted);
-        return read.Refusal ?? ToolText.Ok(PageTools.Format(id, read.Document!, index.SectionChanges(id), index.SupersededBy(id.ToString())));
+        return read.Refusal ?? ToolText.Ok(PageReading.Format(id, read.Document!, index.SectionChanges(id), index.SupersededBy(id.ToString())));
     }
 
-    /// <summary>
-    /// <c>kind=persona</c> and <c>kind=rules</c>: they read the persona directly, so they take neither a page nor a date or
-    /// workstream filter; <c>query</c> is ignored. <c>domain</c> goes only with <c>rules</c>.
-    /// </summary>
-    private ToolResult ReadStructured(RecallRequest request, string kind, List<string> unknown)
+    private ToolResult ReadStructured(RecallRequest request, RecallMode mode, List<string> unknown)
     {
+        var kind = ModeLabel(mode);
         var domain = string.IsNullOrWhiteSpace(request.Domain) ? null : request.Domain.Trim();
         var problems = new List<string>(unknown);
         if (!string.IsNullOrWhiteSpace(request.Page))
             problems.Add($"Parameter page cannot be combined with kind={kind}.");
-        if (domain is not null && kind == ToolValues.RecallKinds.Persona)
+        if (domain is not null && mode == RecallMode.Persona)
             problems.Add("Parameter domain applies only to kind=rules.");
         if (!string.IsNullOrWhiteSpace(request.Workstream))
             problems.Add($"Parameter workstream does not apply to kind={kind}.");
@@ -154,12 +141,16 @@ internal sealed class RecallTool(TacitConfig config, MemoryIndex index, MemoryRe
         if (!string.IsNullOrWhiteSpace(request.To))
             problems.Add($"Parameter to does not apply to kind={kind}.");
         if (problems.Count > 0)
-            return ToolText.Refuse(problems, unknown.Count > 0 ? ParametersStep : StructuredStep[kind]);
+        {
+            var step = mode == RecallMode.Persona
+                ? "Call recall again with kind=persona alone to read the whole persona, or with page alone to read a page."
+                : "Call recall again with kind=rules, and domain set to one domain label or left out for every domain.";
+            return ToolText.Refuse(problems, unknown.Count > 0 ? ParametersStep : step);
+        }
 
-        return kind == ToolValues.RecallKinds.Persona ? ReadPersona() : ReadRules(domain);
+        return mode == RecallMode.Persona ? ReadPersona() : ReadRules(domain);
     }
 
-    /// <summary>The whole persona with its short codes, or <see cref="NoMemory"/> when it holds no entry.</summary>
     private ToolResult ReadPersona()
     {
         if (PersonaDocument.Read(PersonaPath) is not { } persona)
@@ -167,10 +158,6 @@ internal sealed class RecallTool(TacitConfig config, MemoryIndex index, MemoryRe
         return ToolText.Ok(PersonaReading.Whole(persona) ?? NoMemory);
     }
 
-    /// <summary>
-    /// The rules of one domain, or of every domain in label order. A domain the persona does not hold is refused with the labels
-    /// it holds.
-    /// </summary>
     private ToolResult ReadRules(string? domain)
     {
         if (PersonaDocument.Read(PersonaPath) is not { } persona)
@@ -207,10 +194,6 @@ internal sealed class RecallTool(TacitConfig config, MemoryIndex index, MemoryRe
         $"{MemoryLayout.Persona} is not valid UTF-8, so it cannot be read.",
         $"Save {MemoryLayout.Persona} as UTF-8, then call recall again with the same kind.");
 
-    /// <summary>
-    /// <c>recall</c> with only <c>workstream</c>: the workstream's brief. It takes <c>from</c> and <c>to</c> as its date range, and
-    /// refuses <c>kind</c>, which has no meaning for a brief.
-    /// </summary>
     private ToolResult WorkstreamBriefCall(RecallRequest request, List<string> unknown)
     {
         var problems = new List<string>(unknown);

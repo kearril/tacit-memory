@@ -2,10 +2,6 @@ import * as React from "react";
 import { cn } from "cn";
 import { Popover as PopoverPrimitive } from "radix-ui";
 
-// Structure and behaviour follow shadcn/ui's popover: a panel that opens on a click of its trigger, so a pointer without
-// hover (a touch screen) and the keyboard reach it as well, and closes on a click outside or Escape. For explanations
-// longer than a tooltip carries.
-
 function Popover({ ...props }: React.ComponentProps<typeof PopoverPrimitive.Root>) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />;
 }

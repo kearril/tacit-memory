@@ -8,27 +8,16 @@ using TacitMemory.Core.Workstreams;
 
 namespace TacitMemory.Core.Retrieval;
 
-/// <summary>
-/// The workstream brief: what <c>recall</c> returns for a workstream alone. It opens with the workstream's background and recent
-/// line when it is established, then gathers the workstream's conventions (its workstream-scope
-/// persona entries), its open items (the leftovers of its work pages), a page index grouped by type, its last three
-/// activities and the latest weekly summary of a week it had activity in. The text is capped at <c>limits.brief</c>; only the
-/// page index is shortened, oldest entry first, and the omission is said. <see cref="Compose"/> counts a return for each page it
-/// lists; <see cref="Gather"/> returns the same parts whole and counts nothing. Neither changes a file.
-/// </summary>
 internal sealed class WorkstreamBrief(TacitConfig config, MemoryIndex index)
 {
-    /// <summary>How many activities the brief lists, newest first.</summary>
     private const int ListedActivities = 3;
 
-    /// <summary>The group headings of the page index, in the order the brief lists them.</summary>
     private const string DecisionsHeading = "Decisions";
     private const string IncidentsHeading = "Incidents";
     private const string WorkHeading = "Work";
     private const string EntitiesHeading = "Entities";
     private const string UntypedHeading = "Untyped";
 
-    /// <summary>The text of the brief <paramref name="parts"/> make, and the pages it lists.</summary>
     public (string Text, IReadOnlyList<PageId> Listed) Compose(Parts parts)
     {
         var limit = config.Limits.Brief;
@@ -50,9 +39,6 @@ internal sealed class WorkstreamBrief(TacitConfig config, MemoryIndex index)
         return (text, listed);
     }
 
-    /// <summary>
-    /// Everything the brief lists for <paramref name="workstream"/>, whole and in the brief's order; <c>null</c> when the workstream is not established and has no pages and no activities.
-    /// </summary>
     public Parts? Gather(string workstream, DateOnly? from, DateOnly? to)
     {
         var pages = PageEntries(workstream, from, to);
@@ -72,13 +58,10 @@ internal sealed class WorkstreamBrief(TacitConfig config, MemoryIndex index)
             LatestWeekSummary(activities));
     }
 
-    /// <summary>A page of the workstream as the brief sees it: its identifier, its document, its last changed date, its use count and the last day it was returned (yyyy-MM-dd).</summary>
     public sealed record Entry(PageId Id, PageDocument Document, DateOnly? Changed, long Uses, string? LastUse);
 
-    /// <summary>An open item: a work page and the non-blank lines of its leftovers.</summary>
     public sealed record OpenItem(PageId Id, IReadOnlyList<string> Lines);
 
-    /// <summary>Everything the brief lists, gathered before any of it is shortened.</summary>
     public sealed record Parts(
         string Workstream,
         string? Background,
@@ -90,10 +73,6 @@ internal sealed class WorkstreamBrief(TacitConfig config, MemoryIndex index)
         IReadOnlyList<RecentFile.Activity> Activities,
         Summary? Summary);
 
-    /// <summary>
-    /// The workstream's pages within the date range, newest first: by the latest date among their sections, then by how often
-    /// they were returned, then by identifier.
-    /// </summary>
     private List<Entry> PageEntries(string workstream, DateOnly? from, DateOnly? to)
     {
         var folder = MemoryLayout.Full(config.MemoryPath, MemoryLayout.WorkstreamPages(workstream));
@@ -123,12 +102,10 @@ internal sealed class WorkstreamBrief(TacitConfig config, MemoryIndex index)
             .ToList();
     }
 
-    /// <summary>A page is in range when its dates overlap the range, as the search filter compares them.</summary>
     private static bool InRange(PageHeader header, DateOnly? from, DateOnly? to) =>
         (from is null || (header.Last is { } last && last >= from))
         && (to is null || (header.First is { } first && first <= to));
 
-    /// <summary>The workstream's activities in the date range, in file order.</summary>
     private List<RecentFile.Activity> ActivitiesOf(string workstream, DateOnly? from, DateOnly? to)
     {
         return RecentFile.AllActivities(config.MemoryPath)
@@ -139,11 +116,9 @@ internal sealed class WorkstreamBrief(TacitConfig config, MemoryIndex index)
             .ToList();
     }
 
-    /// <summary>The workstream-scope block of the persona; <c>null</c> when it has none.</summary>
     private PersonaBlock? Conventions(string workstream) =>
         PersonaDocument.Read(MemoryLayout.Full(config.MemoryPath, MemoryLayout.Persona))?.BlockOf(new PersonaScope(PersonaScopeKind.Workstream, workstream));
 
-    /// <summary>The conventions as the brief lists them: each entry with its non-comment continuation lines.</summary>
     private static List<string> ConventionLines(PersonaBlock? block) =>
         block is null
             ? []
@@ -151,7 +126,6 @@ internal sealed class WorkstreamBrief(TacitConfig config, MemoryIndex index)
                 .SelectMany(item => new[] { "- " + item.Text }.Concat(item.ContinuationWithoutComments.Select(line => "  " + line.Trim())))
                 .ToList();
 
-    /// <summary>The non-blank lines of the "leftovers" section of each work page, in the page order.</summary>
     private static IReadOnlyList<OpenItem> OpenItems(IEnumerable<Entry> entries) =>
         entries
             .Where(entry => entry.Document.Header.Type == ToolValues.PageTypes.Work && entry.Document.Leftovers is not null)
@@ -159,12 +133,10 @@ internal sealed class WorkstreamBrief(TacitConfig config, MemoryIndex index)
             .Where(item => item.Lines.Count > 0)
             .ToList();
 
-    /// <summary>Whether a decision page is overturned: its <c>Overturned</c> section is not blank or another page supersedes it.</summary>
     private static bool IsOverturned(Entry entry, HashSet<string> superseded) =>
         entry.Document.Header.Type == ToolValues.PageTypes.Decision
         && (entry.Document.HasOverturnedSection || superseded.Contains(entry.Id.ToString()));
 
-    /// <summary>The group a page is listed under; a page with no valid type is untyped.</summary>
     private static string GroupOf(PageDocument document) => document.Header.Type switch
     {
         ToolValues.PageTypes.Decision => DecisionsHeading,
@@ -174,7 +146,6 @@ internal sealed class WorkstreamBrief(TacitConfig config, MemoryIndex index)
         _ => UntypedHeading,
     };
 
-    /// <summary>The latest week summary of a week in which the workstream had activity; null when none has one.</summary>
     private Summary? LatestWeekSummary(IReadOnlyList<RecentFile.Activity> activities)
     {
         var weeks = activities.Select(activity => SummaryLines.WeekOf(activity.Day).Label).ToHashSet(StringComparer.Ordinal);
@@ -193,7 +164,6 @@ internal sealed class WorkstreamBrief(TacitConfig config, MemoryIndex index)
         return latest;
     }
 
-    /// <summary>The brief as text. The page index keeps only the entries in <paramref name="shown"/>; <paramref name="omitted"/> says how many were left out.</summary>
     private static string Render(Parts parts, HashSet<Entry> shown, int omitted, int limit)
     {
         var header = $"Workstream brief: {parts.Workstream}";
@@ -228,7 +198,6 @@ internal sealed class WorkstreamBrief(TacitConfig config, MemoryIndex index)
         return string.Join("\n\n", blocks);
     }
 
-    /// <summary>The page index: one group per type that has a page shown, decisions first, with the overturned line under them.</summary>
     private static List<string> DirectoryLines(Parts parts, HashSet<Entry> shown)
     {
         var lines = new List<string>();
@@ -249,7 +218,6 @@ internal sealed class WorkstreamBrief(TacitConfig config, MemoryIndex index)
         return lines;
     }
 
-    /// <summary>One page's line: identifier, title, aliases and last changed date.</summary>
     private static string Describe(Entry entry)
     {
         var header = entry.Document.Header;
@@ -260,14 +228,9 @@ internal sealed class WorkstreamBrief(TacitConfig config, MemoryIndex index)
 
     private static string Block(string heading, IReadOnlyList<string> lines) => heading + "\n" + string.Join('\n', lines);
 
-    /// <summary>The non-blank lines of a section body, without their line breaks.</summary>
     private static List<string> Lines(string body) =>
         body.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Trim().Length > 0).ToList();
 
-    /// <summary>
-    /// Cuts the text to <paramref name="limit"/> characters when it is still longer, keeping its start and ending with a note.
-    /// Used only once the page index has nothing left to shorten.
-    /// </summary>
     private static string CutAtLimit(string text, int limit)
     {
         if (text.Length <= limit)

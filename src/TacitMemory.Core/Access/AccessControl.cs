@@ -9,33 +9,20 @@ using TacitMemory.Core.Logging;
 
 namespace TacitMemory.Core;
 
-/// <summary>A session the service issued: the cookie value, and the instant it stops being valid.</summary>
 public sealed record SessionGrant(string Value, DateTimeOffset Expires);
 
-/// <summary>
-/// The access password: whether one is set, setting, changing and clearing it, and the sessions a correct login issues.
-/// The state lives in <c>access.json</c> under <c>TACIT_HOME</c>, which is not configuration: it holds the password's salted
-/// PBKDF2 hash and the key that signs sessions. The file is read on every call, so every instance sees the same state.
-/// A missing or damaged file means no password; a damaged one is logged once when the instance is opened.
-/// </summary>
 public sealed class AccessControl
 {
-    /// <summary>The fewest characters an access password may have; counted as Unicode characters, not UTF-16 units.</summary>
     internal const int MinimumLength = 8;
 
-    /// <summary>How long a session lasts from the login that issued it. Sessions are not renewed by use.</summary>
     internal static readonly TimeSpan SessionLifetime = TimeSpan.FromDays(30);
 
-    /// <summary>The wrong passwords from one address that pause logins from it.</summary>
     internal const int FailuresAllowed = 5;
 
-    /// <summary>How long logins from an address wait after <see cref="FailuresAllowed"/> wrong passwords.</summary>
     internal static readonly TimeSpan LoginPause = TimeSpan.FromSeconds(60);
 
-    /// <summary>The most addresses whose wrong passwords are kept at once; the oldest are dropped beyond it.</summary>
     internal const int MaximumTrackedAddresses = 1024;
 
-    /// <summary>The name of the state file under <c>TACIT_HOME</c>.</summary>
     internal const string FileName = "access.json";
 
     private const int Iterations = 600_000;
@@ -62,7 +49,6 @@ public sealed class AccessControl
             _log.Record(LogLevel.Warning, AccessMessages.StateDamaged, _path);
     }
 
-    /// <summary>The addresses whose wrong passwords are kept now.</summary>
     internal int TrackedAddresses
     {
         get
@@ -72,15 +58,8 @@ public sealed class AccessControl
         }
     }
 
-    /// <summary>Whether an access password is set. A missing or damaged state file means it is not.</summary>
     public bool PasswordSet => ReadState() is not null;
 
-    /// <summary>
-    /// Checks <paramref name="password"/> against the set one and, when it is right, issues a session. A wrong password, or
-    /// no password at all, is refused and counted against <paramref name="peer"/>. After <see cref="FailuresAllowed"/> wrong
-    /// passwords in a row the address is paused for <see cref="LoginPause"/>, and its attempts are refused without a check.
-    /// </summary>
-    /// <exception cref="TacitException">The password is wrong, or logins from the address are paused.</exception>
     public SessionGrant Login(string password, IPAddress? peer)
     {
         var address = Address(peer);
@@ -92,16 +71,6 @@ public sealed class AccessControl
         return Issue(state);
     }
 
-    /// <summary>
-    /// Sets the access password, or changes it. A connection from this machine needs no current password. One from another
-    /// device must give the current one, which must be right. Every session issued before is invalid afterwards: the signing
-    /// key changes with the password. Returns the session of the caller, which only a remote caller needs.
-    /// </summary>
-    /// <param name="password">The new password, with its spaces; at least <see cref="MinimumLength"/> characters.</param>
-    /// <param name="current">The password in use now, given by a remote caller; ignored for a local one.</param>
-    /// <param name="local">Whether the request comes from this machine.</param>
-    /// <param name="peer">The address the request comes from; a remote caller's wrong current passwords are counted against it.</param>
-    /// <exception cref="TacitException">The current password is missing or wrong, logins from the address are paused, or the new one is too short.</exception>
     public SessionGrant SetPassword(string password, string? current, bool local, IPAddress? peer)
     {
         if (!local)
@@ -123,11 +92,6 @@ public sealed class AccessControl
         return Issue(state);
     }
 
-    /// <summary>
-    /// Clears the access password, so the state file is removed and no session is valid any more. Only a connection from
-    /// this machine may clear it, and only while <c>server.host</c> names no address that is not loopback.
-    /// </summary>
-    /// <exception cref="TacitException">The request is from another device, or an extra listener is configured.</exception>
     public void ClearPassword(bool local)
     {
         lock (_gate)
@@ -143,10 +107,6 @@ public sealed class AccessControl
         }
     }
 
-    /// <summary>
-    /// Whether <paramref name="value"/> is a session this service issued under the password now set, and has not expired.
-    /// A value that is malformed, altered, or signed under an earlier password is not.
-    /// </summary>
     public bool IsSession(string? value)
     {
         if (string.IsNullOrEmpty(value) || ReadState() is not { } state)
@@ -171,11 +131,7 @@ public sealed class AccessControl
         return new SessionGrant($"{expiry.ToString(CultureInfo.InvariantCulture)}.{Convert.ToHexString(Sign(state, expiry))}", expires);
     }
 
-    /// <summary>
-    /// Refuses an attempt from a paused address; otherwise counts the attempt as a failure before its password is checked.
-    /// Counting first, under the lock, keeps attempts that run at the same time from all being checked before any is counted.
-    /// A correct password takes its count back with <see cref="Forget"/>.
-    /// </summary>
+    // Count under the lock before verifying so concurrent attempts cannot all bypass the failure limit.
     private void Reserve(string address)
     {
         lock (_gate)
@@ -193,7 +149,6 @@ public sealed class AccessControl
         }
     }
 
-    /// <summary>Takes back the count of an address whose password was right.</summary>
     private void Forget(string address)
     {
         lock (_gate)
@@ -203,10 +158,6 @@ public sealed class AccessControl
         }
     }
 
-    /// <summary>
-    /// Drops the entries no longer needed: those whose pause has ended, and those whose last failure is at least a pause old.
-    /// Then the oldest entries go while more than <see cref="MaximumTrackedAddresses"/> remain. Every write does this under the lock.
-    /// </summary>
     private void Prune(DateTimeOffset now)
     {
         foreach (var (address, failures) in _failures.ToArray())
@@ -222,7 +173,6 @@ public sealed class AccessControl
     private TacitException WrongPassword() =>
         new(TacitError.PasswordWrong, AccessMessages.PasswordWrong.In(_config.Language));
 
-    /// <summary>The refusal of a login from a paused address; it says the whole seconds left, and carries them for <c>Retry-After</c>.</summary>
     private TacitException LoginLimited(TimeSpan remaining)
     {
         var seconds = (int)Math.Ceiling(remaining.TotalSeconds);
@@ -252,9 +202,6 @@ public sealed class AccessControl
         }
     }
 
-    /// <summary>
-    /// The state the file holds, decoded; <c>null</c> when the file is missing, cannot be read, or is not a complete state.
-    /// </summary>
     private State? ReadState()
     {
         if (!File.Exists(_path))
@@ -277,7 +224,6 @@ public sealed class AccessControl
         }
     }
 
-    /// <summary>The bytes of a base64 member when they decode to exactly <paramref name="length"/> bytes; otherwise <c>null</c>.</summary>
     private static byte[]? Decode(string base64, int length)
     {
         try
@@ -304,14 +250,10 @@ public sealed class AccessControl
 
     private static readonly JsonSerializerOptions StateJson = new(JsonSerializerDefaults.Web) { WriteIndented = true, TypeInfoResolver = CoreJson.Default };
 
-    /// <summary>The state as the file holds it. Each member is nullable, so a file missing one reads as no state, not as an exception.</summary>
+    // Nullable properties so a file missing any field decodes as no state instead of throwing.
     internal sealed record StoredState(string? PasswordHash, string? Salt, int? Iterations, string? SigningKey);
 
-    /// <summary>The decoded state: the password's hash and salt with their iterations, and the key that signs sessions.</summary>
     private sealed record State(byte[] Hash, byte[] Salt, int Iterations, byte[] Key);
 
-    /// <summary>
-    /// The wrong passwords counted from one address, when the last one was, and until when its logins are paused, if they are.
-    /// </summary>
     private sealed record Failures(int Count, DateTimeOffset LastFailure, DateTimeOffset? PausedUntil);
 }

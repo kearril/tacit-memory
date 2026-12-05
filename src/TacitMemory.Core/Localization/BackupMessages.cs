@@ -1,6 +1,5 @@
 namespace TacitMemory.Core.Localization;
 
-/// <summary>Human-facing text of the backups: the automatic, manual, safety and cloud backups, and the backup status lines.</summary>
 internal static class BackupMessages
 {
     public static readonly Localized BackupFailed = new(

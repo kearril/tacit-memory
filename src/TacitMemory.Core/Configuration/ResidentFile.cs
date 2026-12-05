@@ -3,26 +3,16 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Configuration;
 
-/// <summary>One section of the resident block: its heading in <c>resident.md</c>, the part it is, and its title in the block.</summary>
 internal sealed record ResidentSection(string Name, ResidentPart Part, string Title);
 
-/// <summary>
-/// <c>resident.md</c>: the shell paragraph and the guidance of the resident block. The text before the first
-/// <c>## </c> heading is the shell; the text under each heading in <see cref="Sections"/> is that section's guidance.
-/// Headings match exactly; the text is kept as written. A heading that is not one of the sections, or a
-/// repeated one, is refused.
-/// </summary>
 internal static class ResidentFile
 {
     public const int MaxLength = 1500;
 
-    /// <summary>The heading of the domain index section in <c>resident.md</c>.</summary>
     public const string SituationalRulesName = "situational_rules";
 
-    /// <summary>The heading of the workstreams section in <c>resident.md</c>.</summary>
     public const string WorkstreamsName = "workstreams";
 
-    /// <summary>The sections in block order. Everything that names a section takes its name and title from here.</summary>
     public static readonly ResidentSection[] Sections =
     [
         new(ToolValues.PersonaSections.RedLines, ResidentPart.RedLines, "Red lines"),
@@ -35,13 +25,9 @@ internal static class ResidentFile
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
-    /// <summary>Reads the file, or returns <c>null</c> when it is absent, so the built-in shell and guidance apply.</summary>
-    /// <exception cref="TacitException">The file is longer than <see cref="MaxLength"/>, or names a section wrongly.</exception>
     public static ResidentDocument? Load(string path, MemoryLanguage language) =>
         File.Exists(path) ? Parse(ReadText(path), path, language) : null;
 
-    /// <summary>A text written as <c>resident.md</c>, its line breaks as LF; <paramref name="path"/> names the file in a refusal.</summary>
-    /// <exception cref="TacitException">The text is longer than <see cref="MaxLength"/>, or names a section wrongly.</exception>
     public static ResidentDocument Parse(string text, string path, MemoryLanguage language)
     {
         if (text.Length > MaxLength)
@@ -83,15 +69,10 @@ internal static class ResidentFile
             Guidance(sections, ResidentPart.Workstreams));
     }
 
-    /// <summary>The file's length as the limit counts it: trailing blank lines included, line breaks as LF.</summary>
     public static int FileLength(string path) => ReadText(path).Length;
 
     private static string ReadText(string path) => File.ReadAllText(path, Utf8).ReplaceLineEndings("\n");
 
-    /// <summary>
-    /// The file form of a resident document: the shell, then each section that has guidance under its heading. Read
-    /// back by <see cref="Load"/> it gives the same document. No newline ends the text.
-    /// </summary>
     public static string Compose(ResidentDocument document)
     {
         var parts = new List<string>();
@@ -105,7 +86,6 @@ internal static class ResidentFile
         return string.Join("\n\n", parts);
     }
 
-    /// <summary>The guidance <c>resident.md</c> gives a section, or <c>null</c> when it gives none.</summary>
     public static string? GuidanceOf(ResidentDocument document, ResidentPart part) => part switch
     {
         ResidentPart.RedLines => document.RedLines,
@@ -120,7 +100,6 @@ internal static class ResidentFile
     private static string? Guidance(Dictionary<ResidentPart, List<string>> sections, ResidentPart part) =>
         sections.TryGetValue(part, out var lines) ? Joined(lines) : null;
 
-    /// <summary>The lines joined and trimmed, or <c>null</c> when nothing is left.</summary>
     private static string? Joined(List<string> lines) =>
         string.Join("\n", lines).Trim() is { Length: > 0 } text ? text : null;
 }

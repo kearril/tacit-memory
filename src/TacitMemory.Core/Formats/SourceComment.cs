@@ -3,12 +3,6 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Formats;
 
-/// <summary>
-/// The source comment of a persona entry, an activity or a page section: <c>&lt;!-- 2026-10-25 on dev-box quote「…」 --&gt;</c>,
-/// with the day, the machine or the quote left out when the comment has none. The machine is written on activities only. The
-/// structure words are English, matched ignoring case. A comment that names none of the three, or holds anything else, is not
-/// a source.
-/// </summary>
 internal static class SourceComment
 {
     private static readonly Regex Line = new(@"^\s*<!--\s*(?<inner>.*?)\s*-->\s*$", RegexOptions.CultureInvariant);
@@ -25,21 +19,15 @@ internal static class SourceComment
         $@"^{Regex.Escape(StructureWords.Quote)}「(?<quote>.*)」$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    /// <summary>The parts of a source comment; at least one is set.</summary>
-    /// <param name="Machine">The machine after <c>on</c>, as written; it may not be a valid machine name.</param>
     public sealed record Parts(string? Date, string? Machine, string? Quote)
     {
-        /// <summary>The source the comment records, or <c>null</c> when it has only a machine.</summary>
         public SourceView? Source => Date is null && Quote is null ? null : new SourceView(Date, Quote);
     }
 
-    /// <summary>Whether <paramref name="line"/> is a comment and nothing else, source or not.</summary>
     public static bool IsComment(string line) => Line.IsMatch(line);
 
-    /// <summary>The source <paramref name="line"/> records, or <c>null</c> when it is not a source comment.</summary>
     public static SourceView? Parse(string line) => PartsOf(line)?.Source;
 
-    /// <summary>The parts of <paramref name="line"/>, or <c>null</c> when it is not a source comment.</summary>
     public static Parts? PartsOf(string line)
     {
         var comment = Line.Match(line);
@@ -59,7 +47,6 @@ internal static class SourceComment
         return parts is { Date: null, Machine: null, Quote: null } ? null : parts;
     }
 
-    /// <summary>The comment line for <paramref name="parts"/>, indented to sit under a list entry.</summary>
     public static string Format(Parts parts)
     {
         var inner = new List<string>();
@@ -72,9 +59,6 @@ internal static class SourceComment
         return $"  <!-- {string.Join(' ', inner)} -->";
     }
 
-    /// <summary>
-    /// Every source comment in <paramref name="markdown"/>, on a line of its own or within one, each once, in order.
-    /// </summary>
     public static IReadOnlyList<SourceCommentView> In(string markdown) =>
         [.. Anywhere.Matches(markdown)
             .Select(match => (Comment: match.Value, Source: Parse(match.Value)))
@@ -82,10 +66,6 @@ internal static class SourceComment
             .DistinctBy(found => found.Comment)
             .Select(found => new SourceCommentView(found.Comment, found.Source!))];
 
-    /// <summary>
-    /// Continuation lines parted into the lines of the text and the sources, each in order. A comment that is not a source
-    /// is in neither, as the text an agent reads leaves every comment out.
-    /// </summary>
     public static (IReadOnlyList<string> Lines, IReadOnlyList<SourceView> Sources) Split(IEnumerable<string> continuation)
     {
         var lines = new List<string>();

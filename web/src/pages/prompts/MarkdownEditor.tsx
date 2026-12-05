@@ -7,11 +7,6 @@ import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
 import { lf } from "./editor";
 
-/**
- * The colours of the Markdown a prompt document is written in. Headings, the marks that shape the text, comments (which
- * are not sent to the agent), inline code and links each take a colour of their own; every colour is a design token, so
- * the dark theme has its own.
- */
 const promptHighlight = HighlightStyle.define([
   {
     tag: [tags.heading1, tags.heading2, tags.heading3, tags.heading4, tags.heading5, tags.heading6],
@@ -32,12 +27,9 @@ const promptHighlight = HighlightStyle.define([
   { tag: tags.quote, color: "var(--tk-color-ink-muted)", fontStyle: "italic" },
 ]);
 
-/**
- * The editor's look in the design tokens: the monospace font, a gutter of quiet line numbers, the least height of a
- * prompt editor, and no scrolling of its own, as it grows with its text. The frame and focus ring are the wrapper's.
- */
 const promptTheme = EditorView.theme({
   "&": { color: "var(--tk-color-ink)", backgroundColor: "transparent", fontSize: "var(--tk-font-size-sm)" },
+  // Focus ring is owned by the outer wrapper.
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": {
     fontFamily: "var(--tk-font-mono)",
@@ -63,19 +55,13 @@ const promptTheme = EditorView.theme({
   },
 });
 
-/** Whether the text can be typed into, as one setting that changes without a new editor. */
 function editable(readOnly: boolean) {
   return [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)];
 }
 
-/** Marks a change that came from `value`, which is not the user's typing and so is not reported back. */
+// Marks programmatic prop syncs so the updateListener does not echo them back to onChange.
 const fromValue = Annotation.define<boolean>();
 
-/**
- * The text of a prompt document in a Markdown editor: coloured by its syntax, numbered by line, growing with its text,
- * with undo. `value` is the text; a new one from outside (a discard, a reload) replaces what the editor holds, while
- * what the user types comes back through `onChange`. `focused` hands the editor to the keyboard when it turns true.
- */
 export default function MarkdownEditor({
   value,
   onChange,

@@ -6,17 +6,8 @@ using TacitMemory.Core.Pages;
 
 namespace TacitMemory.Core.Recent;
 
-/// <summary>
-/// The recent activity log: one Markdown file per month under <c>recent/</c>, with a <c>## yyyy-MM-dd</c> heading per
-/// day and one <c>- </c> line per activity. Adding an activity touches only its own lines; every other byte stays.
-/// </summary>
 internal static class RecentFile
 {
-    /// <summary>
-    /// Adds <paramref name="entry"/> under the day's heading, appending the heading at the end of the file when the day
-    /// has none. The entry goes after the day's last non-blank line, so it stays inside the day's block.
-    /// </summary>
-    /// <returns>The new text, and the index of the entry's first line in it.</returns>
     public static (string Text, int Line) Insert(string text, DateOnly day, IReadOnlyList<string> entry)
     {
         var cr = TextFile.CarriageReturnOf(text);
@@ -67,15 +58,8 @@ internal static class RecentFile
         return (string.Concat(lines.Select(line => line + "\n")), at);
     }
 
-    /// <summary>
-    /// The short code of the entry whose first line is <paramref name="line"/>. Codes are counted over every
-    /// <c>- </c> line in the file, in file order, with the source comments left out.
-    /// </summary>
     public static string CodeAt(string text, int line) => CodesByLine(text)[line];
 
-    /// <summary>
-    /// The short code of every <c>- </c> line, keyed by the line's index in the file. Summary lines take no code.
-    /// </summary>
     private static Dictionary<int, string> CodesByLine(string text)
     {
         var lines = text.Split('\n');
@@ -90,29 +74,13 @@ internal static class RecentFile
             .ToDictionary(item => item.Line, item => item.Code);
     }
 
-    /// <summary>One activity: a <c>- </c> line under a <c>## yyyy-MM-dd</c> heading.</summary>
-    /// <param name="Line">The line's index in the file.</param>
-    /// <param name="Day">The day of the heading the line sits under.</param>
-    /// <param name="Workstream">The activity's workstream, or <c>null</c> when the line has none.</param>
-    /// <param name="Body">The activity text without the <c>[workstream]</c> prefix.</param>
-    /// <param name="Code">The activity's short code, as <see cref="CodeAt"/> gives it.</param>
-    /// <param name="Machine">
-    /// The machine its source comment names, as written; <c>null</c> when it has none, as activities written before machines
-    /// were recorded do not.
-    /// </param>
     public sealed record Activity(int Line, DateOnly Day, string? Workstream, string Body, string Code, string? Machine)
     {
-        /// <summary>The activity's text with its <c>[workstream]</c> prefix in front, as the log shows it.</summary>
         public string Labeled => Label(Workstream) + Body;
 
-        /// <summary>The machine as agents read it after the date, <c>(dev-box) </c>, or nothing when it has none.</summary>
         public string MachineAfterDate => Machine is null ? "" : $"({Machine}) ";
     }
 
-    /// <summary>
-    /// The activities of a month file, in file order. Lines before the first day heading, under other headings, or with
-    /// an empty body are not activities.
-    /// </summary>
     public static List<Activity> Activities(string text)
     {
         var codes = CodesByLine(text);
@@ -140,16 +108,10 @@ internal static class RecentFile
         return result;
     }
 
-    /// <summary>Whether a file name is a month file of the activity log: <c>yyyy-MM.md</c>.</summary>
     public static bool IsMonthFileName(string name) => Regex.IsMatch(name, @"^[0-9]{4}-[0-9]{2}\.md$");
 
-    /// <summary>The <c>[workstream] </c> label in front of an activity's text, or nothing when it has no workstream.</summary>
     public static string Label(string? workstream) => workstream is null ? "" : $"[{workstream}] ";
 
-    /// <summary>
-    /// The month files of the activity log under <c>recent/</c>, as the relative and full path of each, in name order.
-    /// The workstreams file is not one. Empty when the folder is missing.
-    /// </summary>
     public static List<(string RelativePath, string FullPath)> MonthFiles(string memoryPath)
     {
         var folder = MemoryLayout.Full(memoryPath, MemoryLayout.Recent);
@@ -163,10 +125,6 @@ internal static class RecentFile
             .ToList();
     }
 
-    /// <summary>
-    /// Every activity of the activity log: the month files in name order, each in file order. A month file that cannot
-    /// be read as text is left out.
-    /// </summary>
     public static List<Activity> AllActivities(string memoryPath)
     {
         var activities = new List<Activity>();
@@ -179,7 +137,6 @@ internal static class RecentFile
         return activities;
     }
 
-    /// <summary>Splits a leading <c>[workstream] </c> label off an activity's text, when the label is a workstream name.</summary>
     private static (string? Workstream, string Body) SplitLabel(string content)
     {
         var close = content.IndexOf("] ", StringComparison.Ordinal);
@@ -188,16 +145,9 @@ internal static class RecentFile
         return (null, content.Trim());
     }
 
-    /// <summary>The activities recorded under <paramref name="day"/>'s heading, in file order.</summary>
     public static List<Activity> ActivitiesOn(string text, DateOnly day) =>
         Activities(text).Where(activity => activity.Day == day).ToList();
 
-    /// <summary>
-    /// Rewrites the entry whose first line is <paramref name="line"/> to <paramref name="entry"/> with the source comment
-    /// <paramref name="comment"/> under it, in place: the comment replaces the source comment the entry had, or goes right
-    /// under it when it had none. Every other line is kept byte for byte.
-    /// </summary>
-    /// <returns>The new text.</returns>
     public static string Replace(string text, int line, string entry, string comment)
     {
         var cr = TextFile.CarriageReturnOf(text);
@@ -208,7 +158,6 @@ internal static class RecentFile
         return string.Join('\n', lines);
     }
 
-    /// <summary>The parts of the source comment on line <paramref name="index"/>, when that line is an indented one.</summary>
     public static SourceComment.Parts? CommentAt(IReadOnlyList<string> lines, int index)
     {
         if (index >= lines.Count)

@@ -2,8 +2,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, CalendarDays, Check, ChevronDown, Pause, Radio, ScrollText, Search, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import type { ServiceLogDays, ServiceLogEntry, ServiceLogLevel } from "../../api/logs";
-import { LOGS_QUERY_KEY, useLogDay, useLogDays } from "../../api/logs";
+import {
+  LOGS_QUERY_KEY,
+  type ServiceLogDays,
+  type ServiceLogEntry,
+  type ServiceLogLevel,
+  useLogDay,
+  useLogDays,
+} from "../../api/logs";
 import { useDictionary, useSessionStatus } from "../../app/session-context";
 import { Button } from "../../components/ui/button";
 import { QueryFailed, QueryResult } from "../../components/query-result";
@@ -34,7 +40,6 @@ import {
   searchOf,
 } from "../../lib/routes";
 
-/** The colour of each level's code; a warning or an error also tints its whole row. */
 const LEVEL_STYLES: Readonly<
   Record<ServiceLogLevel, { readonly code: string; readonly row: string; readonly on: string }>
 > = {
@@ -43,12 +48,6 @@ const LEVEL_STYLES: Readonly<
   error: { code: "text-danger", row: "bg-danger-soft", on: "bg-danger-soft text-danger" },
 };
 
-/**
- * The logs page: one day of the service log, oldest event first, today unless the address names another day. The events
- * scroll in an area of their own inside the card, which keeps its height whatever the day holds. The filters live in the
- * address, so a link can carry them and a reload keeps them; changing them replaces the address rather than adding to the
- * history. The page heading is for screen readers only, as the sidebar already shows which page this is.
- */
 export function LogsPage() {
   const dictionary = useDictionary();
   const params = useParams();
@@ -103,10 +102,6 @@ export function LogsPage() {
   );
 }
 
-/**
- * The head of the card: the page's icon, the day shown, the switch that follows today's log (only on today: a past day's
- * file no longer changes), and the button that picks another day.
- */
 function LogHeader({
   days,
   date,
@@ -174,11 +169,6 @@ function LogHeader({
   );
 }
 
-/**
- * One day's events under the filters, or why there are none. While it follows today's log, new events are added at the
- * end. A reader at the end of the scrolling area is kept there; one who has scrolled up stays put, and a button at the
- * bottom of the area counts the new events the filters let through and takes the reader back down.
- */
 function LogDay({
   date,
   today,
@@ -315,15 +305,10 @@ function LogDay({
   );
 }
 
-/** Scrolls an area to its end; smoothly when asked, unless the system asks for reduced motion. */
 function scrollToEnd(area: HTMLElement, behavior: "instant" | "smooth") {
   area.scrollTo({ top: area.scrollHeight, behavior: scrollBehavior(behavior) });
 }
 
-/**
- * The filters: a switch for each level with how many events of the day it holds, the keyword, and how many events are
- * shown of all. The last level switched on cannot be switched off.
- */
 function FilterBar({
   entries,
   shown,
@@ -390,11 +375,6 @@ function FilterBar({
   );
 }
 
-/**
- * The events as a list. On a wide screen each sits on one line: its time, its level and the message, which wraps. On a
- * narrow one the time and level take a line and the message the line below. The lines a message carries (a list of
- * reasons, an exception) keep their breaks.
- */
 function EntryList({ entries, query }: { readonly entries: readonly ServiceLogEntry[]; readonly query: string }) {
   const levels = useDictionary().logs.levels;
   return (
@@ -429,7 +409,6 @@ function EntryList({ entries, query }: { readonly entries: readonly ServiceLogEn
   );
 }
 
-/** A day without a log file: it is past the days kept, or the service was not running. */
 function NoLog({ today, date }: { readonly today: string; readonly date: string }) {
   const text = useDictionary().logs;
   return (
@@ -442,7 +421,6 @@ function NoLog({ today, date }: { readonly today: string; readonly date: string 
   );
 }
 
-/** A day as the header shows it: the date with its weekday. */
 function dayLabel(day: string, locale: string): string {
   return dayText(day, locale, { year: "numeric", month: "long", day: "numeric", weekday: "short" });
 }

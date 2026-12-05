@@ -1,25 +1,19 @@
-import type { ActivityReport } from "../api/activity";
+import type { ActivityReport } from "../api/memory";
 import type { components } from "../api/schema";
 
 export type { ActivityReport };
-export type WorkstreamCount = components["schemas"]["WorkstreamCount"];
+type WorkstreamCount = components["schemas"]["WorkstreamCount"];
 
-/** One day of the window, with or without activities. */
 export interface HeatDay {
-  /** The day as `yyyy-MM-dd`. */
   readonly date: string;
   readonly total: number;
-  /** The count per workstream, most first, as the service gives it. */
   readonly workstreams: readonly WorkstreamCount[];
   readonly unlabeled: number;
-  /** Whether a consolidation happened that day. */
   readonly consolidated: boolean;
 }
 
-/** A shade of the heatmap: 0 is an empty cell, 1 to 4 ever more activities. */
 export type HeatLevel = 0 | 1 | 2 | 3 | 4;
 
-/** The background class of each shade, for every place that shades by the heatmap's colours. */
 export const HEAT_LEVEL_CLASS: Readonly<Record<HeatLevel, string>> = {
   0: "bg-heat-0",
   1: "bg-heat-1",
@@ -30,21 +24,15 @@ export const HEAT_LEVEL_CLASS: Readonly<Record<HeatLevel, string>> = {
 
 const MS_PER_DAY = 86_400_000;
 
-/** The day count since the epoch of a `yyyy-MM-dd` date, read as a calendar date with no time zone. */
 function dayNumber(date: string): number {
   const [year, month, day] = date.split("-").map(Number);
   return Date.UTC(year, month - 1, day) / MS_PER_DAY;
 }
 
-/** The `yyyy-MM-dd` date of a day count since the epoch. */
 function dateOf(number: number): string {
   return new Date(number * MS_PER_DAY).toISOString().slice(0, 10);
 }
 
-/**
- * Every day of the window, from its first day to today, in order. The service lists only the days with activities; the
- * others are filled in as empty days.
- */
 export function fillWindow(report: ActivityReport): HeatDay[] {
   const listed = new Map(report.days.map((day) => [day.day, day]));
   const consolidated = new Set(report.consolidationDays);
@@ -65,10 +53,6 @@ export function fillWindow(report: ActivityReport): HeatDay[] {
   return days;
 }
 
-/**
- * The calendar's columns: one per week, Monday to Sunday from top to bottom. The window starts on a Monday, so each column
- * is a whole week; the days after today in the last column are `null`, empty places with no cell.
- */
 export function calendarColumns(days: readonly HeatDay[]): (HeatDay | null)[][] {
   const columns: (HeatDay | null)[][] = [];
   for (let start = 0; start < days.length; start += 7) {
@@ -81,11 +65,7 @@ export function calendarColumns(days: readonly HeatDay[]): (HeatDay | null)[][] 
   return columns;
 }
 
-/**
- * The months to label above the calendar: the first column whose Monday falls in a new month carries that month's label.
- * The first column is labelled only when its Monday is within the first week of its month, so a label never sits over
- * a month that has barely started.
- */
+// Label column 0 only when its Monday falls in the first week of its month, avoiding a cramped partial-month label.
 export function monthLabels(columns: readonly (readonly (HeatDay | null)[])[]): { column: number; date: string }[] {
   const labels: { column: number; date: string }[] = [];
   columns.forEach((week, column) => {
@@ -102,7 +82,6 @@ export function monthLabels(columns: readonly (readonly (HeatDay | null)[])[]): 
   return labels;
 }
 
-/** The shade of a day: none; up to 2; up to 4; up to 7; 8 or more. */
 export function dayLevel(total: number): HeatLevel {
   if (total <= 0) return 0;
   if (total <= 2) return 1;
@@ -111,13 +90,10 @@ export function dayLevel(total: number): HeatLevel {
   return 4;
 }
 
-/** The four numbers under the heatmap. */
-export interface HeatStats {
+interface HeatStats {
   readonly total: number;
   readonly activeDays: number;
-  /** The most days in a row with activities, within the window. */
   readonly longestStreak: number;
-  /** The workstream with the most activities in the window, ties going to the name first in order; `null` when none has any. */
   readonly topWorkstream: WorkstreamCount | null;
 }
 

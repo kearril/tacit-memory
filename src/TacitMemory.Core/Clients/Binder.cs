@@ -7,14 +7,8 @@ using TacitMemory.Core.Skills;
 
 namespace TacitMemory.Core.Clients;
 
-/// <summary><c>connect</c>, <c>disconnect</c> and rendering the resident block into every bound context file.</summary>
 internal static class Binder
 {
-    /// <summary>
-    /// Binds a client. Every check runs before the first write, so a refusal changes no file: the name, the record of the
-    /// same name, that no file stands where the two folders go, the link names, the config and persona, and the markers of
-    /// the context file. Then the missing folders are created and named in the result, so the user can check the paths.
-    /// </summary>
     public static BindingResult Connect(TacitOptions options, ConnectRequest request)
     {
         var client = ClientName.Normalize(request.Client);
@@ -101,7 +95,6 @@ internal static class Binder
             [.. missingFolders.Select(missing => missing.Folder)]);
     }
 
-    /// <summary>The file that stands at <paramref name="folder"/> or at a folder above it, which keeps it from being made; null when none does.</summary>
     private static string? FileInTheWay(string folder)
     {
         for (var path = folder; path is not null; path = Path.GetDirectoryName(path))
@@ -114,11 +107,6 @@ internal static class Binder
         return null;
     }
 
-    /// <summary>
-    /// Unbinds a client: removes its resident block and the links that point at tacit, then its record. The paths come from
-    /// the record. A context file or skills folder that another binding still uses is kept and reported. A file or link that
-    /// is already gone is reported and skipped; the record is removed either way.
-    /// </summary>
     public static BindingResult Disconnect(TacitOptions options, string client)
     {
         var name = ClientName.Normalize(client);
@@ -170,8 +158,6 @@ internal static class Binder
         return new BindingResult(binding.ContextFile, null, report, [], [], []);
     }
 
-    /// <summary>Renders the current persona and <c>resident.md</c> into every context file listed in <c>bindings.json</c> right now.</summary>
-    /// <exception cref="TacitException"><c>bindings.json</c> cannot be read.</exception>
     public static IReadOnlyList<BlockRender> RenderAll(TacitOptions options, TacitConfig config, PromptDocuments prompts)
     {
         var language = config.Language;
@@ -213,8 +199,6 @@ internal static class Binder
 
     private static string PersonaPath(TacitConfig config) => MemoryLayout.Full(config.MemoryPath, MemoryLayout.Persona);
 
-    /// <summary>A path the user gave: <c>~</c> expanded and made absolute, the same rule the config's paths follow.</summary>
-    /// <exception cref="TacitException">The path is empty.</exception>
     private static string Absolute(string path, Localized what, TacitOptions options)
     {
         var language = ConfigLoader.LanguageOf(options);

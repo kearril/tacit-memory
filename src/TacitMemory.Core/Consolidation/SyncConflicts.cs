@@ -2,11 +2,6 @@ using TacitMemory.Core.Sync;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// Part A's sync category: while the sync of the memory repository is paused, what paused it and how to resume. A conflict
-/// comes with the steps that resolve it in the repository; unrelated histories and a restore come with the side to choose,
-/// which only the user decides.
-/// </summary>
 internal static class SyncConflicts
 {
     public static async Task<ConsolidationSection> ProduceAsync(ConsolidationContext context, SyncRecord? last, CancellationToken cancellationToken)

@@ -4,10 +4,6 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Backup;
 
-/// <summary>
-/// The preview of a restore: what the backup holds, what the restore replaces, and whether the backup's <c>config.yaml</c>
-/// loads when it would be restored. Nothing is changed; the backup's config is checked from a temporary copy.
-/// </summary>
 internal static class RestorePreviewBuilder
 {
     public static async Task<RestorePreview> BuildAsync(
@@ -51,10 +47,6 @@ internal static class RestorePreviewBuilder
 
     private static PreviewLine Plain(string text) => new(text, Replaces: false);
 
-    /// <summary>
-    /// The errors of the backup's <c>config.yaml</c> when it does not load, or <c>null</c>. Only the config's own errors
-    /// count here: the prompts are the live ones and are checked when the restore applies them.
-    /// </summary>
     private static string? ConfigProblem(TacitOptions options, RestoreArchive archive)
     {
         var copy = Path.Combine(Path.GetTempPath(), $"tacit-restore-config-{Guid.NewGuid():N}.yaml");

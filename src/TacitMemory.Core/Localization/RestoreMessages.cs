@@ -1,6 +1,5 @@
 namespace TacitMemory.Core.Localization;
 
-/// <summary>Human-facing text of a restore: the refusals of a backup that cannot be restored, the preview and the result.</summary>
 internal static class RestoreMessages
 {
     public static readonly Localized PathNotAbsolute = new(

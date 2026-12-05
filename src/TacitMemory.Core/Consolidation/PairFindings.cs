@@ -2,13 +2,8 @@ using TacitMemory.Core.Decisions;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>One unordered pair two items were found in: the first item and the second as they were first found, and the tier.</summary>
 internal sealed record PairFinding<T>(T First, T Second, Tier Tier);
 
-/// <summary>
-/// The pairs a category lists. A pair is unordered: it is listed once, in the order it was first found, at the tier of
-/// its surest answer. Items are told apart by <paramref name="keyOf"/>.
-/// </summary>
 internal sealed class PairFindings<T>(Func<T, string> keyOf)
 {
     private readonly List<PairFinding<T>> _pairs = [];

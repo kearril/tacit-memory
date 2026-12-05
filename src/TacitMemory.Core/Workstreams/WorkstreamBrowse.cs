@@ -8,10 +8,8 @@ using TacitMemory.Core.Retrieval;
 
 namespace TacitMemory.Core.Workstreams;
 
-/// <summary>The workstreams for the memory page: the list, and one workstream's brief whole and structured. Counts nothing.</summary>
 internal static class WorkstreamBrowse
 {
-    /// <summary>The order the brief lists the page types in; pages without a valid type come last.</summary>
     private static readonly PageType?[] GroupOrder = [PageType.Decision, PageType.Incident, PageType.Work, PageType.Entity, null];
 
     public static WorkstreamList List(TacitConfig config)
@@ -36,10 +34,6 @@ internal static class WorkstreamBrowse
             MemoryFileReport.Of(config, MemoryLayout.Workstreams));
     }
 
-    /// <summary>The brief of <paramref name="workstream"/>.</summary>
-    /// <exception cref="TacitException">
-    /// <see cref="TacitError.MemoryNotFound"/> when it is neither established nor used by a page or an activity.
-    /// </exception>
     public static WorkstreamBriefView Brief(TacitConfig config, MemoryReader reader, string workstream)
     {
         if (!PageId.IsWorkstreamName(workstream) || reader.Brief(workstream, null, null, Usage.NotCounted)?.Parts is not { } parts)
@@ -71,7 +65,6 @@ internal static class WorkstreamBrowse
     private static BriefPage Page(WorkstreamBrief.Entry entry) =>
         new(entry.Id.ToString(), entry.Document.Header.Title, entry.Document.Header.Aliases, entry.Changed is { } changed ? Day(changed) : null, entry.Uses, entry.LastUse);
 
-    /// <summary>The number of page files in each workstream folder; topics and folders that are not a workstream name are left out.</summary>
     private static Dictionary<string, int> PageCounts(string memoryPath)
     {
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);

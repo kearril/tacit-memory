@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { useActivity } from "../../api/activity";
+import { useActivity } from "../../api/memory";
 import { QueryResult } from "../../components/query-result";
 import { useDictionary, useSessionStatus } from "../../app/session-context";
 import { Alert, AlertDescription } from "../../components/ui/alert";
@@ -19,18 +19,10 @@ import {
 } from "../../lib/heatmap";
 import { activityPathOf } from "../../lib/routes";
 
-/** A `yyyy-MM-dd` date as the interface shows it: month, day and weekday, in the memory language. */
 function dateText(date: string, locale: string): string {
   return dayText(date, locale, { month: "long", day: "numeric", weekday: "short" });
 }
 
-/**
- * The memory activity card, in three compact rows: the title with the four numbers of the window; a calendar of the last
- * year in the manner of GitHub's contribution graph, one column per week and one cell per day across the whole width,
- * shaded by how many activities the day has, with the consolidation days marked; and one line with the activities of the
- * day in view beside the legend. Hovering or focusing a cell puts that day in view; the arrow keys move between days.
- * Clicking a day with activities opens it in the memory page's activity view.
- */
 export function HeatmapCard({ className }: { readonly className: string }) {
   const dictionary = useDictionary();
   const text = dictionary.dashboard.activity;
@@ -91,7 +83,6 @@ function Heatmap({
   const cells = useRef(new Map<number, HTMLButtonElement>());
   const shown = days[hovered ?? Math.min(selected, days.length - 1)];
 
-  // Up and down move by a day, left and right by a week; Home and End go to the first and the last day.
   const onKeyDown = (event: KeyboardEvent) => {
     const step: Record<string, number> = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 };
     let next: number | null = null;
@@ -219,10 +210,6 @@ function Heatmap({
   );
 }
 
-/**
- * The activities of the day in view, on one line of fixed height so that moving over the cells never moves the card: the
- * date, the total, the consolidation mark, and the count per workstream with the unlabeled ones last.
- */
 function DayDetail({ day, locale }: { readonly day: HeatDay; readonly locale: string }) {
   const text = useDictionary().dashboard.activity;
   const rows = [
@@ -255,7 +242,6 @@ function DayDetail({ day, locale }: { readonly day: HeatDay; readonly locale: st
   );
 }
 
-/** One number of the window, inline: its label, then its value. */
 function Stat({ label, value, note }: { readonly label: string; readonly value: string; readonly note?: string }) {
   return (
     <div className="flex items-baseline gap-xs whitespace-nowrap">
@@ -268,7 +254,6 @@ function Stat({ label, value, note }: { readonly label: string; readonly value: 
   );
 }
 
-/** The legend: the five shades from less to more, and the mark of a consolidation day. */
 function Legend() {
   const text = useDictionary().dashboard.activity;
   return (
@@ -288,7 +273,6 @@ function Legend() {
   );
 }
 
-/** A cell-like tile carrying the consolidation mark, for the legend and the day's badge. */
 function ConsolidationTile({ className }: { readonly className: string }) {
   return <span aria-hidden className={`consolidation-mark shrink-0 rounded-xs bg-heat-2 ${className}`} />;
 }

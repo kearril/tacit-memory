@@ -3,22 +3,12 @@ using System.Text.Json.Serialization;
 
 namespace TacitMemory.Core.Models;
 
-/// <summary>
-/// The reranker. By the generic protocol, Cohere/Jina Rerank: <c>model</c>, <c>query</c> and <c>documents</c> go to the
-/// configured URL, and <c>results[].index</c> and <c>results[].relevance_score</c> come back. Cloudflare Workers AI takes
-/// <c>query</c> and <c>contexts[].text</c> with no model name, and answers <c>result.response[].id</c> and
-/// <c>score</c> inside its envelope. Either way every document gets exactly one score.
-/// </summary>
 internal sealed class RerankerModel(ModelClient client, ModelConfig? config, ModelHealth health)
 {
-    /// <summary>Whether the model is configured. An unconfigured model is never called and never cools down.</summary>
     public bool Configured => config is not null;
 
     public ModelHealth Health => health;
 
-    /// <summary>
-    /// The probe's one request: a fixed English query and two documents, scored and read as <see cref="ScoreAsync"/> reads them.
-    /// </summary>
     public static Task<ProbeResult> ProbeAsync(ModelProbe probe, ModelConfig settings, CancellationToken cancellationToken) =>
         probe.SendAsync(
             ModelRole.Reranker,
@@ -26,10 +16,6 @@ internal sealed class RerankerModel(ModelClient client, ModelConfig? config, Mod
             (response, token) => ReadScoresAsync(settings.Provider, response, ProbeInputs.RerankDocuments.Count, token),
             cancellationToken);
 
-    /// <summary>
-    /// One relevance score per document in input order, or <c>null</c> when the model is not configured, cannot be reached or
-    /// answers wrongly. An unconfigured model answers at once, without a request.
-    /// </summary>
     public async Task<double[]?> ScoreAsync(string query, IReadOnlyList<string> documents, CancellationToken cancellationToken)
     {
         if (documents.Count == 0)
@@ -62,10 +48,6 @@ internal sealed class RerankerModel(ModelClient client, ModelConfig? config, Mod
         return Scores((body?.Results ?? []).Select(item => (item?.Index, item?.RelevanceScore)), count);
     }
 
-    /// <summary>
-    /// One score per document, each document named by exactly one index in range. A missing, repeated or out-of-range
-    /// index, or a missing score, is a wrong answer.
-    /// </summary>
     private static double[]? Scores(IEnumerable<(int? Index, double? Score)> items, int count)
     {
         var scores = new double[count];

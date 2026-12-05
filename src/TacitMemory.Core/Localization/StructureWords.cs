@@ -1,10 +1,5 @@
 namespace TacitMemory.Core.Localization;
 
-/// <summary>
-/// The fixed words that give memory files and <c>rules.md</c> their structure. They are English whatever the memory
-/// language, so a memory has the same format on every machine; only the content is written in the memory language.
-/// Parsers accept these forms only: a word written in another language is content.
-/// </summary>
 internal static class StructureWords
 {
     public const string RedLines = "Red lines";
@@ -31,16 +26,10 @@ internal static class StructureWords
     public const string Machine = "Machine";
     public const string On = "on";
 
-    /// <summary>What follows a structure word before its value: <c>## Domain: db-migration</c>, <c>Trigger: …</c>.</summary>
     public const string Separator = ": ";
 
-    /// <summary>Whether a heading or name is <paramref name="word"/>, ignoring case.</summary>
     public static bool Is(string text, string word) => string.Equals(text, word, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// The text after <paramref name="word"/> and its colon, trimmed; null when the line does not start with the word,
-    /// ignoring case, followed by a colon. Spaces may come between the word and the colon.
-    /// </summary>
     public static string? After(string line, string word)
     {
         if (!line.StartsWith(word, StringComparison.OrdinalIgnoreCase))
@@ -49,6 +38,5 @@ internal static class StructureWords
         return rest.StartsWith(':') ? rest[1..].Trim() : null;
     }
 
-    /// <summary>A field line as written: the word, the separator, then the value.</summary>
     public static string Field(string word, string value) => word + Separator + value;
 }

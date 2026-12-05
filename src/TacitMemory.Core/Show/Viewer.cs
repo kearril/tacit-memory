@@ -8,11 +8,6 @@ using TacitMemory.Core.Skills;
 
 namespace TacitMemory.Core.Show;
 
-/// <summary>
-/// What <c>tacit show</c> prints. It reads the sources the service reads, so the output is what a session would receive
-/// (except the runtime status). Loading the config may create <c>prompts/</c>, as the service does at startup; nothing else
-/// is written.
-/// </summary>
 internal static class Viewer
 {
     private static readonly Localized SourceCode = new("代码", "code");
@@ -69,7 +64,6 @@ internal static class Viewer
         "Tool descriptions (source: code, the tool definitions in TacitMemory.Host): {0}");
     private static readonly Localized ToolParameters = new("参数：", "Parameters:");
 
-    /// <summary>The built-in text alone, for the targets that have one. A memory command has no file that replaces it, so it has none.</summary>
     public static ShowResult Default(ShowTarget target) => target switch
     {
         ShowTarget.Instructions => Bare(ShowSource.BuiltInDefault, PromptFiles.DefaultText(PromptName.Instructions)),
@@ -94,7 +88,6 @@ internal static class Viewer
         };
     }
 
-    /// <summary>Each tool with its parameters, in the language of the memory.</summary>
     public static ShowResult Tools(MemoryLanguage language, IReadOnlyList<ToolDescription> tools)
     {
         var body = new StringBuilder();
@@ -158,7 +151,6 @@ internal static class Viewer
         };
     }
 
-    /// <summary>The name a part has in <c>tacit show</c>'s output.</summary>
     private static string KeyOf(InstructionPart part) => part switch
     {
         InstructionPart.Opening => "opening",
@@ -179,7 +171,6 @@ internal static class Viewer
         _ => throw new ArgumentOutOfRangeException(nameof(part), part, null),
     };
 
-    /// <summary>The recording criteria in the form of <c>rules.md</c>, with their source and the item count of each section.</summary>
     private static ShowResult Rules(TacitOptions options, TacitConfig config)
     {
         var language = config.Language;
@@ -242,7 +233,6 @@ internal static class Viewer
         return new ShowResult(heading + "\n\n" + text, [new ShowPart(name, ShowSource.Code, null, text)]);
     }
 
-    /// <summary>A part under its label, its source and its length; an empty part says so.</summary>
     private static string Section(MemoryLanguage language, string label, ShowPart part)
     {
         var body = new StringBuilder(SourceLine.Format(language, label, SourceText(language, part.Source, part.Path), part.Length));

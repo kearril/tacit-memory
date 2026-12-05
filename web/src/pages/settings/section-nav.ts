@@ -1,8 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { type SectionId, sectionIdOf, SECTIONS } from "../../lib/routes";
 
-/** What the sidebar's list of settings sections shows: the section being read, and how many problems each section has. */
-export interface SectionNav {
+interface SectionNav {
   readonly active: SectionId | null;
   readonly problems: Partial<Record<SectionId, number>>;
 }
@@ -22,7 +21,6 @@ function sameCounts(a: SectionNav["problems"], b: SectionNav["problems"]): boole
   return SECTIONS.every((section) => (a[section] ?? 0) === (b[section] ?? 0));
 }
 
-/** The sections' state as the settings page last published it; the sidebar reads it. */
 export function useSectionNav(): SectionNav {
   return useSyncExternalStore(
     (listener) => {
@@ -33,7 +31,6 @@ export function useSectionNav(): SectionNav {
   );
 }
 
-/** Publishes how many problems each section has while the settings page shows them. */
 export function usePublishProblems(problems: SectionNav["problems"]) {
   useEffect(() => {
     publish({ ...state, problems });
@@ -41,10 +38,6 @@ export function usePublishProblems(problems: SectionNav["problems"]) {
   useEffect(() => () => publish({ active: null, problems: {} }), []);
 }
 
-/**
- * Follows which section is being read while the page scrolls: the last one whose top has passed a line near the top of
- * the window, or the last section once the page is scrolled to its end.
- */
 export function useScrollSpy(ready: boolean) {
   useEffect(() => {
     if (!ready) {

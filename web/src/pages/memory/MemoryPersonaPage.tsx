@@ -32,12 +32,6 @@ import {
 import { PersonaEntryCard, SCOPE_ICONS, SECTION_ICONS, ScopeChip } from "./PersonaSections";
 import { CANDIDATES_ANCHOR, scopeParams } from "../../lib/routes";
 
-/**
- * The persona view of the memory page, in a reading column, by section: a card for each of the four sections holding
- * the entries of every scope, each marked with its scope. A sticky bar of scopes above narrows the view to one, kept in
- * the address. The candidates follow, with a switch to the rejection list, and the two files' paths close the page.
- * What a file holds in the wrong form is marked where it is; the rest reads as usual.
- */
 export function MemoryPersonaPage() {
   const dictionary = useDictionary();
   const persona = usePersona();
@@ -94,16 +88,11 @@ function PersonaView({ report }: { readonly report: PersonaReport }) {
   );
 }
 
-/**
- * Whether a problem of `persona.md` sits on no line an entry shown in the current scope has, so it is listed apart
- * rather than in place: a problem of another scope's entry stays in sight while that scope is not shown.
- */
 function unplaced(groups: readonly PersonaSectionRows[]): (problem: FileProblem) => boolean {
   const lines = new Set(groups.flatMap((group) => group.rows.map((row) => row.entry.line)));
   return (problem) => problem.line === null || !lines.has(problem.line);
 }
 
-/** The scopes as pills that wrap when they do not fit in a row: all, global, each domain, each workstream. */
 function ScopeBar({
   scopes,
   current,
@@ -159,7 +148,6 @@ function ScopePill({
   );
 }
 
-/** When the persona's scope is read: every session, a domain's trigger (or that it has none), one workstream. */
 function ScopeHint({ scope }: { readonly scope: PersonaScope }) {
   const text = useDictionary().memory.persona;
   if (scope.kind === "domain" && scope.trigger === null) {
@@ -176,7 +164,6 @@ function ScopeHint({ scope }: { readonly scope: PersonaScope }) {
   );
 }
 
-/** A section's card: its icon, name and count, then its entries, each with its scope unless one scope is shown. */
 function SectionCard({
   group,
   problems,
@@ -231,11 +218,6 @@ function SectionCard({
   );
 }
 
-/**
- * The candidates: each in a dashed box with its section, scope and a dot for each day it was said on above its text.
- * A switch in the head turns the card to the rejection list, which shows each record's words and marks the day of the
- * rejection.
- */
 function CandidatesCard({
   file,
   candidates,
@@ -248,7 +230,6 @@ function CandidatesCard({
   const text = useDictionary().memory.persona;
   const [view, setView] = useState<"waiting" | "rejected">("waiting");
   const listed = view === "waiting" ? candidates : rejected;
-  // Candidates waiting for review raise the card to a lead; with none it supports the sections.
   const waiting = candidates.length > 0;
   return (
     <Card
@@ -288,7 +269,6 @@ function CandidatesCard({
   );
 }
 
-/** One candidate: its section, scope and a dot per day above its text; with `quotes`, every record's words under it. */
 function CandidateRow({ candidate, quotes = false }: { readonly candidate: CandidateView; readonly quotes?: boolean }) {
   const text = useDictionary().memory.persona;
   const days = occurrenceDaysOf(candidate.occurrences);
@@ -326,7 +306,6 @@ function CandidateRow({ candidate, quotes = false }: { readonly candidate: Candi
   );
 }
 
-/** The section a candidate belongs to, with the section's icon. */
 function SectionBadge({ section }: { readonly section: PersonaSection }) {
   const text = useDictionary().memory.persona;
   const Icon = SECTION_ICONS[section];
@@ -338,7 +317,6 @@ function SectionBadge({ section }: { readonly section: PersonaSection }) {
   );
 }
 
-/** The scope a candidate goes into: global, or a workstream or domain by name, each with its icon. */
 function ScopeBadge({ scope }: { readonly scope: string }) {
   const text = useDictionary().memory.persona;
   const [kind, name] = scope.includes(":")

@@ -8,10 +8,6 @@ import type { Duration } from "../lib/format";
 
 type MemoryLanguage = components["schemas"]["MemoryLanguage"];
 
-/**
- * The text of the interface in Chinese. Its shape is the dictionary's type: every other language is checked against it,
- * so a dictionary that leaves a key out, adds one or takes other parameters does not compile.
- */
 export const zh = {
   appName: "TacitMemory",
   skipToContent: "跳至主内容",
@@ -31,12 +27,10 @@ export const zh = {
   logout: "退出登录",
   dismiss: "关闭",
   notifications: "通知（{hotkey}）",
-  /** The second line of the identity card under the machine's name: how this connection reaches the service. */
   connection: {
     local: "本机 · 免登录",
     remote: "远程访问 · 已登录",
   },
-  /** The sidebar's colour scheme switch and palette menu. */
   appearance: {
     label: "外观",
     palette: "调色盘",
@@ -49,18 +43,15 @@ export const zh = {
     github: "GitHub 仓库",
     updateAvailable: (version: string) => `发现新版本 v${version}`,
   },
-  /** What the date field says. */
   datePicker: {
     placeholder: "选择日期",
     previous: "上个月",
     next: "下个月",
     today: "今天",
     clear: "清除",
-    /** The weekdays from Monday. */
     weekdays: ["一", "二", "三", "四", "五", "六", "日"],
     month: (month: string) => `${month.slice(0, 4)} 年 ${Number(month.slice(5))} 月`,
   },
-  /** The toggle of a password or secret input, naming the input so two on one page are told apart. */
   showPassword: (label: string) => `显示${label}`,
   hidePassword: (label: string) => `隐藏${label}`,
   login: {
@@ -94,9 +85,7 @@ export const zh = {
       `额外监听（${address}）启用时不能清除密码。请先移除 config.yaml 中的 server.host 并重启服务。`,
   },
   prompts: {
-    /** The label of the list of documents in the sidebar. */
     documentsNav: "提示词文档",
-    /** Each document's name and the lines on where its text goes, what it holds and when a change takes effect. */
     documents: {
       instructions: {
         title: "核心规则",
@@ -134,26 +123,21 @@ export const zh = {
     builtIn: "内置默认",
     builtInNote: "没有这份文件，服务正在使用下面的内置文本。",
     customized: "已自定义",
-    /** The mark in the sidebar, and the title above the editor, of a document whose file the service does not run. */
     invalid: "有误",
     invalidTitle: "文件有误，服务正在使用上一版",
     invalidNote: "下面是文件现在的内容。改正后保存，或恢复默认，服务即改用新的内容。",
     customizedNote: (file: string) => `服务正在使用你的文件 prompts/${file}。`,
-    /** The name of the information button beside a document's title. */
     aboutLabel: (title: string) => `关于${title}`,
     residentSections: "允许的节名：",
     textLabel: (title: string) => `${title}的内容`,
-    /** What an empty editor shows: the built-in `skill.md` is empty. */
     empty: "（空）",
     loadFailed: "读取提示词失败",
     customize: "开始自定义",
     unsaved: "有未保存改动",
     save: "保存",
     saving: "保存中…",
-    /** After a save: the change reaches the agents with their next session. */
     saved: "已保存，下次会话生效。",
     restored: "已恢复默认，下次会话生效。",
-    /** Above what did not go as planned after a save, such as a resident block that could not be rendered again. */
     noticesTitle: "已保存，但存在提示",
     rejectedTitle: "保存被拒绝：内容不符合规则",
     saveFailed: "保存失败",
@@ -174,9 +158,7 @@ export const zh = {
     leaveTitle: "离开当前文档？",
     leaveBody: "未保存的改动将丢失。",
     leaveConfirm: "放弃并离开",
-    /** Above the problems the check finds in the text being edited, before any save. */
     problemsTitle: "当前内容不符合要求，保存会被拒绝",
-    /** The measure under the text: characters, the fixed part of the server instructions and what it leaves. */
     measure: {
       characters: (length: number, limit: number) => `${length} / ${limit} 字符`,
       fixedPart: (length: number, limit: number) => `服务端说明固定部分 ${length} / ${limit} 字符`,
@@ -188,10 +170,8 @@ export const zh = {
     },
   },
   logs: {
-    /** The label of the button that picks the day. */
     dateLabel: "选择日期",
     today: "今天",
-    /** Each level's three-letter code as the file writes it, and its name for screen readers and tooltips. */
     levels: {
       information: { code: "INF", name: "信息" },
       warning: { code: "WRN", name: "警告" },
@@ -228,9 +208,7 @@ export const zh = {
     sectionsNav: "设置的各节",
     problemsIn: (count: number) => `${count} 处问题`,
     loadFailed: "读取设置失败",
-    /** The title when `config.yaml` does not load, as when it was broken by hand or restored broken. */
     fileInvalid: "config.yaml 格式有误",
-    /** That the service runs on with the config it last loaded, and how to go on. */
     fileInvalidNote: "服务仍按上次有效配置运行；修复 config.yaml 后点击「重新读取」。",
     defaultValue: (value: string) => `默认 ${value}`,
     outOfRange: (min: string, max: string) => `须在 ${min} 到 ${max} 之间`,
@@ -342,7 +320,6 @@ export const zh = {
       offLine: (use: string) => `未启用 · ${use}`,
       noModel: "未填模型 ID",
       providers: { generic: "通用协议", cloudflare: "Cloudflare" },
-      /** What each protocol means for each model, in one line under the protocol. */
       protocols: {
         embedding: {
           generic: "OpenAI Embeddings 协议，填写完整接口 URL",
@@ -357,7 +334,6 @@ export const zh = {
           cloudflare: "System One 请求 + Workers AI result 响应格式",
         },
       },
-      /** An example of the URL for each model and protocol, shown as placeholder; empty for none. */
       urlExamples: {
         embedding: { generic: "https://api.openai.com/v1/embeddings", cloudflare: "" },
         reranker: {
@@ -665,13 +641,11 @@ export const zh = {
     },
   },
   memory: {
-    /** The five views under 记忆 in the sidebar, by their address segment. */
     views: { persona: "画像", workstreams: "主线", pages: "细节页", activity: "活动", search: "检索" },
     viewsNav: "记忆视图",
     search: {
       queryLabel: "查询",
       queryPlaceholder: "输入查询，预览 recall 返回与检索追踪",
-      /** The button that unfolds the conditions while the bar floats, with how many are set. */
       conditions: (count: number) => (count === 0 ? "条件" : `条件 · ${count}`),
       workstreamLabel: "主线",
       workstreamAll: "全部主线",
@@ -685,11 +659,8 @@ export const zh = {
       resultsTitle: (count: number) => `结果 · ${count}`,
       noResults: "无匹配结果（Agent 将收到 No relevant memory.）",
       unitsTitle: "检索单元去向",
-      /** The number of the result a unit became part of. */
       partOf: (number: number) => `属于第 ${number} 条结果`,
-      /** Lit rows scrolled out of their column, and the button that brings the first into view. */
       offscreen: { above: (count: number) => `上方还有 ${count} 个`, below: (count: number) => `下方还有 ${count} 个` },
-      /** The trace's funnel: what each step kept, then a bar of the units by fate. */
       funnel: {
         label: "检索漏斗",
         fullText: "全文",
@@ -717,7 +688,6 @@ export const zh = {
       notReranked: "未送 reranker",
       share: (percent: number) => `占全部单元的 ${percent}%`,
       none: "无",
-      /** How a unit or result is named: a page's title and aliases are its clue. */
       unitKinds: { clue: "线索", activity: "活动", summary: "汇总", week: "周", month: "月" },
       fullTextMethods: { phrase: "短语匹配", none: "没有可检索的文本" } satisfies Record<FullTextMethod, unknown>,
       timing: (method: string, embedding: string | null, reranker: string | null) =>
@@ -728,44 +698,32 @@ export const zh = {
         ]
           .filter((part) => part !== null)
           .join(" · "),
-      /** The three retrieval values a trace may replace for itself alone. */
       overrides: {
         title: "临时替换检索参数",
         help: "只对这次检索生效，不改配置。留空则用配置中的值。",
         labels: { minRerankScore: "最低 rerank 分数", topK: "topK", candidates: "候选数" },
-        /** The pill that opens the values, with how many are replaced. */
         pill: (replaced: number) => (replaced === 0 ? "参数" : `参数 · 已改 ${replaced}`),
         configured: (value: string) => `配置中为 ${value}`,
       },
-      /**
-       * A configured model that did not answer: why, in the interface language (`cooling` says it was skipped); the
-       * notes themselves are `recall`'s own, shown as the agent receives them.
-       */
       degraded: {
         title: "检索已降级",
         embedding: (cooling: boolean) => `嵌入模型：${cooling ? "冷却中" : "调用失败"}`,
         reranker: (cooling: boolean) => `reranker：${cooling ? "冷却中" : "调用失败"}`,
         notes: "Agent 收到的说明",
       },
-      /** The two ways to show the results: as cards, or as the text the agent receives. */
       view: { label: "结果的显示方式", cards: "卡片", raw: "Agent 看到的原文" },
       unfold: (count: number) => `展开其余 ${count} 个`,
     },
-    /** The small parts the memory views share. */
     parts: {
-      /** What a copied short code is called, in the copy button's label and its toast. */
       code: (code: string) => `短码 ${code}`,
-      /** What a copied file path is called. */
       path: "文件路径",
       quote: (words: string) => `原话「${words}」`,
-      /** The button that opens the user's words kept with an entry. */
       quoteToggle: "原话",
       pageTypes: { incident: "故障", decision: "决策", entity: "实体", work: "工作" } satisfies Record<
         PageType,
         unknown
       >,
       untyped: "无类型",
-      /** What the topic pages' workstream is called. */
       topics: "专题",
       uses: (count: number) => `召回 ${count} 次`,
       changed: (day: string) => `修改于 ${day}`,
@@ -782,14 +740,11 @@ export const zh = {
       noPages: "还没有细节页",
       noMatch: "没有符合条件的细节页",
       total: (count: number) => `共 ${count} 页`,
-      /** The filter bar's name, for screen readers. */
       filters: "筛选",
       columns: { type: "类型", title: "标题", workstream: "主线", changed: "修改", uses: "召回" },
-      /** The trail from the list to the page, for screen readers. */
       trail: "位置",
       notFound: "找不到这个细节页",
       contents: "小节",
-      /** The sections the service recognizes, which keep their English names in the file. */
       sectionNames: { lesson: "教训", overturned: "推翻记录", leftovers: "遗留" },
       noSections: "这一页没有小节",
       emptySection: "这一节是空的",
@@ -809,7 +764,6 @@ export const zh = {
       none: "暂无主线",
       pages: (count: number) => `${count} 页`,
       lastActivity: (day: string) => `最近活动 ${day}`,
-      /** The mini activity bar's label, for screen readers and the tooltip. */
       weeks: (count: number) => `近 ${count} 周的活动`,
       week: (monday: string, count: number) => `${monday} 起的一周：${count} 条`,
       pick: "选择主线查看简报。",
@@ -845,9 +799,7 @@ export const zh = {
       timeline: "活动时间线",
       empty: "这个月还没有活动",
       noMatch: "这个月没有这条主线的活动",
-      /** What an activity outside every workstream is marked with. */
       noWorkstream: "无主线",
-      /** The machine an activity was written on, as its hover text says. */
       machine: (name: string) => `写于 ${name}`,
       weekSummary: (label: string) => `周汇总 · ${label}`,
       monthSummary: (label: string) => `月汇总 · ${label}`,
@@ -866,7 +818,6 @@ export const zh = {
         components["schemas"]["PersonaSection"],
         unknown
       >,
-      /** A section whose heading is not one of the four; `null` for text before the first heading. */
       otherSection: (heading: string | null) =>
         heading === null ? "第一个标题之前的内容" : `无法识别的小节「${heading}」`,
       empty: "暂无条目",
@@ -877,7 +828,6 @@ export const zh = {
       noTrigger: "缺少触发描述",
       candidatesTitle: "画像候选",
       noCandidates: "暂无候选",
-      /** The two views of the candidates card: the candidates waiting, and the rejection list. */
       candidateViews: {
         label: "看待审的候选或拒绝列表",
         waiting: (count: number) => `待审 ${count}`,

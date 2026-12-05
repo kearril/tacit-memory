@@ -1,40 +1,34 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-/** Repository and release pages on GitHub. */
 export const REPOSITORY_URL = "https://github.com/kearril/tacit-memory";
 export const RELEASES_URL = `${REPOSITORY_URL}/releases`;
 const LATEST_RELEASE_API = "https://api.github.com/repos/kearril/tacit-memory/releases/latest";
 
-/** How long a cached release check stays fresh before another automatic check runs: 5 hours. */
-export const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 60 * 1000;
+const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 60 * 1000;
 
 const STORAGE_KEY = "tacit.updateCheck";
-export const UPDATE_CHECK_QUERY_KEY = ["update-check"] as const;
+const UPDATE_CHECK_QUERY_KEY = ["update-check"] as const;
 
-export interface ParsedSemver {
+interface ParsedSemver {
   readonly major: number;
   readonly minor: number;
   readonly patch: number;
   readonly prerelease: readonly string[];
 }
 
-export interface CachedRelease {
+interface CachedRelease {
   readonly checkedAt: number;
   readonly latestVersion: string | null;
   readonly releaseUrl: string | null;
 }
 
-export interface AvailableUpdate {
+interface AvailableUpdate {
   readonly version: string;
   readonly url: string;
 }
 
 const SEMVER_PATTERN = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/;
 
-/**
- * Parses a SemVer string with an optional leading `v` and optional `+build` metadata.
- * Returns `null` when the input is not a valid `major.minor.patch` version.
- */
 export function parseSemver(raw: string): ParsedSemver | null {
   const match = SEMVER_PATTERN.exec(raw.trim());
   if (match === null) {
@@ -50,7 +44,6 @@ export function parseSemver(raw: string): ParsedSemver | null {
   return { major, minor, patch, prerelease };
 }
 
-/** Compares two parsed SemVer values according to SemVer 2.0.0 precedence. */
 export function compareSemver(a: ParsedSemver, b: ParsedSemver): number {
   if (a.major !== b.major) return a.major - b.major;
   if (a.minor !== b.minor) return a.minor - b.minor;
@@ -79,16 +72,13 @@ export function compareSemver(a: ParsedSemver, b: ParsedSemver): number {
   return aPre.length - bPre.length;
 }
 
-/**
- * Whether `latestVersion` is a stable release strictly newer than `currentVersion`.
- * Development placeholder builds (`0.0.0`) and unparseable versions never prompt.
- */
 export function isNewerStableVersion(currentVersion: string, latestVersion: string): boolean {
   const current = parseSemver(currentVersion);
   const latest = parseSemver(latestVersion);
   if (current === null || latest === null) {
     return false;
   }
+  // Dev placeholder builds (0.0.0) never prompt for updates.
   if (current.major === 0 && current.minor === 0 && current.patch === 0) {
     return false;
   }
@@ -98,7 +88,6 @@ export function isNewerStableVersion(currentVersion: string, latestVersion: stri
   return compareSemver(latest, current) > 0;
 }
 
-/** Reads the cached release entry from browser storage, returning `null` if missing or malformed. */
 export function readCachedRelease(storage?: Storage): CachedRelease | null {
   try {
     const target = storage ?? window.localStorage;
@@ -116,13 +105,12 @@ export function readCachedRelease(storage?: Storage): CachedRelease | null {
   }
 }
 
-/** Persists a release check entry in browser storage; silently ignored when storage is unavailable. */
 export function writeCachedRelease(entry: CachedRelease, storage?: Storage): void {
   try {
     const target = storage ?? window.localStorage;
     target.setItem(STORAGE_KEY, JSON.stringify(entry));
   } catch {
-    // Storage may be disabled; in-memory query cache still keeps the result for this session.
+    // Storage may be disabled; the query cache still retains the result for this session.
   }
 }
 
@@ -133,7 +121,6 @@ interface GitHubLatestRelease {
   readonly prerelease?: unknown;
 }
 
-/** Fetches the latest stable release from GitHub. A 404 (no stable release yet) resolves to `null`. */
 export async function fetchLatestStableRelease(
   signal?: AbortSignal,
   fetchImpl: typeof fetch = fetch,
@@ -174,10 +161,6 @@ function resolveAvailable(
   return { version: cached.latestVersion, url: cached.releaseUrl ?? RELEASES_URL };
 }
 
-/**
- * Checks GitHub for a newer stable release at most once every 5 hours (cached in `localStorage`) and exposes a manual
- * `checkNow` trigger that bypasses the cache. Automatic checks fail silently so offline environments are never disturbed.
- */
 export function useUpdateCheck(currentVersion: string | null | undefined) {
   const queryClient = useQueryClient();
 

@@ -6,13 +6,6 @@ using TacitMemory.Host.Localization;
 
 namespace TacitMemory.Host.Web;
 
-/// <summary>
-/// The web interface: the files of the web directory under <c>/ui</c>, and <c>/</c> redirected to <c>/ui/</c>. Any connection
-/// may reach it; logging in is for the management API only. A path under <c>/ui</c> that names no file gets the entry page,
-/// except a path whose last segment has an extension, which gets a 404 so a missing script is not answered with HTML. A
-/// path that tries to leave the web directory is a 404. Without a built entry page every path under <c>/ui</c> gets the
-/// not-built text.
-/// </summary>
 internal static class WebInterface
 {
     private const string Prefix = "/ui";
@@ -24,7 +17,6 @@ internal static class WebInterface
 
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
 
-    /// <summary>Maps the web interface. <paramref name="webRoot"/> is the directory the built files are read from.</summary>
     public static void Map(WebApplication app, MemoryService service, string webRoot)
     {
         var root = Path.GetFullPath(webRoot).TrimEnd(Path.DirectorySeparatorChar);
@@ -70,6 +62,7 @@ internal static class WebInterface
                 await Serve(context, file, CacheControlFor(root, file, segments));
                 return;
             }
+            // Missing paths with a file extension return 404 so a missing script/asset is not answered with index.html.
             if (segments.Length > 0 && Path.HasExtension(segments[^1]))
             {
                 await NotFound(context);
@@ -79,11 +72,9 @@ internal static class WebInterface
         });
     }
 
-    /// <summary>A segment that names one entry in a folder: not empty, not <c>.</c> or <c>..</c>, and no separator or drive marker.</summary>
     private static bool IsPlainSegment(string segment) =>
         segment is not ("." or "..") && !segment.Contains('\\') && !segment.Contains('/') && !segment.Contains(':') && !segment.Contains('\0');
 
-    /// <summary>The file the segments name, when it exists inside the web directory; <c>null</c> otherwise.</summary>
     private static string? FileWithin(string root, string[] segments)
     {
         var full = Path.GetFullPath(Path.Combine([root, .. segments]));
@@ -93,10 +84,6 @@ internal static class WebInterface
         return File.Exists(full) ? full : null;
     }
 
-    /// <summary>
-    /// The entry page is never cached, whether it was asked for by name or served as the fallback. The hashed files under the
-    /// assets folder are cached for good; other files revalidate. The folder's name is matched without regard to letter case.
-    /// </summary>
     private static string CacheControlFor(string root, string file, string[] segments)
     {
         if (string.Equals(file, Path.Combine(root, EntryFile), StringComparison.OrdinalIgnoreCase))

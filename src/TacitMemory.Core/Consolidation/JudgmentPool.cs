@@ -1,38 +1,24 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using TacitMemory.Core.Configuration;
 using TacitMemory.Core.Decisions;
 using TacitMemory.Core.Index;
-using TacitMemory.Core.Models;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The choice judgments of the consolidation, shared by every consolidation of the service. At most <c>consolidation.maxConcurrency</c> of
-/// them run at once, each in one slot: its text is prepared (embedded and searched), then its question is answered from
-/// the judgment cache, or asked of the decision model and cached. The budget holds back only the asking: a judgment that
-/// holds a slot still reads the cache after the budget ran out, and a model that is cooling down or not configured is
-/// not called. Only the consolidation reads and writes the cache; the live judgments never do. A judgment that has started always
-/// runs to its end, so its answer is cached even when the consolidation that asked stopped waiting for it.
-/// </summary>
+// Started judgments always run to completion so their answers still reach the cache even after the budget expires.
 internal sealed class JudgmentPool(MemoryIndex index, ChoiceJudge judge, TimeProvider time, int maxConcurrency)
 {
     private readonly SemaphoreSlim _slots = new(maxConcurrency, maxConcurrency);
     private readonly Lock _gate = new();
     private readonly List<Task> _running = [];
 
-    /// <summary>
-    /// Starts the judgments of one consolidation. The persona and candidate entries the questions offer are brought up to date
-    /// here, once, while the consolidation holds the gate. The budget is started by the session, once every judgment is submitted.
-    /// </summary>
     public JudgmentSession Begin(CancellationToken cancellationToken)
     {
         judge.SyncPersonaEntries();
         return new(this, time, cancellationToken);
     }
 
-    /// <summary>Completes when every judgment started so far has finished, including those a consolidation stopped waiting for.</summary>
     public Task Completion
     {
         get
@@ -44,7 +30,6 @@ internal sealed class JudgmentPool(MemoryIndex index, ChoiceJudge judge, TimePro
         }
     }
 
-    /// <summary>Starts one judgment. It waits for a slot, and does not start at all when <paramref name="queue"/> is cancelled first.</summary>
     internal Task<JudgmentOutcome<T>> Start<T>(
         Func<CancellationToken, Task<PreparedChoice<T>>> prepare, Threshold threshold, CancellationToken queue)
     {
@@ -75,10 +60,9 @@ internal sealed class JudgmentPool(MemoryIndex index, ChoiceJudge judge, TimePro
         try
         {
             var prepared = await prepare(CancellationToken.None);
-            if (prepared.Unchecked is { } reason)
-                return JudgmentOutcome<T>.Unchecked(reason);
-            if (prepared.Question is not { } question)
-                return JudgmentOutcome<T>.NothingToAsk;
+            // TryReady rejects unconfigured decision models before AskAsync reads the cache so stale answers do not stand in for a removed model.
+            if (!judge.TryReady(prepared, out var question, out var shortcut))
+                return shortcut;
             return await AskAsync(question, threshold, queue);
         }
         finally
@@ -87,17 +71,10 @@ internal sealed class JudgmentPool(MemoryIndex index, ChoiceJudge judge, TimePro
         }
     }
 
-    /// <summary>
-    /// Answers the question when the decision model is configured: from the cache when it is there, otherwise by asking the
-    /// model, unless it is cooling down or the budget has run out. An unconfigured model answers nothing and the cache is not
-    /// read, so a cached answer never stands in for a model the config has removed.
-    /// </summary>
     private async Task<JudgmentOutcome<T>> AskAsync<T>(ChoiceQuestion<T> question, Threshold threshold, CancellationToken queue)
     {
         var choice = ChoiceJudge.Number(question);
         var cacheKey = CacheKey(choice.State, choice.Instructions, choice.Options);
-        if (!judge.Configured)
-            return JudgmentOutcome<T>.Unchecked(UncheckedReason.Unconfigured);
         var probabilities = index.CachedJudgment(cacheKey);
         if (probabilities is null)
         {
@@ -113,10 +90,6 @@ internal sealed class JudgmentPool(MemoryIndex index, ChoiceJudge judge, TimePro
         return choice.Outcome(probabilities, threshold);
     }
 
-    /// <summary>
-    /// The cache key of a question: the hash of its kind, its state, its instructions and every option's key and text,
-    /// in key order. The same question always has the same key, and a changed one never reads an old answer.
-    /// </summary>
     internal static string CacheKey(string state, string instructions, IReadOnlyDictionary<string, string> options)
     {
         var content = JsonSerializer.Serialize(
@@ -124,13 +97,61 @@ internal sealed class JudgmentPool(MemoryIndex index, ChoiceJudge judge, TimePro
                 "choice", state, instructions,
                 options.OrderBy(option => option.Key, StringComparer.Ordinal).Select(option => new[] { option.Key, option.Value }).ToArray()),
             CoreJson.Default.CacheKeyContent);
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
+        return ContentHash.Of(content);
     }
 
-    /// <summary>What a cache key hashes, as JSON with these member names in this order.</summary>
     internal sealed record CacheKeyContent(
         [property: JsonPropertyName("type")] string Type,
         [property: JsonPropertyName("state")] string State,
         [property: JsonPropertyName("instructions")] string Instructions,
         [property: JsonPropertyName("options")] string[][] Options);
+}
+
+internal sealed class JudgmentSession(JudgmentPool pool, TimeProvider time, CancellationToken cancellationToken) : IDisposable
+{
+    private readonly CancellationToken _request = cancellationToken;
+
+    private readonly CancellationTokenSource _queue = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+    private readonly CancellationTokenSource _ended = new();
+
+    private Task? _expired;
+
+    public bool BudgetRanOut { get; private set; }
+
+    public bool ModelUnavailable { get; private set; }
+
+    public Task<JudgmentOutcome<T>> Submit<T>(Func<CancellationToken, Task<PreparedChoice<T>>> prepare, Threshold threshold) =>
+        pool.Start(prepare, threshold, _queue.Token);
+
+    public void StartBudget(TimeSpan budget)
+    {
+        if (_expired is not null)
+            throw new InvalidOperationException("The budget of a consolidation is started once.");
+        _expired = Task.Delay(budget, time, _ended.Token).ContinueWith(_ => _queue.Cancel(), TaskScheduler.Default);
+    }
+
+    public async Task<JudgmentOutcome<T>> CollectAsync<T>(Task<JudgmentOutcome<T>> judgment)
+    {
+        var expired = _expired ?? throw new InvalidOperationException("The budget of a consolidation starts before its judgments are collected.");
+        _request.ThrowIfCancellationRequested();
+        if (!judgment.IsCompleted)
+            await Task.WhenAny(judgment, expired);
+        _request.ThrowIfCancellationRequested();
+        if (judgment.IsCompleted)
+        {
+            var outcome = await judgment;
+            if (outcome.Reason == UncheckedReason.ModelUnavailable)
+                ModelUnavailable = true;
+            return outcome;
+        }
+        BudgetRanOut = true;
+        return JudgmentOutcome<T>.Unchecked(UncheckedReason.Budget);
+    }
+
+    public void Dispose()
+    {
+        _ended.Cancel();
+        _queue.Cancel();
+    }
 }

@@ -52,7 +52,6 @@ import { requestOf } from "./search";
 import { graphOriginLabel, optionalScoreText, scoreText, type Segment, type SegmentFate, segmentsOf } from "./trace";
 import { activityPathOf, pagePathOf, type SearchFields, searchFieldsOf, searchParamsOf } from "../../lib/routes";
 
-/** Each fate's icon, colour and fold behaviour: the label beside it says the fate, so colour is never the only sign. */
 const FATE_STYLES: Readonly<
   Record<
     SegmentFate,
@@ -67,38 +66,20 @@ const FATE_STYLES: Readonly<
   beyondCandidates: { icon: Ban, text: "text-ink-muted", bar: "bg-heat-1", foldable: true },
 };
 
-/** How many units the two long segments show before the rest is unfolded. */
 const FOLDED_UNITS = 5;
-
-/** The three retrieval values a trace may replace. */
 const OVERRIDES = ["minRerankScore", "topK", "candidates"] as const;
-
-/** The conditions besides the query, counted on the button that unfolds them while the bar is stuck. */
 const CONDITIONS = ["workstream", "kind", "from", "to", ...OVERRIDES] as const;
-
-/** The columns of a unit row: what it is, then the two searches' ranks, the raw rerank score and the adjusted final score. */
 const UNIT_COLUMNS = "grid-cols-[minmax(0,1fr)_auto_auto_auto_auto]";
 
-/**
- * Whether the pointer itself moved: a page scrolled under a still pointer also reports it over a new row, which must not
- * take the light from the row it was scrolled to.
- */
+// Ignore synthetic pointermove events triggered when scrolling moves rows under a stationary cursor.
 function moved(event: PointerEvent<HTMLElement>): boolean {
   return event.movementX !== 0 || event.movementY !== 0;
 }
 
-/** The anchor of a fate's segment, for the funnel to jump to. */
 function fateAnchor(fate: SegmentFate): string {
   return `trace-fate-${fate}`;
 }
 
-/**
- * The search view of the memory page: a recall trace. The conditions live in the address: submitting the bar writes them
- * there, and an address with a query runs the trace at once, so a bookmark or a link repeats it. The conditions and,
- * after a search, its funnel float in a sticky bar over the page; the results the agent gets sit beside every retrieval
- * unit either search returned, grouped by what became of it, and hovering one lights up the other. The page scrolls as a
- * whole. A trace counts no return and changes no file.
- */
 export function MemorySearchPage() {
   const dictionary = useDictionary();
   const [search, setSearch] = useSearchParams();
@@ -119,7 +100,9 @@ export function MemorySearchPage() {
         onSubmit={(fields) => {
           const next = searchParamsOf(fields);
           if (next.toString() === search.toString()) {
-            void trace.refetch();
+            if (request !== null) {
+              void trace.refetch();
+            }
           } else {
             setSearch(next);
           }
@@ -130,7 +113,6 @@ export function MemorySearchPage() {
   );
 }
 
-/** What the page shows under the bar: the hint before a search, the failure, or the trace. */
 function TraceAnswer({ trace }: { readonly trace: ReturnType<typeof useRecallTrace> }) {
   const dictionary = useDictionary();
   const text = dictionary.memory.search;
@@ -148,12 +130,6 @@ function TraceAnswer({ trace }: { readonly trace: ReturnType<typeof useRecallTra
   return <TraceView report={trace.data} />;
 }
 
-/**
- * The search conditions in a sticky bar: the query and its button; the workstream, the kind, the dates and the button of
- * the retrieval values; then the funnel of the last search. Once the bar floats, the second row folds away behind a
- * button that counts the conditions set, so the bar keeps to the query and the funnel. The fields start from the address
- * and are sent to it on submit. The service's problems with the fields follow the rows.
- */
 function SearchBar({
   applied,
   busy,
@@ -188,7 +164,7 @@ function SearchBar({
     ["pages", text.kinds.pages],
     ["activities", text.kinds.activities],
   ];
-  const labels: Readonly<Record<string, string>> = {
+  const labels: Readonly<Record<keyof SearchFields, string>> = {
     query: text.queryLabel,
     workstream: text.workstreamLabel,
     kind: text.kindLabel,
@@ -196,6 +172,7 @@ function SearchBar({
     to: text.toLabel,
     ...text.overrides.labels,
   };
+  const labelByPath: ReadonlyMap<string, string> = new Map(Object.entries(labels));
   const set = CONDITIONS.filter((key) => fields[key].trim() !== "").length;
 
   return (
@@ -274,7 +251,7 @@ function SearchBar({
                         value={fields[key]}
                         aria-invalid={invalid(key)}
                         onValueChange={(value) => field(key, value)}
-                        text={{ ...dictionary.datePicker, placeholder: labels[key]! }}
+                        text={{ ...dictionary.datePicker, placeholder: labels[key] }}
                       />
                     </span>
                   ))}
@@ -289,13 +266,14 @@ function SearchBar({
             )}
             {problems.length === 0 ? null : (
               <ul className="grid gap-xs text-sm text-danger">
-                {problems.map((problem) => (
-                  <li key={`${problem.path}:${problem.message}`}>
-                    {labels[problem.path] === undefined
-                      ? problem.message
-                      : `${labels[problem.path]}：${problem.message}`}
-                  </li>
-                ))}
+                {problems.map((problem) => {
+                  const label = labelByPath.get(problem.path);
+                  return (
+                    <li key={`${problem.path}:${problem.message}`}>
+                      {label === undefined ? problem.message : `${label}：${problem.message}`}
+                    </li>
+                  );
+                })}
               </ul>
             )}
             {report === undefined ? null : <Funnel report={report} />}
@@ -306,11 +284,6 @@ function SearchBar({
   );
 }
 
-/**
- * The three retrieval values behind one pill that opens a panel: each value by name, its input with the configured value
- * as placeholder, and the configured value under one that replaces it; what replacing means closes the panel. The pill
- * counts the values replaced, in the warning colour, or turns to the danger colour when the service refused one.
- */
 function Overrides({
   fields,
   report,
@@ -369,10 +342,6 @@ function Overrides({
   );
 }
 
-/**
- * The funnel of a trace as one long pill: what each step kept, then under it the units by fate. The steps a unit can stop
- * at carry the colour of the fate of those that stopped there and jump to that segment.
- */
 function Funnel({ report }: { readonly report: RecallTraceReport }) {
   const text = useDictionary().memory.search;
   const segments = segmentsOf(report.units);
@@ -442,7 +411,6 @@ function Funnel({ report }: { readonly report: RecallTraceReport }) {
   );
 }
 
-/** A fate's name, with the threshold or candidate count it was decided by. */
 function fateTitleOf(
   segment: Segment,
   report: RecallTraceReport,
@@ -464,11 +432,6 @@ function fateTitleOf(
   }
 }
 
-/**
- * The answer of a trace: a note when a model did not answer, then the results and the units side by side, stacked below
- * the widest breakpoint. Hovering or focusing a result lights up the units it was made from, and a unit its result; the
- * light goes out when the pointer leaves both columns. Side by side, the results follow the page under the bar.
- */
 function TraceView({ report }: { readonly report: RecallTraceReport }) {
   const text = useDictionary().memory.search;
   const [lit, setLit] = useState<number | null>(null);
@@ -516,12 +479,6 @@ function TraceView({ report }: { readonly report: RecallTraceReport }) {
   );
 }
 
-/**
- * One column of the answer, in the page's own scroll. A sticky one, once the columns stand side by side, stays under the
- * bar while it is shorter than the window; a taller one scrolls along until its end shows, then stays. When lit rows sit
- * above the bar or below the window, a pill at that edge says how many and brings the nearest into view. The pills sit
- * on the side `toward` the other column, where the pointer comes in from it.
- */
 function Column({
   lit,
   sticky,
@@ -599,7 +556,6 @@ function Column({
   );
 }
 
-/** The results the agent gets, as cards or as the text itself, and how long the models took. */
 function ResultsCard({
   report,
   lit,
@@ -662,10 +618,6 @@ function ResultsCard({
   );
 }
 
-/**
- * One result in a dashed box: its number, the page's type or the activity's kind, its workstream and day, its short
- * code on hover or focus, then the page's title with the sections shown, or the activity's text.
- */
 function ResultItem({
   result,
   listed,
@@ -673,7 +625,6 @@ function ResultItem({
   onLight,
 }: {
   readonly result: TraceResult;
-  /** The page in the list, for its type; `undefined` until the list is read, or for a result that is not a page. */
   readonly listed: PageListItem | undefined;
   readonly lit: boolean;
   readonly onLight: (number: number | null) => void;
@@ -758,7 +709,6 @@ function ResultItem({
   );
 }
 
-/** Every retrieval unit by fate, in one table whose columns line up across the segments. */
 function UnitsCard({
   report,
   lit,
@@ -791,10 +741,6 @@ function UnitsCard({
   );
 }
 
-/**
- * One fate's segment: its name with icon, how many units met it and their share, then the units in fused order. Long
- * non-shown segments show their first few units and unfold the rest on request.
- */
 function SegmentBlock({
   segment,
   report,
@@ -858,10 +804,6 @@ function SegmentBlock({
   );
 }
 
-/**
- * One unit: the number of the result it became part of, what it is and where it comes from, then its full-text rank,
- * vector rank, raw reranker score and adjusted final score. Its whole text is its tooltip.
- */
 function UnitRow({
   unit,
   lit,
@@ -916,7 +858,6 @@ function UnitRow({
   );
 }
 
-/** A unit's name and the detail beside it: a page's section or clue, an activity's code and day, a summary's period. */
 function unitLabelOf(
   unit: TraceUnit,
   kinds: {

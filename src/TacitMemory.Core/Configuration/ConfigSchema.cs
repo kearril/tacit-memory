@@ -1,14 +1,9 @@
 namespace TacitMemory.Core.Configuration;
 
-/// <summary>
-/// What each key of <c>config.yaml</c> accepts and defaults to, as the settings page shows it, and where each secret comes
-/// from; all taken from the key table the loader also reads.
-/// </summary>
 internal static class ConfigSchema
 {
     public static IReadOnlyList<ConfigKey> Keys { get; } = [.. ConfigKeys.All.Select(entry => entry.Contract)];
 
-    /// <summary>The defaults in the file's shape: built-in thresholds included, models and the cloud backup absent.</summary>
     public static ConfigFile Defaults(TacitOptions options) => new()
     {
         Server = new ServerFile(ConfigKeys.Port.Default),
@@ -27,10 +22,6 @@ internal static class ConfigSchema
 
     private static ThresholdFile File(ThresholdKeys keys) => new(keys.Certain.Default, keys.Unlikely.Default);
 
-    /// <summary>
-    /// Where each secret of <paramref name="config"/> comes from: its variable when set, else the file; a secret whose model
-    /// or cloud backup is not configured follows its variable alone. The file's value goes with a secret that comes from it.
-    /// </summary>
     public static IReadOnlyList<SecretState> SecretStates(TacitConfig config, TacitOptions options)
     {
         var file = ConfigFile.From(config);

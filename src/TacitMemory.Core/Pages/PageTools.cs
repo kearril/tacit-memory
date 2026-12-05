@@ -1,21 +1,12 @@
-using System.Globalization;
-using System.Text;
 using TacitMemory.Core.Decisions;
-using TacitMemory.Core.Index;
-using TacitMemory.Core.Injection;
 using TacitMemory.Core.Logging;
 using TacitMemory.Core.Tools;
 
 namespace TacitMemory.Core.Pages;
 
-/// <summary>
-/// The detail page side of the memory tools: reading a page and the <c>write_page</c> operations. Callers serialize
-/// writes; this class assumes it runs one write at a time.
-/// </summary>
 internal sealed class PageTools(
     TacitOptions options, TacitConfig config, DuplicatePageCheck duplicates, MemoryWriter writer)
 {
-    /// <summary>The parameters each op takes; any other parameter given with an op is refused rather than ignored.</summary>
     private static readonly Dictionary<string, string[]> OpParameters = new()
     {
         [ToolValues.WritePageOps.Create] = ["title", "type", "aliases", "sections", "related", "supersedes", "confirm_no_secret"],
@@ -26,7 +17,6 @@ internal sealed class PageTools(
 
     private static readonly string Ops = string.Join(", ", OpParameters.Keys);
 
-    /// <summary>Every parameter <c>write_page</c> takes, listed when the op is missing or unknown.</summary>
     private static readonly string AllParameters = string.Join(", ", new[] { "op", "page" }.Concat(OpParameters.Values.SelectMany(taken => taken).Distinct()));
 
     public async Task<ToolResult> WriteAsync(WritePageRequest request, CancellationToken cancellationToken)
@@ -81,7 +71,7 @@ internal sealed class PageTools(
 
         if (File.Exists(PathOf(id)))
         {
-            var (existing, refusal) = Load(id);
+            var (existing, refusal) = PageReading.Load(config.MemoryPath, id);
             return refusal ?? ToolText.Refuse(
                 $"Page {id} already exists.",
                 "Update it instead: write_page op=upsert_section for a section, op=update_header for its title, aliases, related or supersedes pages.",
@@ -96,7 +86,7 @@ internal sealed class PageTools(
         var check = await duplicates.RunAsync(id, header, sections, cancellationToken);
         if (check.Duplicate is { } duplicate)
         {
-            var (existing, refusal) = Load(duplicate);
+            var (existing, refusal) = PageReading.Load(config.MemoryPath, duplicate);
             return refusal ?? ToolText.Refuse(
                 $"Page {duplicate} already records the same matter.",
                 $"Update {duplicate} instead (write_page op=upsert_section or op=update_header); read it first with recall page={duplicate}.",
@@ -118,7 +108,7 @@ internal sealed class PageTools(
             return ToolText.Refuse("Missing parameter section.", "Call write_page op=upsert_section again with section set to the section's name.");
         var name = request.Section.Trim();
 
-        var (document, refusal) = Load(id);
+        var (document, refusal) = PageReading.Load(config.MemoryPath, id);
         if (refusal is not null)
             return refusal;
         if (document!.HeaderBroken)
@@ -151,7 +141,7 @@ internal sealed class PageTools(
             return ToolText.Refuse("Missing parameter section.", "Call write_page op=delete_section again with section set to the section's name.");
         var name = request.Section.Trim();
 
-        var (document, refusal) = Load(id);
+        var (document, refusal) = PageReading.Load(config.MemoryPath, id);
         if (refusal is not null)
             return refusal;
         if (document!.HeaderBroken)
@@ -203,7 +193,7 @@ internal sealed class PageTools(
         if (CheckSecrets(request, ToolValues.WritePageOps.UpdateHeader, written) is { } secret)
             return secret;
 
-        var (document, refusal) = Load(id);
+        var (document, refusal) = PageReading.Load(config.MemoryPath, id);
         if (refusal is not null)
             return refusal;
         if (document!.HeaderBroken)
@@ -227,7 +217,6 @@ internal sealed class PageTools(
         return await SaveAsync(id, document, changed, $"pages: header {id}", $"Updated the header of page {id}.", cancellationToken);
     }
 
-    /// <summary>The credential check's refusal, or <c>null</c> when the texts may be written or the agent confirmed.</summary>
     private static ToolResult? CheckSecrets(WritePageRequest request, string op, IEnumerable<(string Where, string Text)> texts)
     {
         if (request.ConfirmNoSecret == true)
@@ -239,7 +228,6 @@ internal sealed class PageTools(
     private static IEnumerable<(string Where, string Text)> SectionTexts(IEnumerable<PageSectionInput> sections) =>
         sections.SelectMany(section => new[] { ("section name", section.Name), ($"section {section.Name}", section.Body) });
 
-    /// <summary>The refusal when section <paramref name="section"/> exists and the hash does not prove the agent read its current text.</summary>
     private static ToolResult? RefuseStaleSection(PageSection section, string? hash, string verb, string op)
     {
         if (string.IsNullOrWhiteSpace(hash))
@@ -255,10 +243,6 @@ internal sealed class PageTools(
         return null;
     }
 
-    /// <summary>
-    /// The refusal when <paramref name="name"/> is the short code of a section of the page and no section has that name:
-    /// the agent gave a code where a section name belongs. Null otherwise, so a name that matches a section is handled by name.
-    /// </summary>
     private static ToolResult? RefuseCodeAsName(PageDocument document, string name, string op)
     {
         if (document.Sections.Any(section => section.Name == name))
@@ -278,7 +262,6 @@ internal sealed class PageTools(
         $"The header of page {id} cannot be read as a YAML header, so the page is left alone.",
         "Ask the user to fix the YAML header at the top of the page, then try again.");
 
-    /// <summary>The page with its dates set for a write today: last becomes today, and first stays or becomes today when unset.</summary>
     private PageDocument WithToday(PageDocument document)
     {
         var today = options.Today;
@@ -288,7 +271,6 @@ internal sealed class PageTools(
         return document.WithHeaderBlocks([("dates", PageDocument.DatesBlock(header.First ?? today, today))]);
     }
 
-    /// <summary>Writes the changed page and commits it. An unchanged page is neither written nor committed.</summary>
     private async Task<ToolResult> SaveAsync(PageId id, PageDocument before, PageDocument changed, string message, string reply, CancellationToken cancellationToken)
     {
         if (changed.Text == before.Text)
@@ -299,7 +281,6 @@ internal sealed class PageTools(
         return outcome.Reply(reply);
     }
 
-    /// <summary>The parameters that were given but the op does not take.</summary>
     private static List<string> MisplacedParameters(WritePageRequest request, string[] taken)
     {
         var given = new (string Name, bool IsGiven)[]
@@ -332,7 +313,6 @@ internal sealed class PageTools(
         return aliases;
     }
 
-    /// <summary>Adds the reason when <paramref name="type"/> (already trimmed) is empty or not one of the page types.</summary>
     private static void CheckType(string type, List<string> problems)
     {
         if (type.Length == 0)
@@ -405,46 +385,8 @@ internal sealed class PageTools(
         return validated;
     }
 
-    /// <summary>The page, or the refusal to give when it is missing or not UTF-8.</summary>
-    public (PageDocument? Document, ToolResult? Refusal) Load(PageId id)
-    {
-        var path = PathOf(id);
-        if (!File.Exists(path))
-            return (null, ToolText.Refuse($"Page {id} does not exist.", "Check the page ID, or create the page with write_page op=create."));
-        if (TextFile.Read(path) is not { } read)
-            return (null, ToolText.Refuse($"Page {id} is not UTF-8 encoded, so it is left alone.", "Ask the user to save the file as UTF-8."));
-        return (PageDocument.Parse(read.Text, read.HasBom, id.Slug), null);
-    }
-
-    /// <summary>A page as the agent reads it: header facts, then every section with its short code.</summary>
-    public static string Format(PageId id, PageDocument document, IReadOnlyDictionary<string, DateOnly> changed, IReadOnlyList<string>? supersededBy = null)
-    {
-        var header = document.Header;
-        var text = new StringBuilder();
-        text.Append($"# {id}: {header.Title}\n");
-        if (document.HeaderBroken)
-            text.Append("Note: this page's header cannot be read as a YAML header; the user must fix it before the page can be written.\n");
-        if (header.Aliases.Count > 0)
-            text.Append($"Aliases: {string.Join("; ", header.Aliases)}\n");
-        if (header.First is { } first && header.Last is { } last)
-            text.Append(CultureInfo.InvariantCulture, $"Dates: {first:yyyy-MM-dd} to {last:yyyy-MM-dd}\n");
-        if (header.Related.Count > 0)
-            text.Append($"Related: {string.Join(", ", header.Related)}\n");
-        if (header.Supersedes.Count > 0)
-            text.Append($"Supersedes: {string.Join(", ", header.Supersedes)}\n");
-        if (supersededBy is { Count: > 0 })
-            text.Append($"Superseded by: {string.Join(", ", supersededBy)}\n");
-        if (header.Type is { } type)
-            text.Append($"Type: {type}\n");
-        text.Append("Short codes in brackets identify sections for write_page.\n");
-        foreach (var section in document.Sections)
-            text.Append($"\n## {section.Name} [{section.Code}]{SectionDates.Note(changed, section.Name)}\n{section.Body}\n");
-        return text.ToString();
-    }
-
     private static string SectionList(PageDocument document) =>
         string.Join('\n', document.Sections.Select(section => $"- {section.Name} [{section.Code}]"));
 
     private string PathOf(PageId id) => MemoryLayout.Full(config.MemoryPath, id.RelativePath);
-
 }

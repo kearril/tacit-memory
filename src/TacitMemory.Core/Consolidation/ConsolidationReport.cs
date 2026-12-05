@@ -1,57 +1,36 @@
+using System.Globalization;
 using System.Text;
 using TacitMemory.Core.Git;
 using TacitMemory.Core.Index;
+using TacitMemory.Core.Injection;
+using TacitMemory.Core.Localization;
 using TacitMemory.Core.Models;
+using TacitMemory.Core.Persona;
 using TacitMemory.Core.Recent;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>What the categories read without a model: the config, today's date, the repository's git and the baseline.</summary>
 internal sealed record ConsolidationContext(TacitConfig Config, DateOnly Today, GitCli Git, ConsolidationBaseline Baseline)
 {
     private Task<IReadOnlyList<(RecentFile.Activity Activity, string? Comment)>>? _newActivities;
 
-    /// <summary>The activities added since the baseline, read once and shared by every category of the report.</summary>
     public Task<IReadOnlyList<(RecentFile.Activity Activity, string? Comment)>> NewActivitiesAsync(CancellationToken cancellationToken) =>
         _newActivities ??= NewActivities.ReadAsync(this, cancellationToken);
 }
 
-/// <summary>What the categories that ask a model need: the index, the embedding model, the vector store and the judgment pool.</summary>
 internal sealed record ConsolidationServices(MemoryIndex Index, EmbeddingModel Embedding, VectorSync Vectors, JudgmentPool Judgments);
 
-/// <summary>
-/// One category of the report: its findings, each already written for the agent, and an optional status line. Findings that
-/// stand whatever the baseline are capped at <see cref="ConsolidationReport.MaxFindingsPerCategory"/>; the increments since
-/// the baseline are all listed, after them, as a pass that leaves the baseline in place would otherwise see only the same
-/// first ones every time.
-/// </summary>
-/// <param name="Findings">The findings that do not depend on the baseline; the ones past the cap are counted.</param>
-/// <param name="Status">Why the category could not be fully checked, when it could not; shown above the findings.</param>
-/// <param name="Increments">The findings about what changed since the baseline; every one is listed.</param>
 internal sealed record ConsolidationSection(
     string Title, IReadOnlyList<string> Findings, string? Status = null, IReadOnlyList<string>? Increments = null)
 {
-    /// <summary>A category made only of increments since the baseline.</summary>
     public static ConsolidationSection OfIncrements(string title, IReadOnlyList<string> increments, string? status = null) =>
         new(title, [], status, increments);
 
-    /// <summary>Whether the report lists only the first findings of this category.</summary>
     public bool CutShort => Findings.Count > ConsolidationReport.MaxFindingsPerCategory;
 }
 
-/// <summary>
-/// A category whose judgments are already submitted: waiting for their answers as the budget allows, then its result.
-/// </summary>
 internal delegate Task<T> AwaitAnswers<T>();
 
-/// <summary>
-/// The consolidation report: the baseline, the budget's outcome, and the categories of its two parts, computed when asked for.
-/// </summary>
-/// <param name="BudgetSeconds">The budget of the model judgments, in seconds.</param>
-/// <param name="BudgetRanOut">Whether the budget ran out before every judgment was answered.</param>
-/// <param name="ModelUnavailable">Whether a configured model failed or was cooling down, so some judgments were not answered.</param>
-/// <param name="Automatic">Part A: the categories the agent handles itself.</param>
-/// <param name="Proposals">Part B: the categories the agent gathers into one numbered list for the user.</param>
 internal sealed record ConsolidationReport(
     ConsolidationBaseline Baseline,
     int BudgetSeconds,
@@ -60,15 +39,9 @@ internal sealed record ConsolidationReport(
     IReadOnlyList<ConsolidationSection> Automatic,
     IReadOnlyList<ConsolidationSection> Proposals)
 {
-    /// <summary>Most findings a category lists that do not depend on the baseline; the rest are counted.</summary>
     public const int MaxFindingsPerCategory = 20;
 
-    /// <summary>
-    /// Builds the report from the memory repository as it is now. Nothing in the repository is written; the judgments may
-    /// add answers to the judgment cache. The categories read the repository and submit their judgments first, and only
-    /// then does the budget start, so it covers just the wait for the models.
-    /// </summary>
-    /// <param name="lastSync">The last sync of the repository, which says whether the sync is paused; <c>null</c> when there was none.</param>
+    // Start the budget only after all categories have submitted judgments so repository reads are not counted against it.
     public static async Task<ConsolidationReport> BuildAsync(
         TacitConfig config, ConsolidationServices services, DateOnly today, SyncRecord? lastSync, CancellationToken cancellationToken)
     {
@@ -113,14 +86,9 @@ internal sealed record ConsolidationReport(
             context.Baseline, config.Consolidation.BudgetSeconds, judgments.BudgetRanOut, judgments.ModelUnavailable, automatic, proposals);
     }
 
-    /// <summary>
-    /// Whether the report shows everything: every judgment answered within the budget by an available model, and no category
-    /// cut short. Only a pass over a complete report may move the baseline. A model that is not configured does not make the
-    /// report incomplete: without models the baseline would otherwise never move.
-    /// </summary>
+    // Unconfigured models do not mark the report incomplete, or users without models could never advance the baseline.
     public bool Complete => !BudgetRanOut && !ModelUnavailable && !Automatic.Concat(Proposals).Any(section => section.CutShort);
 
-    /// <summary>The report as the consolidation report resource shows it, in English.</summary>
     public string Render()
     {
         var text = new StringBuilder();
@@ -180,4 +148,63 @@ internal sealed record ConsolidationReport(
         BaselineKind.Init => $"Last consolidate: none yet. Counting from the init commit {baseline.Commit!.Hash}, dated {baseline.Commit.Day:yyyy-MM-dd}.",
         _ => "Last consolidate: never. The repository has no consolidate: or init: commit.",
     };
+}
+
+internal static class ConsolidationResource
+{
+    public static async Task<string> RenderAsync(TacitOptions options, TacitConfig config, ConsolidationServices services, CancellationToken cancellationToken)
+    {
+        var path = config.MemoryPath;
+        var report = await ConsolidationReport.BuildAsync(config, services, options.Today, Sync.MemorySync.TryReadLast(options), cancellationToken);
+
+        var text = new StringBuilder();
+        text.Append("# TacitMemory consolidation report\n\n");
+        text.Append("Today is ").Append(options.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append(".\n");
+        text.Append("The memory repository is at ").Append(path).Append(". Edit its files by that absolute path, and run git in that directory (git -C \"")
+            .Append(path).Append("\" ...), whatever the current directory is.\n\n");
+        text.Append(report.Render());
+        return text.ToString();
+    }
+}
+
+internal static class DomainHygiene
+{
+    public static IReadOnlyList<string> Findings(TacitConfig config)
+    {
+        var persona = PersonaDocument.Read(MemoryLayout.Full(config.MemoryPath, MemoryLayout.Persona));
+        if (persona is null)
+            return [];
+        return persona.Blocks
+            .Where(block => block.Scope.Kind == PersonaScopeKind.Domain && block.Entries.Count == 1)
+            .Select(block => $"- {block.Scope} has only 1 entry.")
+            .ToList();
+    }
+}
+
+internal static class NewActivities
+{
+    public static async Task<IReadOnlyList<(RecentFile.Activity Activity, string? Comment)>> ReadAsync(ConsolidationContext context, CancellationToken cancellationToken)
+    {
+        var result = new List<(RecentFile.Activity Activity, string? Comment)>();
+        foreach (var (relative, full) in RecentFile.MonthFiles(context.Config.MemoryPath))
+        {
+            if (TextFile.Read(full) is not { } read)
+                continue;
+            var before = context.Baseline.Commit is { } commit ? await context.Git.ShowAsync(commit.Hash, relative, cancellationToken) : null;
+            var known = before is null
+                ? new HashSet<string>(StringComparer.Ordinal)
+                : RecentFile.Activities(before).Select(activity => activity.Code).ToHashSet(StringComparer.Ordinal);
+
+            var lines = read.Text.Split('\n');
+            foreach (var activity in RecentFile.Activities(read.Text))
+            {
+                if (known.Contains(activity.Code))
+                    continue;
+                var quote = RecentFile.CommentAt(lines, activity.Line + 1)?.Quote;
+                result.Add((activity, quote is null ? null : $"{StructureWords.Quote}「{quote}」"));
+            }
+        }
+
+        return result;
+    }
 }

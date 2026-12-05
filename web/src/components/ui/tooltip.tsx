@@ -2,10 +2,6 @@ import * as React from "react";
 import { cn } from "cn";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
 
-// Structure and behaviour follow shadcn/ui's tooltip: a short explanation that appears when its trigger is hovered or
-// focused. A pointer without hover (a touch screen) never shows it, so whatever it says must also be reachable another
-// way, such as on a click.
-
 function TooltipProvider({ delayDuration = 200, ...props }: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
   return <TooltipPrimitive.Provider data-slot="tooltip-provider" delayDuration={delayDuration} {...props} />;
 }

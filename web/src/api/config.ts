@@ -10,33 +10,20 @@ export type ConfigFile = components["schemas"]["ConfigFile"];
 export type ConfigKey = components["schemas"]["ConfigKey"];
 export type ConfigKeyPath = components["schemas"]["ConfigKeyPath"];
 export type ConfigProblem = components["schemas"]["ConfigProblem"];
-export type ConfigSaved = components["schemas"]["ConfigSaved"];
+type ConfigSaved = components["schemas"]["ConfigSaved"];
 export type RestartChange = components["schemas"]["RestartChange"];
-export type SecretState = components["schemas"]["SecretState"];
 
-/** The query key of the settings. */
 export const CONFIG_QUERY_KEY = ["config"] as const;
 
-/**
- * The settings as `config.yaml` holds them, as the service runs them, and their defaults, with each key's limits, the
- * file's hash, and where each secret comes from (with the file's value of those it holds). Fetched once per visit of the
- * settings page and after a save; not on window focus, as a fetch while the user edits must not move the page under them.
- */
 export function useConfig() {
   return useQuery({
     queryKey: CONFIG_QUERY_KEY,
     queryFn: () => call(api.GET("/api/config")),
+    // Avoid overwriting in-progress form edits when the tab regains focus.
     refetchOnWindowFocus: false,
   });
 }
 
-/**
- * Saves the whole config, based on the file whose hash is `hash`: the service validates it, writes it and reloads. A file
- * changed since is refused (`ConfigChanged`); a config that does not validate is refused with every problem
- * (`ConfigRejected`). The secrets in `config` are ignored: `secrets` names those to change, a text writing it and `null`
- * removing it, and every other keeps what the file holds. The answer names the settings saved with a value the service
- * takes only when it restarts.
- */
 export function saveConfig(
   hash: string,
   config: ConfigFile,
@@ -45,8 +32,4 @@ export function saveConfig(
   return call(api.PUT("/api/config", { body: { hash, config, secrets } }));
 }
 
-/**
- * A save changes the config file, what the status reports of the models and the pending restarts, and the machine's name
- * and description that the session carries.
- */
 export const SAVE_CONFIG_AFFECTS: Affects = [CONFIG_QUERY_KEY, STATUS_QUERY_KEY, SESSION_QUERY_KEY];

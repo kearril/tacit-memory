@@ -5,14 +5,8 @@ using TacitMemory.Core.Recent;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The "Persona evidence" category: every candidate of <c>candidates.md</c> with its scope, section, occurrence records and quotes,
-/// whatever the baseline (capped), then the source quotes of the activities added since the baseline (all of them). Each kind is
-/// listed oldest first. Nothing here asks a model.
-/// </summary>
 internal static class PersonaEvidence
 {
-    /// <summary>The category from the candidate review, which is null when <c>candidates.md</c> is not valid UTF-8.</summary>
     public static async Task<ConsolidationSection> ProduceAsync(ConsolidationContext context, CandidateReview? review, CancellationToken cancellationToken)
     {
         if (review is null)

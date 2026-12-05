@@ -1,17 +1,11 @@
 import type { PromptMeasure } from "../../api/prompts";
 import type { Dictionary } from "../../i18n/messages";
 
-/** One line of a document's measure, and whether it is past its limit. */
-export interface MeasureLine {
+interface MeasureLine {
   readonly text: string;
   readonly over: boolean;
 }
 
-/**
- * The lines that show a document's measure under its text. A document with a limit of its own shows its characters; the
- * core rules and the criteria show the fixed part of the server instructions and the room it leaves for recent activity,
- * which is told as it is when there is none; the criteria add the items of each section.
- */
 export function measureLines(measure: PromptMeasure, words: Dictionary["prompts"]["measure"]): readonly MeasureLine[] {
   const over = measure.length > measure.limit;
   if (measure.activityRoom === null) {

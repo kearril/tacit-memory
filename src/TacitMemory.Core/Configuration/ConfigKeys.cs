@@ -4,59 +4,35 @@ using TacitMemory.Core.Retrieval;
 
 namespace TacitMemory.Core.Configuration;
 
-/// <summary>
-/// One key of <c>config.yaml</c>, declared once: its path, what it accepts, and how the service treats a change to it. The
-/// loader, the writer, the settings page and the recall trace all take it from here.
-/// </summary>
 internal class ConfigEntry(ConfigKeyPath id, string path)
 {
-    /// <summary>The key as the contracts name it.</summary>
     public ConfigKeyPath Id { get; } = id;
 
-    /// <summary>The key path, such as <c>retrieval.topK</c>; the wire name of <see cref="Id"/>.</summary>
     public string Path { get; } = path;
 
-    /// <summary>The section path the key sits in, such as <c>retrieval</c>; empty for a key at the top.</summary>
     public string Section => Path.Contains('.') ? Path[..Path.LastIndexOf('.')] : "";
 
-    /// <summary>The key's own name within its section, such as <c>topK</c>.</summary>
     public string Key => Path[(Path.LastIndexOf('.') + 1)..];
 
-    /// <summary>The smallest number the key accepts; <c>null</c> for a key that is not a number.</summary>
     public double? Min { get; init; }
 
-    /// <summary>The largest number the key accepts; <c>null</c> for a key that is not a number.</summary>
     public double? Max { get; init; }
 
-    /// <summary>The values the key accepts when they are fixed; <c>null</c> otherwise.</summary>
     public IReadOnlyList<string>? Choices { get; init; }
 
-    /// <summary>Whether a saved change waits for the service to restart instead of taking effect at once.</summary>
     public bool Restart { get; init; }
 
-    /// <summary>Whether the settings page shows the key without letting it change.</summary>
     public bool ReadOnly { get; init; }
 
-    /// <summary>The environment variable whose value wins over the file's; <c>null</c> for a key that is not a secret.</summary>
     public string? SecretVariable { get; init; }
 
-    /// <summary>
-    /// The key's value in a <see cref="ConfigFile"/> as <c>config.yaml</c> would write it, or as the service takes it when the
-    /// file leaves it out. Every key that waits for a restart, is read-only or is a secret has it.
-    /// </summary>
     public Func<ConfigFile, string?>? Value { get; init; }
 
-    /// <summary>
-    /// A secret's change: the <see cref="ConfigFile"/> with the secret set to a value, or removed with <c>null</c>. A secret
-    /// whose model or cloud backup the file does not configure is left out with it.
-    /// </summary>
     public Func<ConfigFile, string?, ConfigFile>? Rewrite { get; init; }
 
-    /// <summary>The key as the settings page describes it.</summary>
     public ConfigKey Contract => new(Id, Min, Max, Choices, Restart, ReadOnly, SecretVariable is not null);
 }
 
-/// <summary>A whole number within a range, and the value it takes when the file leaves it out.</summary>
 internal sealed class IntegerEntry : ConfigEntry
 {
     public IntegerEntry(ConfigKeyPath id, string path, int fallback, int min, int max) : base(id, path)
@@ -73,7 +49,6 @@ internal sealed class IntegerEntry : ConfigEntry
     public int Highest => (int)Max!.Value;
 }
 
-/// <summary>A number from 0 to 1, and the value it takes when the file leaves it out.</summary>
 internal sealed class ProbabilityEntry : ConfigEntry
 {
     public ProbabilityEntry(ConfigKeyPath id, string path, double fallback) : base(id, path)
@@ -86,7 +61,6 @@ internal sealed class ProbabilityEntry : ConfigEntry
     public double Default { get; }
 }
 
-/// <summary>The keys of one auxiliary model under <c>models</c>.</summary>
 internal sealed class ModelKeys(
     string name,
     (ConfigKeyPath Provider, ConfigKeyPath Url, ConfigKeyPath Model, ConfigKeyPath ApiKey) ids,
@@ -94,7 +68,6 @@ internal sealed class ModelKeys(
     Func<ModelsFile, ModelFile?> model,
     Func<ModelsFile, ModelFile, ModelsFile> replace)
 {
-    /// <summary>The model's name under <c>models</c>, such as <c>embedding</c>.</summary>
     public string Name { get; } = name;
 
     public string Path { get; } = $"models.{name}";
@@ -117,10 +90,8 @@ internal sealed class ModelKeys(
     public IEnumerable<ConfigEntry> All => [Provider, Url, Model, ApiKey];
 }
 
-/// <summary>The pair of thresholds of one judgment under <c>decision</c>, with its built-in pair as their defaults.</summary>
 internal sealed class ThresholdKeys(string name, (ConfigKeyPath Certain, ConfigKeyPath Unlikely) ids, Threshold builtIn)
 {
-    /// <summary>The judgment's name under <c>decision</c>, such as <c>samePage</c>.</summary>
     public string Name { get; } = name;
 
     public string Path { get; } = $"decision.{name}";
@@ -132,13 +103,10 @@ internal sealed class ThresholdKeys(string name, (ConfigKeyPath Certain, ConfigK
     public IEnumerable<ConfigEntry> All => [Certain, Unlikely];
 }
 
-/// <summary>Every key of <c>config.yaml</c>, in the order of the configuration reference.</summary>
 internal static class ConfigKeys
 {
-    /// <summary>The largest count a count key accepts.</summary>
     private const int CountMax = 100_000;
 
-    /// <summary>The address <c>server.host</c> may name that means no extra listener, and the one it means when absent.</summary>
     public const string LoopbackHost = "127.0.0.1";
 
     public static readonly IntegerEntry Port = new(ConfigKeyPath.ServerPort, "server.port", 18888, 1, 65535)
@@ -225,13 +193,11 @@ internal static class ConfigKeys
     {
         public static readonly ConfigEntry Remote = new(ConfigKeyPath.SyncRemote, "sync.remote") { Value = file => file.Sync.Remote };
 
-        /// <summary>Up to a day between timed pulls; 0 turns them off.</summary>
         public static readonly IntegerEntry PullMinutes = new(ConfigKeyPath.SyncPullMinutes, "sync.pullMinutes", 30, 0, 1440);
 
         public static IEnumerable<ConfigEntry> All => [Remote, PullMinutes];
     }
 
-    /// <summary>Every key, in the order of the configuration reference.</summary>
     public static readonly IReadOnlyList<ConfigEntry> All =
     [
         Port, Host, MemoryPath, Language,
@@ -247,22 +213,42 @@ internal static class ConfigKeys
 
     private static readonly Dictionary<ConfigKeyPath, ConfigEntry> ById = All.ToDictionary(entry => entry.Id);
 
-    /// <summary>The key a contract names.</summary>
     public static ConfigEntry Of(ConfigKeyPath id) => ById[id];
 
-    /// <summary>The secrets, in the order of the configuration reference.</summary>
     public static readonly IReadOnlyList<ConfigEntry> Secrets = [.. All.Where(entry => entry.SecretVariable is not null)];
 
-    /// <summary>The keys that wait for a restart, in the order of the configuration reference.</summary>
     public static readonly IReadOnlyList<ConfigEntry> Restarting = [.. All.Where(entry => entry.Restart)];
 
-    /// <summary>The keys the settings page does not let change, in the order of the configuration reference.</summary>
     public static readonly IReadOnlyList<ConfigEntry> ReadOnly = [.. All.Where(entry => entry.ReadOnly)];
 
-    /// <summary>Where the memory repository is when <c>memory.path</c> is not given: <c>memory</c> under <c>TACIT_HOME</c>.</summary>
     public static string DefaultMemoryPath(string tacitHome) => System.IO.Path.Combine(tacitHome, "memory");
 
     private static IntegerEntry Count(ConfigKeyPath id, string path, int fallback) => new(id, path, fallback, 1, CountMax);
 
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+}
+
+internal static class SecretVariables
+{
+    public const string EmbeddingApiKey = "TACIT_EMBEDDING_API_KEY";
+
+    public const string RerankerApiKey = "TACIT_RERANKER_API_KEY";
+
+    public const string DecisionApiKey = "TACIT_DECISION_API_KEY";
+
+    public const string WebDavPassword = "TACIT_WEBDAV_PASSWORD";
+
+    public static readonly IReadOnlyList<string> All = [EmbeddingApiKey, RerankerApiKey, DecisionApiKey, WebDavPassword];
+}
+
+internal static class CloudFileName
+{
+    public const string Default = "tacit-backup.zip";
+
+    // Reject / \ : ? # % so the name cannot alter URI resolution (or act as a drive/scheme) or escape the download folder.
+    public static bool IsValid(string name) =>
+        name.Trim() == name
+        && name.IndexOfAny(['/', '\\', ':', '?', '#', '%']) < 0
+        && name.Length > ".zip".Length
+        && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
 }

@@ -15,13 +15,6 @@ import { SecretField } from "./SecretField";
 
 type Model = (typeof MODELS)[number];
 
-/**
- * The models section: the three auxiliary models one under another, each a line that reads at a glance (its switch, its
- * name, and the model, protocol and URL while it is on) with an edit button that opens its settings under it, inset. One
- * opens at a time, and any with a problem opens too, so the problem can be seen. A model switched off keeps what is
- * filled in on the page but is left out of the config. The probe at the bottom tries the saved configuration, so it waits
- * until the page has nothing unsaved.
- */
 export function ModelsSection({ form }: { readonly form: SettingsForm }) {
   const dictionary = useDictionary();
   const text = dictionary.settings.models;
@@ -78,7 +71,6 @@ function hasProblems(form: SettingsForm, model: Model): boolean {
   return Object.keys(form.problems.byField).some((path) => path.startsWith(`models.${model}.`));
 }
 
-/** One model: the line with its switch, name, what it runs and the edit button, then its settings while open. */
 function ModelItem({
   form,
   model,
@@ -146,7 +138,6 @@ function ModelItem({
   );
 }
 
-/** What a model runs, from the inputs as they are now: the model, protocol and address while on, its use while off. */
 function Summary({ form, model, on }: { readonly form: SettingsForm; readonly model: Model; readonly on: boolean }) {
   const dictionary = useDictionary();
   const text = dictionary.settings.models;
@@ -165,15 +156,10 @@ function Summary({ form, model, on }: { readonly form: SettingsForm; readonly mo
   );
 }
 
-/** The protocol of a model as the inputs have it now. */
 function providerOf(form: SettingsForm, model: Model): "generic" | "cloudflare" {
   return (form.drafts[`models.${model}.provider`] ?? "").toLowerCase() === "cloudflare" ? "cloudflare" : "generic";
 }
 
-/**
- * The protocol of a model as two segments: the generic protocol (no value) or Cloudflare's, with a line under them on what
- * the one chosen means for this model.
- */
 function Provider({ form, model }: { readonly form: SettingsForm; readonly model: Model }) {
   const dictionary = useDictionary();
   const text = dictionary.settings.models;
@@ -221,7 +207,6 @@ function Provider({ form, model }: { readonly form: SettingsForm; readonly model
   );
 }
 
-/** A switch: a button that is on or off, ringed in the accent colour once it differs from the saved state. */
 function Switch({
   id,
   label,

@@ -3,14 +3,8 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Persona;
 
-/// <summary>
-/// The format problems of <c>candidates.md</c>: candidate blocks with no section, scope lines that name no scope, and lines
-/// inside a block that are neither a section line, a scope line nor an occurrence record. Both the candidates and the
-/// rejection list are checked.
-/// </summary>
 internal static class CandidatesFormatCheck
 {
-    /// <summary>Finds the problems in <paramref name="text"/>; the file must already be valid UTF-8.</summary>
     public static IReadOnlyList<FormatIssue> Check(string text)
     {
         var issues = new List<FormatIssue>();
@@ -23,8 +17,8 @@ internal static class CandidatesFormatCheck
         void EndBlock()
         {
             if (title is not null && !hasSection)
-                issues.Add(new FormatIssue("", $"line {blockLine + 1}", "Candidate without section",
-                    $"\"{title}\" has no \"{StructureWords.BelongsTo}:\" line naming its section, so it is not read.", FormatHandling.FixDirectly));
+                issues.Add(FormatIssue.AtLine(blockLine + 1, "Candidate without section",
+                    $"\"{title}\" has no \"{StructureWords.BelongsTo}:\" line naming its section, so it is not read."));
             title = null;
             hasSection = false;
         }
@@ -55,9 +49,9 @@ internal static class CandidatesFormatCheck
                 else if (CandidatesDocument.ScopeTextOf(line) is { } scopeText)
                 {
                     if (!PersonaScope.TryParse(scopeText, out _))
-                        issues.Add(new FormatIssue("", $"line {index + 1}", "Invalid scope",
+                        issues.Add(FormatIssue.AtLine(index + 1, "Invalid scope",
                             $"\"{scopeText}\" is not a scope: it must be global, workstream:<name> or domain:<label>, and the name uses only "
-                            + "lowercase letters, digits, '.', '_' and '-'. Without a valid scope the candidate is read as global.", FormatHandling.FixDirectly));
+                            + "lowercase letters, digits, '.', '_' and '-'. Without a valid scope the candidate is read as global."));
                 }
                 else if (!CandidatesDocument.IsBelongsToLine(line) && CandidatesDocument.OccurrenceOf(line) is null)
                     issues.Add(UnrecognizedLine(index, line));
@@ -71,6 +65,6 @@ internal static class CandidatesFormatCheck
     }
 
     private static FormatIssue UnrecognizedLine(int index, string line) =>
-        new("", $"line {index + 1}", "Unrecognized occurrence line",
-            $"\"{line.Trim()}\" is neither a \"{StructureWords.BelongsTo}:\" line nor a dated occurrence, so it is not read.", FormatHandling.FixDirectly);
+        FormatIssue.AtLine(index + 1, "Unrecognized occurrence line",
+            $"\"{line.Trim()}\" is neither a \"{StructureWords.BelongsTo}:\" line nor a dated occurrence, so it is not read.");
 }

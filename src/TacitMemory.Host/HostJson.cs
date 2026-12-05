@@ -4,11 +4,7 @@ using TacitMemory.Host.Api;
 
 namespace TacitMemory.Host;
 
-/// <summary>
-/// The JSON contracts of the management API and of the memory tools' parameters, generated when the project builds. The API's
-/// options, the framework's own (which the OpenAPI document is made from) and the tools' take their contracts from here; a
-/// type missing here fails at its first use.
-/// </summary>
+// Source-generated JSON contracts for the management API, OpenAPI, and MCP tool arguments (no reflection under trimming).
 [JsonSerializable(typeof(ApiError))]
 [JsonSerializable(typeof(StatusReport))]
 [JsonSerializable(typeof(ActivityReport))]

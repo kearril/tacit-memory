@@ -4,17 +4,10 @@ using System.Text.Json;
 
 namespace TacitMemory.Core.Models;
 
-/// <summary>
-/// Probes the configured models for <c>tacit probe</c>. A probe is one request, with no retry and no cooldown, and a
-/// single attempt that has <see cref="Limit"/>. The request is built and its answer read by the same code the service
-/// uses, so a probe judges an answer as the service would. A probe changes no model's health and logs nothing.
-/// </summary>
 internal sealed class ModelProbe
 {
-    /// <summary>The time one probe request may take.</summary>
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(20);
 
-    /// <summary>The characters of a response body that a result keeps.</summary>
     public const int BodyLimit = 500;
 
     private const string Replacement = "***";
@@ -30,7 +23,6 @@ internal sealed class ModelProbe
         _secrets = secrets;
     }
 
-    /// <summary>Probes each role in order. A model the config does not configure is reported as such and never called.</summary>
     public static async Task<IReadOnlyList<ProbeResult>> RunAsync(
         TacitConfig config, IReadOnlyList<ModelRole> roles, TimeProvider time, CancellationToken cancellationToken)
     {
@@ -42,10 +34,6 @@ internal sealed class ModelProbe
         return results;
     }
 
-    /// <summary>
-    /// Sends the one request <paramref name="build"/> makes and reads its answer with <paramref name="read"/>, which returns
-    /// <c>null</c> for an answer that is not what was asked for. Used by each model's own probe.
-    /// </summary>
     public async Task<ProbeResult> SendAsync<T>(
         ModelRole role,
         Func<HttpRequestMessage> build,
@@ -89,10 +77,6 @@ internal sealed class ModelProbe
         _ => Task.FromResult(new ProbeResult(role, ProbeOutcome.Unconfigured, null, null, null, TimeSpan.Zero)),
     };
 
-    /// <summary>
-    /// Reads the answer from the body the model sent, as the service reads it. A reader that cannot parse the body has no
-    /// answer, the same as one that returns <c>null</c>.
-    /// </summary>
     private static async Task<T?> ReadAnswerAsync<T>(
         Func<HttpResponseMessage, CancellationToken, Task<T?>> read, HttpStatusCode status, string body, CancellationToken cancellationToken)
         where T : class
@@ -111,7 +95,6 @@ internal sealed class ModelProbe
     private ProbeResult Failed(ModelRole role, ProbeFailure failure, int status, string body, DateTimeOffset started) =>
         new(role, ProbeOutcome.Failed, failure, status, Preview(body), Elapsed(started));
 
-    /// <summary>The body with every secret of the config replaced, cut to <see cref="BodyLimit"/> characters.</summary>
     private string Preview(string body)
     {
         foreach (var secret in _secrets)
@@ -126,4 +109,27 @@ internal sealed class ModelProbe
         SecretValue?[] secrets = [config.Models.Embedding?.ApiKey, config.Models.Reranker?.ApiKey, config.Models.Decision?.ApiKey, config.Backup.WebDav?.Password];
         return secrets.OfType<SecretValue>().Select(secret => secret.Value).ToList();
     }
+}
+
+internal static class ProbeInputs
+{
+    public const string Sentence = "This is a connection check for the embedding model.";
+
+    public const string RerankQuery = "How do I reset my password?";
+
+    public static readonly IReadOnlyList<string> RerankDocuments =
+    [
+        "Reset your password from the account settings page.",
+        "The office kitchen is cleaned every Friday.",
+    ];
+
+    public const string DecisionState = "Statement: the sky is blue on a clear day.";
+
+    public const string DecisionInstructions = "Choose the option that says whether the statement is true.";
+
+    public static readonly IReadOnlyDictionary<string, string> DecisionOptions = new Dictionary<string, string>
+    {
+        ["yes"] = "The statement is true.",
+        ["no"] = "The statement is false.",
+    };
 }

@@ -1,6 +1,5 @@
 namespace TacitMemory.Core.Localization;
 
-/// <summary>The texts of the probe report. Built into lines by <see cref="Models.ProbeLines"/>.</summary>
 internal static class ProbeMessages
 {
     public static readonly Localized Note = new(
@@ -18,11 +17,9 @@ internal static class ProbeMessages
     public static readonly Localized FailedTimeout = new("{0}：失败，超时未应答，耗时 {1} 毫秒", "{0}: failed, timed out with no answer, {1} ms");
     public static readonly Localized BodyEmpty = new("  响应体为空", "  The response body is empty.");
 
-    /// <summary>The body line: {0} is the body, {1} the number of characters it keeps.</summary>
     public static readonly Localized BodyText = new(
         "  响应体前 {1} 个字符：{0}", "  The first {1} characters of the response body: {0}");
 
-    /// <summary>The model names, as the probe report shows them: the glossary's names for the roles.</summary>
     public static readonly Localized Embedding = new("嵌入模型", "embedding model");
     public static readonly Localized Reranker = new("reranker", "reranker model");
     public static readonly Localized Decision = new("决策模型", "decision model");

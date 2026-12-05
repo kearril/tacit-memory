@@ -5,29 +5,16 @@ using TacitMemory.Core.Logging;
 
 namespace TacitMemory.Core.Upkeep;
 
-/// <summary>
-/// Where the upkeep hears that a source of the derived products changed: a file in the memory repository, a file in
-/// <c>prompts/</c>, or events lost. The runtime holds one and lets go of it when it closes.
-/// </summary>
 internal interface ISourceWatch : IDisposable
 {
-    /// <summary>Stops telling the upkeep of changes, so a restore's own moves are not taken for edits by the user.</summary>
     void Pause();
 
-    /// <summary>Tells the upkeep of changes again, watching <c>prompts/</c> afresh.</summary>
     void Resume();
 
-    /// <summary>
-    /// Watches <c>prompts/</c> afresh, creating the folder when it is gone. Each prompt reload calls it before it reads the
-    /// files, so a change made while reading is seen by the next reload.
-    /// </summary>
+    // Re-arm watcher before reading prompts/ so edits made during a reload trigger a follow-up reload.
     void WatchPromptsAgain();
 }
 
-/// <summary>
-/// Watches the memory repository, with its subfolders, and <c>prompts/</c>, and tells the upkeep of each change. A
-/// callback never throws into the watcher's thread: anything unexpected is reported to the user.
-/// </summary>
 internal sealed class FileSourceWatch : ISourceWatch
 {
     private readonly string _memoryPath;
@@ -40,7 +27,6 @@ internal sealed class FileSourceWatch : ISourceWatch
     private bool _paused;
     private bool _disposed;
 
-    /// <summary>Starts watching both; the memory repository must exist.</summary>
     public FileSourceWatch(string memoryPath, string tacitHome, DerivedUpkeep upkeep, ServiceLog log)
     {
         _memoryPath = memoryPath;
@@ -123,15 +109,13 @@ internal sealed class FileSourceWatch : ISourceWatch
             _upkeep.MemoryChanged(Path.GetRelativePath(_memoryPath, path).Replace('\\', '/'));
     });
 
-    /// <summary>Events were lost: anything may have changed.</summary>
     private void OnMemoryError(object sender, ErrorEventArgs e) => Tell(_upkeep.EventsLost);
 
     private void OnPromptsChange(object sender, FileSystemEventArgs e) => Tell(_upkeep.PromptsChanged);
 
-    /// <summary>Events were lost, or the watcher failed: reload, which also watches the folder afresh.</summary>
     private void OnPromptsError(object sender, ErrorEventArgs e) => Tell(_upkeep.PromptsChanged);
 
-    /// <summary>Runs a callback's work; a callback must not throw into the watcher's thread, and the next event catches up.</summary>
+    // Watcher callbacks must not throw onto FileSystemWatcher's internal thread.
     private void Tell(Action work)
     {
         try
@@ -155,32 +139,23 @@ internal sealed class FileSourceWatch : ISourceWatch
     }
 }
 
-/// <summary>
-/// Tells the upkeep of the changes a test names, in place of the file watchers: a test changes a file, says so here, and
-/// settles the service, without waiting for a watcher to deliver the event. It serves each runtime the service opens.
-/// </summary>
 internal sealed class ManualSources
 {
     private readonly Lock _gate = new();
     private Attached? _current;
 
-    /// <summary>The watch a runtime opens: it tells <paramref name="upkeep"/> of the changes named here until it is let go.</summary>
     internal ISourceWatch Attach(DerivedUpkeep upkeep)
     {
         lock (_gate)
             return _current = new Attached(this, upkeep);
     }
 
-    /// <summary>The file at <paramref name="relative"/> in the memory repository changed.</summary>
     public void MemoryChanged(string relative) => Listening()?.MemoryChanged(relative);
 
-    /// <summary>A file in <c>prompts/</c> changed.</summary>
     public void PromptsChanged() => Listening()?.PromptsChanged();
 
-    /// <summary>The watcher of the memory repository lost events.</summary>
     public void EventsLost() => Listening()?.EventsLost();
 
-    /// <summary>The upkeep of the watch the latest runtime opened, unless that watch is paused or let go.</summary>
     private DerivedUpkeep? Listening()
     {
         lock (_gate)
@@ -209,7 +184,6 @@ internal sealed class ManualSources
         {
         }
 
-        /// <summary>Lets go of this watch only: a runtime opened since keeps its own.</summary>
         public void Dispose()
         {
             lock (owner._gate)

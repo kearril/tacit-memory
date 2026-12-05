@@ -5,25 +5,16 @@ import { addDays, addMonths, isDate, monthOf, monthWeeks, today } from "./date-g
 import { FIELD_TRIGGER } from "./field-trigger";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 
-// A date field in the look of the select: a button that shows the date and opens a month calendar under it, in place of
-// the browser's own date input. The calendar is used with the keyboard as well as the pointer: the arrows move a day or
-// a week, Page Up and Page Down a month, Home and End to the ends of the week, and Enter or Space picks the day. Dates
-// are `yyyy-MM-dd`; an empty value is no date.
-
-/** What the date field says, from the dictionary. */
 interface DatePickerText {
   readonly placeholder: string;
   readonly previous: string;
   readonly next: string;
   readonly today: string;
   readonly clear: string;
-  /** The weekdays from Monday, as the calendar heads its columns. */
   readonly weekdays: readonly string[];
-  /** A `yyyy-MM` month as the calendar titles it. */
   readonly month: (month: string) => string;
 }
 
-/** The day each key moves the focus to from `date`, or `null` for a key the calendar leaves alone. */
 function stepOf(key: string, date: string): string | null {
   const weekday = (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
   switch (key) {
@@ -198,4 +189,4 @@ function DatePicker({
   );
 }
 
-export { DatePicker, type DatePickerText };
+export { DatePicker };

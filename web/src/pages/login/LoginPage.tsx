@@ -18,7 +18,6 @@ interface LoginValues {
   password: string;
 }
 
-/** The login page: one password field that can be shown or hidden, and the submit. Reached only by a remote connection. */
 export function LoginPage() {
   const dictionary = useDictionary();
   const location = useLocation();

@@ -2,7 +2,6 @@ using System.Net;
 
 namespace TacitMemory.Core.Localization;
 
-/// <summary>Human-facing text of the status report, the bindings check and the hints for commands that need the service.</summary>
 internal static class StatusMessages
 {
     public static readonly Localized ConfigTitle = new("配置", "Config");
@@ -163,10 +162,6 @@ internal static class StatusMessages
 
     public static readonly Localized SecretNotConfigured = new("{0}：未配置，不需要密钥", "{0}: not configured, no secret needed");
 
-    /// <summary>
-    /// The extra listener's address as people read it: a wildcard address names every network interface and the port,
-    /// and any other address is shown as its URL.
-    /// </summary>
     public static string ExtraListenerName(Uri address, MemoryLanguage language) =>
         IPAddress.TryParse(address.Host.Trim('[', ']'), out var host) && (host.Equals(IPAddress.Any) || host.Equals(IPAddress.IPv6Any))
             ? ExtraListenerAllInterfaces.Format(language, address.Port)

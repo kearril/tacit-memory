@@ -4,7 +4,6 @@ import { type AgentIcon, goesBy, KNOWN_AGENTS, type KnownAgent, knownAgentOf } f
 export type ClientStatus = components["schemas"]["ClientStatus"];
 export type BindingCheck = components["schemas"]["BindingCheck"];
 
-/** One agent on the dashboard: its binding, if it has one, and the last day any of its clients connected. */
 export interface AgentRow {
   readonly key: string;
   readonly label: string;
@@ -13,35 +12,29 @@ export interface AgentRow {
   readonly lastSeen: string | null;
 }
 
-/**
- * The bindings and the clients that connected, merged into one row per agent. Each binding is a row, in the order of the
- * bindings. A client joins the row of the binding that is the same known agent, or whose name the client's name goes by;
- * the clients that join no binding are grouped by known agent (or by their own name) into rows after the bindings, the
- * most recently seen first. A row's last-seen day is the latest of its clients.
- */
 export function agentsOf(
   bindings: readonly BindingCheck[],
   clients: readonly ClientStatus[],
   known: readonly KnownAgent[] = KNOWN_AGENTS,
 ): AgentRow[] {
-  interface Draft {
+  interface Draft<B extends BindingCheck | null = BindingCheck | null> {
     key: string;
     label: string;
     agent: KnownAgent | null;
-    binding: BindingCheck | null;
+    binding: B;
     lastSeen: string | null;
   }
 
-  const bound: Draft[] = bindings.map((binding) => {
+  const bound: Draft<BindingCheck>[] = bindings.map((binding) => {
     const agent = knownAgentOf(binding.client, known);
     return { key: `binding:${binding.client}`, label: agent?.label ?? binding.client, agent, binding, lastSeen: null };
   });
-  const unbound: Draft[] = [];
+  const unbound: Draft<null>[] = [];
 
   for (const client of clients) {
     const agent = knownAgentOf(client.name, known);
-    const row =
-      bound.find((draft) => (agent !== null && draft.agent === agent) || goesBy(client.name, draft.binding!.client)) ??
+    const row: Draft | undefined =
+      bound.find((draft) => (agent !== null && draft.agent === agent) || goesBy(client.name, draft.binding.client)) ??
       unbound.find((draft) => (agent !== null ? draft.agent === agent : draft.key === `client:${client.name}`));
     if (row === undefined) {
       unbound.push({

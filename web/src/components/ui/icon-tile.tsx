@@ -2,8 +2,6 @@ import { cva } from "class-variance-authority";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "cn";
 
-// An icon on a soft tile of its tone, ahead of a card's or a section's title. The compact tile heads cards and settings
-// sections; the large one, a control high, heads the dashboard's overview.
 const tileVariants = cva("grid shrink-0 place-items-center", {
   variants: {
     tone: {

@@ -1,7 +1,6 @@
 import type { ServiceLogEntry, ServiceLogLevel } from "../../api/logs";
 import type { LogFilters } from "../../lib/routes";
 
-/** The events at a level switched on whose message holds the keyword, in any case; a keyword of spaces only is none. */
 export function applyFilters(entries: readonly ServiceLogEntry[], filters: LogFilters): readonly ServiceLogEntry[] {
   const query = filters.query.trim().toLocaleLowerCase();
   return entries.filter(
@@ -9,7 +8,6 @@ export function applyFilters(entries: readonly ServiceLogEntry[], filters: LogFi
   );
 }
 
-/** How many events of each level the day holds, before any filter. */
 export function levelCounts(entries: readonly ServiceLogEntry[]): Readonly<Record<ServiceLogLevel, number>> {
   const counts = { information: 0, warning: 0, error: 0 };
   for (const entry of entries) {
@@ -18,13 +16,11 @@ export function levelCounts(entries: readonly ServiceLogEntry[]): Readonly<Recor
   return counts;
 }
 
-/** One piece of a message: text as written, and whether it is a match of the keyword. */
-export interface HighlightPart {
+interface HighlightPart {
   readonly text: string;
   readonly hit: boolean;
 }
 
-/** The message cut into the matches of the keyword, in any case, and the text between them. */
 export function highlightParts(text: string, query: string): readonly HighlightPart[] {
   const needle = query.trim().toLocaleLowerCase();
   if (needle === "") {

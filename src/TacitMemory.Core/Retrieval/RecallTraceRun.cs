@@ -5,14 +5,8 @@ using TacitMemory.Core.Pages;
 
 namespace TacitMemory.Core.Retrieval;
 
-/// <summary>
-/// The recall trace of the management API: checks a request as <c>recall</c> checks one, and turns the
-/// pipeline's stages into the report the Web interface reads.
-/// </summary>
 internal static class RecallTraceRun
 {
-    /// <summary>The search <paramref name="request"/> asks for, or every problem with it at once, in the memory language.</summary>
-    /// <exception cref="TacitException"><see cref="TacitError.RequestInvalid"/> with one problem per parameter at fault.</exception>
     public static RecallSearch Check(RecallTraceRequest request, MemoryLanguage language)
     {
         var (search, faults) = RecallSearch.Check(new SearchRequest(
@@ -24,7 +18,6 @@ internal static class RecallTraceRun
         throw new TacitException(TacitError.RequestInvalid, string.Join(" ", problems.Select(problem => problem.Message))) { Problems = problems };
     }
 
-    /// <summary>A problem of the request, as the Web interface shows it beside the field.</summary>
     private static string Describe(SearchProblem problem, MemoryLanguage language) => problem.Fault switch
     {
         SearchFault.QueryMissing => RequestMessages.TraceQueryMissing.In(language),
@@ -35,7 +28,6 @@ internal static class RecallTraceRun
             language, problem.Parameter, problem.Min.ToString(CultureInfo.InvariantCulture), problem.Max.ToString(CultureInfo.InvariantCulture)),
     };
 
-    /// <summary>The report of a trace run under <paramref name="config"/>.</summary>
     public static RecallTraceReport Report(RecallTrace trace, TacitConfig config)
     {
         var retrieval = config.Retrieval;

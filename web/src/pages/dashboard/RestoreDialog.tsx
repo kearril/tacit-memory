@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleCheck, Cloud, History, LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import {
@@ -30,24 +30,16 @@ import { fileNameOf, sizeOf, timeText, versionText } from "../../lib/format";
 import { BusyIcon } from "../../components/ui/busy-icon";
 import { IconAction, InfoRow } from "./parts";
 
-/** The backup chosen in the list: a local one by its full path, or the latest cloud backup. */
 type Choice = { readonly kind: "local"; readonly path: string } | { readonly kind: "cloud" };
 
 function sourceOf(choice: Choice): RestoreSource {
   return choice.kind === "cloud" ? { remote: true } : { path: choice.path };
 }
 
-/** The value that tells the choices apart in the list and in the preview's query key. */
 function keyOf(choice: Choice): string {
   return choice.kind === "cloud" ? "cloud" : `local:${choice.path}`;
 }
 
-/**
- * The restore, from the backup card: the local backups and, when one is configured, the latest cloud backup, to choose
- * from. Choosing one previews it (a cloud backup is downloaded first), and the option to take `config.yaml` and `prompts/`
- * as well previews again. The confirm button names the action; it restores the file the preview named. While the restore
- * runs, the dialog cannot be closed. Then the dialog shows what was done and what the user has to act on.
- */
 export function RestoreDialog({ list, locale }: { readonly list: BackupList; readonly locale: string }) {
   const dictionary = useDictionary();
   const text = dictionary.dashboard.restore;
@@ -58,8 +50,7 @@ export function RestoreDialog({ list, locale }: { readonly list: BackupList; rea
 
   const preview = useQuery({
     queryKey: ["restore-preview", choice === null ? null : keyOf(choice), config],
-    queryFn: () => previewRestore(sourceOf(choice!), config),
-    enabled: open && choice !== null,
+    queryFn: open && choice !== null ? () => previewRestore(sourceOf(choice), config) : skipToken,
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
@@ -141,7 +132,11 @@ export function RestoreDialog({ list, locale }: { readonly list: BackupList; rea
                 type="button"
                 variant="destructive"
                 disabled={preview.data === undefined || preview.isFetching || restore.isPending}
-                onClick={() => restore.mutate(preview.data!.path)}
+                onClick={() => {
+                  if (preview.data !== undefined) {
+                    restore.mutate(preview.data.path);
+                  }
+                }}
               >
                 <BusyIcon busy={restore.isPending} icon={RotateCcw} />
                 {text.confirm}
@@ -156,7 +151,6 @@ export function RestoreDialog({ list, locale }: { readonly list: BackupList; rea
   );
 }
 
-/** The backups to choose from, as a list of radio buttons that scrolls within the dialog. */
 function BackupChoices({
   list,
   locale,
@@ -173,12 +167,17 @@ function BackupChoices({
   const dictionary = useDictionary();
   const text = dictionary.dashboard.restore;
   const kinds = dictionary.dashboard.backups.kinds;
-  const choices = [
+  const choices: {
+    readonly choice: Choice;
+    readonly label: string;
+    readonly detail: string | null;
+    readonly cloud: boolean;
+  }[] = [
     ...(list.remoteConfigured
-      ? [{ choice: { kind: "cloud" } as Choice, label: text.cloudLatest, detail: null as string | null, cloud: true }]
+      ? [{ choice: { kind: "cloud" as const }, label: text.cloudLatest, detail: null, cloud: true }]
       : []),
     ...list.local.map((backup) => ({
-      choice: { kind: "local", path: backup.path } as Choice,
+      choice: { kind: "local" as const, path: backup.path },
       label: timeText(backup.at, locale),
       detail: `${kinds[backup.kind]} · ${sizeOf(backup.bytes, locale)}`,
       cloud: false,
@@ -222,7 +221,6 @@ function BackupChoices({
   );
 }
 
-/** What the chosen backup holds and what restoring it would replace, or why it cannot be read. */
 function PreviewPanel({
   preview,
   loading,
@@ -294,7 +292,6 @@ function PreviewPanel({
   );
 }
 
-/** What the restore did: where the state before it was kept, the index rebuilt, and each notice to act on. */
 function RestoreDone({ result }: { readonly result: RestoreResult }) {
   const dictionary = useDictionary();
   const text = dictionary.dashboard.restore;

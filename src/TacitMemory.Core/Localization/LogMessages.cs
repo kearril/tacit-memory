@@ -1,9 +1,5 @@
 namespace TacitMemory.Core.Localization;
 
-/// <summary>
-/// The events written to the log, in the memory language. Their arguments are identifiers, counts, times and system error
-/// text; no event holds memory text, queries, prompts, secrets or WebDAV credentials.
-/// </summary>
 internal static class LogMessages
 {
     public static readonly Localized Started = new(

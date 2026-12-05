@@ -2,13 +2,8 @@ using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Models;
 
-/// <summary>
-/// Builds the lines of the probe report in the config's language from the results. Response bodies are shown on one line
-/// with every control character replaced, so the text carries no control characters.
-/// </summary>
 internal static class ProbeLines
 {
-    /// <summary>The report: the note, then one or more lines for each result, in the order given.</summary>
     public static IReadOnlyList<ProbeReportLine> Build(MemoryLanguage language, IReadOnlyList<ProbeResult> results, bool explicitTargets)
     {
         var lines = new List<ProbeReportLine> { new(ProbeMessages.Note.In(language), null) };
@@ -53,7 +48,6 @@ internal static class ProbeLines
         _ => ProbeMessages.FailedNetwork.Format(language, name, milliseconds),
     };
 
-    /// <summary>The body on one line, control characters replaced, or the note that it is empty.</summary>
     private static string BodyLine(MemoryLanguage language, string? body)
     {
         var plain = new string((body ?? "").Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();

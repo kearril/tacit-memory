@@ -1,7 +1,6 @@
 import type { Dictionary } from "../i18n/messages";
 import { routeOf } from "../lib/routes";
 
-/** Browser tab title for `pathname` in the current memory language, front-loading the view name. */
 export function pageTitleOf(pathname: string, dictionary: Dictionary): string {
   const parts = titlePartsOf(pathname, dictionary);
   return parts.length === 0 ? dictionary.appName : [...parts, dictionary.appName].join(" · ");

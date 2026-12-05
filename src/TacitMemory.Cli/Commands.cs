@@ -10,16 +10,7 @@ using TacitMemory.Host.Mcp;
 
 namespace TacitMemory.Cli;
 
-/// <summary>
-/// The commands of <c>tacit</c>. Every parameter is optional so the framework always reaches the body; each body checks
-/// its own required and mutually exclusive options first, then does its work, both inside <see cref="Execute"/>, which
-/// maps the outcome to the exit code.
-/// </summary>
-/// <remarks>
-/// A string option is declared as a non-nullable string with the default <c>null!</c>. The framework prints a nullable
-/// type with a trailing <c>?</c> in help, and a null default is what keeps the option optional; null means the option was
-/// not given. Its value is never null when it is given.
-/// </remarks>
+// String options use non-nullable string with default null! so ConsoleAppFramework omits the '?' suffix in --help while keeping them optional.
 internal sealed class Commands(TacitOptions options, CliConsole console)
 {
     private readonly Tacit _tacit = new(options);
@@ -54,10 +45,6 @@ internal sealed class Commands(TacitOptions options, CliConsole console)
         return 0;
     });
 
-    /// <summary>
-    /// Asks for the memory language at a terminal until the answer is one; anywhere else the caller is an Agent or a script,
-    /// which must say <c>--language</c> rather than wait on a question.
-    /// </summary>
     private MemoryLanguage AskLanguage()
     {
         if (!console.InIsTerminal)
@@ -214,7 +201,6 @@ internal sealed class Commands(TacitOptions options, CliConsole console)
     [Command("probe decision")]
     public Task<int> ProbeDecision(ConsoleAppContext context) => ProbeOne(context, ModelRole.Decision);
 
-    /// <summary>The models the bare <c>probe</c> command probes, in report order.</summary>
     private static readonly ModelRole[] AllModels = [.. ModelRoles.All];
 
     private Task<int> ProbeOne(ConsoleAppContext context, ModelRole role) => Execute(() =>
@@ -223,10 +209,6 @@ internal sealed class Commands(TacitOptions options, CliConsole console)
         return RunProbeAsync([role], explicitTargets: true);
     });
 
-    /// <summary>
-    /// Probes the given models and prints the report. The exit code is 1 when a model failed, or when a model the user named is
-    /// not configured; 0 otherwise. An unconfigured model that was not named is skipped and is not a failure.
-    /// </summary>
     private async Task<int> RunProbeAsync(IReadOnlyList<ModelRole> roles, bool explicitTargets)
     {
         var config = _tacit.LoadConfigFile();
@@ -260,7 +242,6 @@ internal sealed class Commands(TacitOptions options, CliConsole console)
     [Command("show consolidate")]
     public Task<int> ShowConsolidate(ConsoleAppContext context) => ShowPart(ShowTarget.Consolidation, useDefault: false, context);
 
-    /// <summary>Prints one part of what the agent receives. A context is given only by the parts that take no options, so leftover words are refused.</summary>
     private Task<int> ShowPart(ShowTarget target, bool useDefault, ConsoleAppContext? context = null) => Execute(async () =>
     {
         if (context is not null)
@@ -308,10 +289,6 @@ internal sealed class Commands(TacitOptions options, CliConsole console)
         }
     });
 
-    /// <summary>
-    /// The status when <c>config.yaml</c> does not load: the config errors, then the service's own report when a service
-    /// answers on the port the file still names, or on the default port. Exits 3 whether or not the service runs.
-    /// </summary>
     private async Task<int> StatusWithInvalidConfigAsync(TacitException error, CancellationToken cancellationToken)
     {
         var settings = _tacit.ReadLooseSettings();
@@ -337,12 +314,7 @@ internal sealed class Commands(TacitOptions options, CliConsole console)
         return 3;
     }
 
-    /// <summary>
-    /// Asks the service for its status report. A report that names no service is not this service's answer, so it counts
-    /// as another program holding the port. A service that is not running refuses the connection at once; the timeout only
-    /// bounds a program that accepts it and never answers, and is generous because a busy machine can take seconds to build
-    /// the report.
-    /// </summary>
+    // 10s bounds a foreign process that accepts connections without replying; a closed port fails immediately.
     private static async Task<Probe> ProbeAsync(ManagementApiClient api, CancellationToken cancellationToken)
     {
         try
@@ -512,12 +484,6 @@ internal sealed class Commands(TacitOptions options, CliConsole console)
         });
     });
 
-    /// <summary>
-    /// The one pipeline every command runs through. Maps the outcome to the exit code and writes every failure to stderr:
-    /// 2 for a usage error, 3 when the config refuses to load, 4 when the service does not answer or another program
-    /// answers its port, 1 for any other refusal, failure or file error. Anything else is left to the framework, which
-    /// reports it as an unexpected failure.
-    /// </summary>
     private async Task<int> Execute(Func<Task<int>> body)
     {
         try
@@ -546,7 +512,6 @@ internal sealed class Commands(TacitOptions options, CliConsole console)
         }
     }
 
-    /// <summary>Loads the config, then runs a call through one management API client. A missing config is refused before any call.</summary>
     private async Task<int> WithServiceAsync(Func<ManagementApiClient, Task<int>> call)
     {
         var config = _tacit.LoadConfig();
@@ -554,17 +519,9 @@ internal sealed class Commands(TacitOptions options, CliConsole console)
         return await call(api);
     }
 
-    /// <summary>
-    /// Runs a call to the service. When <paramref name="show"/> is set and stderr is a terminal, a spinner and the elapsed
-    /// time show on stderr while it runs; they are cleared when it ends.
-    /// </summary>
     private Task<T> WaitingAsync<T>(Func<Task<T>> call, bool show = true) =>
         show && console.StylesError ? StyledOutput.WithIndicatorAsync(console.Error, call) : call();
 
-    /// <summary>
-    /// Prints the report for a service that does not answer, and returns 4. A report that cannot be read (an IO or
-    /// permission error) is a run failure: the reason is named on stderr and the code is 1.
-    /// </summary>
     private async Task<int> PrintOfflineAsync(TacitConfig config, bool portAnsweredByOther, CancellationToken cancellationToken)
     {
         try
@@ -579,7 +536,6 @@ internal sealed class Commands(TacitOptions options, CliConsole console)
         }
     }
 
-    /// <summary>Prints each column's title, then its lines indented, in the order the report lists them.</summary>
     private void PrintStatus(StatusReport report)
     {
         if (console.StylesOut)
@@ -596,7 +552,6 @@ internal sealed class Commands(TacitOptions options, CliConsole console)
         }
     }
 
-    /// <summary>Checks that each required option has a value, before anything is read; a blank value counts as missing.</summary>
     private static void RequireOptions(params (string Option, string? Value)[] options)
     {
         var missing = options.Where(option => string.IsNullOrWhiteSpace(option.Value)).Select(option => option.Option).ToList();
@@ -604,10 +559,6 @@ internal sealed class Commands(TacitOptions options, CliConsole console)
             throw new UsageException($"Missing required option{(missing.Count > 1 ? "s" : "")} {string.Join(", ", missing)}.");
     }
 
-    /// <summary>
-    /// Checks that a path option names something the path syntax accepts, before anything is read. A blank value, or one
-    /// the syntax refuses, is a usage error. The value itself is left as given; the command decides how to resolve it.
-    /// </summary>
     private static void RequirePath(string option, string value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -622,14 +573,12 @@ internal sealed class Commands(TacitOptions options, CliConsole console)
         }
     }
 
-    /// <summary>A command with no options or positional arguments: anything after its name is an error.</summary>
     private static void RejectArguments(ConsoleAppContext context)
     {
         if (context.CommandArguments is { Length: > 0 } rest)
             throw new UsageException($"Argument '{rest[0]}' is not recognized.");
     }
 
-    /// <summary>The first word after the command name, which a catch-all command reports as unknown; null when there is none.</summary>
     private static string? FirstArgument(ConsoleAppContext context) => context.CommandArguments is { Length: > 0 } rest ? rest[0] : null;
 
     private int Fail(int exitCode, string message)
@@ -638,14 +587,9 @@ internal sealed class Commands(TacitOptions options, CliConsole console)
         return exitCode;
     }
 
-    /// <summary>A config the commands cannot load: missing, unreadable or wrong, or a memory repository not initialized yet.</summary>
     private static bool IsConfigRefusal(TacitException e) =>
         e.Error is TacitError.NotInitialized or TacitError.ConfigInvalid or TacitError.PromptInvalid;
 
-    /// <summary>
-    /// Reads an option whose values are the names of an enum. The match ignores case; the valid values are listed in
-    /// lower case, since that is how they are written.
-    /// </summary>
     private static T ParseChoice<T>(string what, string value) where T : struct, Enum
     {
         var names = Enum.GetNames<T>();
@@ -655,16 +599,12 @@ internal sealed class Commands(TacitOptions options, CliConsole console)
         return Enum.Parse<T>(match);
     }
 
-    /// <summary>What one request for the status report found on the port.</summary>
     private abstract record Probe
     {
-        /// <summary>The service answered with its report.</summary>
         public sealed record Answered(StatusReport Report) : Probe;
 
-        /// <summary>The service answered and refused the request; the message says why.</summary>
         public sealed record Refused(string Message) : Probe;
 
-        /// <summary>Nothing the service answers: the connection was refused or timed out, or another program holds the port.</summary>
         public sealed record NotAnswered(bool OtherProgram) : Probe;
     }
 }

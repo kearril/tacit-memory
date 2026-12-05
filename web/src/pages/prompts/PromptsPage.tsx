@@ -1,18 +1,16 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { BookOpenText, Info, ListChecks, type LucideIcon, PenLine, Pin } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, useParams } from "react-router";
 import { afterCommand } from "../../api/effects";
-import type {
-  PromptDocument,
-  PromptList,
-  PromptMeasure,
-  PromptName,
-  PromptSaved,
-  ResidentPart,
-} from "../../api/prompts";
 import {
+  type PromptDocument,
+  type PromptList,
+  type PromptMeasure,
+  type PromptName,
   PROMPTS_QUERY_KEY,
+  type PromptSaved,
+  type ResidentPart,
   restorePromptDefault,
   SAVE_PROMPT_AFFECTS,
   savePrompt,
@@ -20,22 +18,11 @@ import {
   usePrompts,
 } from "../../api/prompts";
 import { useDictionary } from "../../app/session-context";
-import { useDebounced } from "../../app/use-debounced";
 import { LeaveGuard } from "../../components/leave-guard";
 import { classifyFailure, type TitledFailure } from "../../components/command-failure";
 import { QueryResult } from "../../components/query-result";
 import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "../../components/ui/alert-dialog";
+import { ConfirmDialog } from "../../components/ui/alert-dialog";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
@@ -45,16 +32,18 @@ import { IconTile } from "../../components/ui/icon-tile";
 import { errorTextOf } from "../../i18n/messages";
 import { lf, stateOf } from "./editor";
 import { measureLines } from "./measure";
-import { FILE_NAMES } from "./names";
 import { DEFAULT_PROMPT, promptNameOf, promptPathOf } from "../../lib/routes";
 
-/** The Markdown editor, loaded only once the prompts page opens, so the other pages do not carry it. */
 const MarkdownEditor = lazy(() => import("./MarkdownEditor"));
-
-/** How long the user pauses typing before the text is checked, in milliseconds. */
 const CHECK_DELAY = 400;
 
-/** The icon of each document, in the head of its card. */
+const FILE_NAMES: Readonly<Record<PromptName, string>> = {
+  instructions: "instructions.md",
+  rules: "rules.md",
+  resident: "resident.md",
+  skill: "skill.md",
+};
+
 const PROMPT_ICONS: Readonly<Record<PromptName, LucideIcon>> = {
   instructions: BookOpenText,
   rules: ListChecks,
@@ -62,11 +51,15 @@ const PROMPT_ICONS: Readonly<Record<PromptName, LucideIcon>> = {
   skill: PenLine,
 };
 
-/**
- * The prompts page: one document at a time, the one its address names, as a card with what the document is for and its
- * text. The list of the four documents sits in the sidebar under the page's name; an address that names none goes on to
- * the core rules. The page heading is for screen readers only, as the sidebar already shows which page this is.
- */
+function useDebounced<T>(value: T, delay: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(value), delay);
+    return () => window.clearTimeout(timer);
+  }, [value, delay]);
+  return settled;
+}
+
 export function PromptsPage() {
   const dictionary = useDictionary();
   const name = promptNameOf(useParams());
@@ -99,12 +92,6 @@ export function PromptsPage() {
   );
 }
 
-/**
- * One document as a card: its icon, its name, its file and whether the built-in text applies, with what the document is
- * for behind an information button; then the text and what can be done with it. What did not go as planned in
- * the last save stays shown above the text until the next one. A file the service does not run, as it breaks its rules,
- * is named at the top with the reason.
- */
 function PromptCard({
   document,
   residentSections,
@@ -188,18 +175,12 @@ function PromptCard({
   );
 }
 
-/**
- * The information button beside a document's name, and what it opens: where the text goes, its limits and when a change
- * takes effect; the sections the resident document accepts; and whether the file or the built-in text applies. It opens
- * on a click, so a touch screen and the keyboard reach it too.
- */
 function About({
   document,
   residentSections,
   stateNote,
 }: {
   readonly document: PromptDocument;
-  /** The section headings the resident document accepts, in block order, as the service gives them. */
   readonly residentSections: readonly ResidentPart[];
   readonly stateNote: string;
 }) {
@@ -239,7 +220,6 @@ function About({
   );
 }
 
-/** An alert that lists its points one to a line under its title. */
 function ListAlert({
   tone,
   title,
@@ -261,10 +241,6 @@ function ListAlert({
   );
 }
 
-/**
- * The text of one document and its actions. A built-in text is read-only until the user starts customizing it; then, or
- * once a file exists, it is saved as a whole, discarded, or (with a file) returned to its default by deleting the file.
- */
 function PromptEditor({
   document,
   label,
@@ -421,10 +397,6 @@ function PromptEditor({
   );
 }
 
-/**
- * The measure of the text under it, one part after another: past a limit, a part turns to the danger tone, so the colour
- * is never the only sign as the numbers say it too. Announced politely, so a screen reader hears it once typing pauses.
- */
 function Measure({ measure }: { readonly measure: PromptMeasure }) {
   const dictionary = useDictionary();
   const words = dictionary.prompts.measure;
@@ -439,7 +411,6 @@ function Measure({ measure }: { readonly measure: PromptMeasure }) {
   );
 }
 
-/** An outline button whose action is destructive, so it asks first in a dialog. */
 function ConfirmButton({
   label,
   title,
@@ -457,24 +428,18 @@ function ConfirmButton({
 }) {
   const dictionary = useDictionary();
   return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
+    <ConfirmDialog
+      trigger={
         <Button type="button" variant="outline" disabled={disabled}>
           {label}
         </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{body}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{dictionary.prompts.cancel}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={onConfirm}>
-            {confirm}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      }
+      title={title}
+      body={body}
+      cancel={dictionary.prompts.cancel}
+      confirm={confirm}
+      variant="destructive"
+      onConfirm={onConfirm}
+    />
   );
 }

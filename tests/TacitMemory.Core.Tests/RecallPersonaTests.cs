@@ -2,34 +2,8 @@ using System.Text.RegularExpressions;
 
 namespace TacitMemory.Core.Tests;
 
-/// <summary>
-/// <c>recall</c> with <c>kind=persona</c> and <c>kind=rules</c>: the persona and the situational rules are read directly,
-/// with their short codes, and never go through search.
-/// </summary>
-public sealed partial class RecallPersonaTests : IDisposable
+public sealed partial class RecallPersonaTests : CoreTestBase
 {
-    private readonly TestHome _home = new();
-    private MemoryService? _service;
-
-    public RecallPersonaTests() => _home.InitReady();
-
-    public void Dispose()
-    {
-        _service?.Dispose();
-        _home.Dispose();
-    }
-
-    private MemoryService Service => _service ??= _home.Tacit().OpenService(_ => { }, NullLoggerFactory.Instance);
-
-    private string PersonaMd => Path.Combine(_home.DefaultMemory, "persona.md");
-
-    [GeneratedRegex(@"\[([0-9a-f]{6}(?:-\d+)?)\] 结构变更")]
-    private static partial Regex MigrationRuleCode();
-
-    [GeneratedRegex(@"\[([0-9a-f]{6}(?:-\d+)?)\] 沟通：先要结论")]
-    private static partial Regex CommunicationCode();
-
-    /// <summary>A persona with all four global sections, two domains and two workstreams, written out of their sorted order.</summary>
     private const string Fixture = """
         ## Red lines
         - 不要删库；改为先备份
@@ -52,7 +26,7 @@ public sealed partial class RecallPersonaTests : IDisposable
         - 结构变更 → 先在测试库演练迁移脚本
           <!-- 2026-11-06 quote「先在测试库跑一遍」 -->
 
-        ## Workstream: tacit-memory
+        ## Workstream: my-app
         ### Working rules
         - 发版 → 先跑全量测试
 
@@ -61,26 +35,28 @@ public sealed partial class RecallPersonaTests : IDisposable
         ### Preferences
         - 频率：每天一次
 
-        ## Workstream: my-app
+        ## Workstream: alpha
         ### Preferences
         - 批量导出：先验收再发版
 
         """;
 
-    private void WritePersona(string text) => File.WriteAllText(PersonaMd, text.ReplaceLineEndings("\n"));
+    public RecallPersonaTests() => InitReady();
 
-    private Task<ToolResult> Persona() => Service.Tools.RecallAsync(new RecallRequest { Kind = ToolValues.RecallKinds.Persona });
+    private string PersonaMd => Path.Combine(Memory, "persona.md");
 
-    private Task<ToolResult> Rules(string? domain = null) =>
-        Service.Tools.RecallAsync(new RecallRequest { Kind = ToolValues.RecallKinds.Rules, Domain = domain });
+    [GeneratedRegex(@"\[([0-9a-f]{6}(?:-\d+)?)\] 结构变更")]
+    private static partial Regex MigrationRuleCode();
+
+    [GeneratedRegex(@"\[([0-9a-f]{6}(?:-\d+)?)\] 沟通：先要结论")]
+    private static partial Regex CommunicationCode();
 
     [Fact]
-    public async Task Persona_lists_the_global_sections_then_domains_then_workstreams_each_sorted_with_short_codes()
+    public async Task Persona_lists_sorted_blocks_with_codes_omits_sources_ignores_query_and_codes_work_for_writes()
     {
-        WritePersona(Fixture);
+        WriteMemoryFile("persona.md", Fixture);
 
-        var result = await Persona();
-
+        var result = await RecallAsync(kind: ToolValues.RecallKinds.Persona);
         Assert.False(result.IsError, result.Text);
         var order = new[]
         {
@@ -90,189 +66,98 @@ public sealed partial class RecallPersonaTests : IDisposable
             "Profile, 1 entry:",
             "Domain backup, 1 entry. Trigger: 改备份策略时",
             "Domain db-migration, 1 entry. Trigger: 执行数据库迁移时",
+            "Workstream alpha, 1 entry:",
             "Workstream my-app, 1 entry:",
-            "Workstream tacit-memory, 1 entry:",
         };
-        var positions = order.Select(text => result.Text.IndexOf(text, StringComparison.Ordinal)).ToList();
-        Assert.All(positions, position => Assert.True(position >= 0, result.Text));
+        var positions = order.Select(t => result.Text.IndexOf(t, StringComparison.Ordinal)).ToList();
+        Assert.All(positions, p => Assert.True(p >= 0, result.Text));
         Assert.Equal(positions.Order(), positions);
         Assert.Matches(@"- \[[0-9a-f]{6}\] 不要删库；改为先备份", result.Text);
         Assert.Matches(@"- \[[0-9a-f]{6}\] 系统：Windows 11 x64", result.Text);
         Assert.Matches(@"- \[[0-9a-f]{6}\] 结构变更 → 先在测试库演练迁移脚本", result.Text);
-    }
-
-    [Fact]
-    public async Task Persona_leaves_out_the_source_comments()
-    {
-        WritePersona(Fixture);
-
-        var result = await Persona();
-
         Assert.DoesNotContain("原话", result.Text);
         Assert.DoesNotContain("<!--", result.Text);
-    }
 
-    [Fact]
-    public async Task A_short_code_from_persona_replaces_its_entry()
-    {
-        WritePersona(Fixture);
-        var code = CommunicationCode().Match((await Persona()).Text).Groups[1].Value;
+        // Query is ignored for kind=persona.
+        Assert.Equal(result.Text, (await RecallAsync(query: "数据库升级", kind: ToolValues.RecallKinds.Persona)).Text);
 
-        var result = await Service.Tools.WritePersonaAsync(new WritePersonaRequest
-        {
-            Op = "replace",
-            Hash = code,
-            Text = "沟通：先要结论，反感客套和铺垫",
-            Source = "先说结论",
-        });
-
-        Assert.False(result.IsError, result.Text);
+        // Returned short code works directly in write_persona op=replace.
+        var code = CommunicationCode().Match(result.Text).Groups[1].Value;
+        var replaced = await Service.Tools.WritePersonaAsync(new WritePersonaRequest { Op = "replace", Hash = code, Text = "沟通：先要结论，反感客套和铺垫", Source = "先说结论" });
+        Assert.False(replaced.IsError, replaced.Text);
         Assert.Contains("沟通：先要结论，反感客套和铺垫", File.ReadAllText(PersonaMd));
+
+        // Empty persona returns plain message.
+        WriteMemoryFile("persona.md", "## Red lines\n\n## Working rules\n\n## Preferences\n\n## Profile\n");
+        var empty = await RecallAsync(kind: ToolValues.RecallKinds.Persona);
+        Assert.False(empty.IsError);
+        Assert.Equal("No relevant memory.", empty.Text);
     }
 
     [Fact]
-    public async Task A_short_code_from_rules_deletes_a_domain_entry_and_keeps_its_block()
+    public async Task Rules_reads_single_or_all_domains_refuses_unknown_and_supports_delete_by_code()
     {
-        WritePersona(Fixture);
-        var code = MigrationRuleCode().Match((await Rules("db-migration")).Text).Groups[1].Value;
+        WriteMemoryFile("persona.md", Fixture);
 
-        var result = await Service.Tools.WritePersonaAsync(new WritePersonaRequest { Op = "delete", Hash = code });
+        var single = await RecallAsync(kind: ToolValues.RecallKinds.Rules, domain: "db-migration");
+        Assert.False(single.IsError, single.Text);
+        Assert.Contains("Domain db-migration, 1 entry. Trigger: 执行数据库迁移时", single.Text);
+        Assert.Matches(@"- \[[0-9a-f]{6}\] 结构变更 → 先在测试库演练迁移脚本", single.Text);
+        Assert.DoesNotContain("Domain backup", single.Text);
+        Assert.DoesNotContain("Red lines", single.Text);
+        Assert.DoesNotContain("原话", single.Text);
 
-        Assert.False(result.IsError, result.Text);
+        var all = await RecallAsync(kind: ToolValues.RecallKinds.Rules);
+        Assert.False(all.IsError, all.Text);
+        var backup = all.Text.IndexOf("Domain backup,", StringComparison.Ordinal);
+        var migration = all.Text.IndexOf("Domain db-migration,", StringComparison.Ordinal);
+        Assert.True(backup >= 0 && migration > backup, all.Text);
+        Assert.DoesNotContain("发版", all.Text);
+        Assert.DoesNotContain("批量导出", all.Text);
+        Assert.DoesNotContain("Red lines", all.Text);
+
+        var unknown = await RecallAsync(kind: ToolValues.RecallKinds.Rules, domain: "networking");
+        Assert.True(unknown.IsError);
+        Assert.Contains("networking", unknown.Text);
+        Assert.Contains("backup, db-migration", unknown.Text);
+        Assert.Contains("Next step:", unknown.Text);
+
+        // Short code from kind=rules deletes domain entry and keeps the domain block.
+        var code = MigrationRuleCode().Match(single.Text).Groups[1].Value;
+        var deleted = await Service.Tools.WritePersonaAsync(new WritePersonaRequest { Op = "delete", Hash = code });
+        Assert.False(deleted.IsError, deleted.Text);
         var after = File.ReadAllText(PersonaMd);
         Assert.DoesNotContain("结构变更", after);
         Assert.Contains("## Domain: db-migration\nTrigger: 执行数据库迁移时", after);
-    }
 
-    [Fact]
-    public async Task Persona_ignores_the_query_and_is_not_a_search()
-    {
-        WritePersona(Fixture);
-
-        var withQuery = await Service.Tools.RecallAsync(new RecallRequest { Query = "数据库升级", Kind = ToolValues.RecallKinds.Persona });
-        var without = await Persona();
-
-        Assert.False(withQuery.IsError, withQuery.Text);
-        Assert.Equal(without.Text, withQuery.Text);
-    }
-
-    [Fact]
-    public async Task An_empty_persona_says_no_relevant_memory()
-    {
-        WritePersona("## Red lines\n\n## Working rules\n\n## Preferences\n\n## Profile\n");
-
-        var result = await Persona();
-
-        Assert.False(result.IsError);
-        Assert.Equal("No relevant memory.", result.Text);
-    }
-
-    [Fact]
-    public async Task Rules_for_one_domain_give_its_trigger_and_every_entry_with_its_short_code()
-    {
-        WritePersona(Fixture);
-
-        var result = await Rules("db-migration");
-
-        Assert.False(result.IsError, result.Text);
-        Assert.Contains("Domain db-migration, 1 entry. Trigger: 执行数据库迁移时", result.Text);
-        Assert.Matches(@"- \[[0-9a-f]{6}\] 结构变更 → 先在测试库演练迁移脚本", result.Text);
-        Assert.DoesNotContain("Domain backup", result.Text);
-        Assert.DoesNotContain("Red lines", result.Text);
-        Assert.DoesNotContain("原话", result.Text);
-    }
-
-    [Fact]
-    public async Task Rules_without_a_domain_group_every_domain_by_label_and_nothing_else()
-    {
-        WritePersona(Fixture);
-
-        var result = await Rules();
-
-        Assert.False(result.IsError, result.Text);
-        var backup = result.Text.IndexOf("Domain backup,", StringComparison.Ordinal);
-        var migration = result.Text.IndexOf("Domain db-migration,", StringComparison.Ordinal);
-        Assert.True(backup >= 0 && migration > backup, result.Text);
-        Assert.DoesNotContain("发版", result.Text);
-        Assert.DoesNotContain("批量导出", result.Text);
-        Assert.DoesNotContain("Red lines", result.Text);
-    }
-
-    [Fact]
-    public async Task An_unknown_domain_is_refused_with_the_labels_that_exist()
-    {
-        WritePersona(Fixture);
-
-        var result = await Rules("networking");
-
-        Assert.True(result.IsError);
-        Assert.Contains("networking", result.Text);
-        Assert.Contains("backup, db-migration", result.Text);
-        Assert.Contains("Next step:", result.Text);
-    }
-
-    [Fact]
-    public async Task Rules_say_no_relevant_memory_when_the_persona_has_no_domain()
-    {
-        WritePersona("## Red lines\n- 不要删库；改为先备份\n\n## Workstream: tacit-memory\n### Working rules\n- 发版 → 先跑全量测试\n");
-
-        var result = await Rules();
-
-        Assert.False(result.IsError);
-        Assert.Equal("No relevant memory.", result.Text);
+        // No domains returns plain message.
+        WriteMemoryFile("persona.md", "## Red lines\n- 不要删库；改为先备份\n\n## Workstream: my-app\n### Working rules\n- 发版 → 先跑全量测试\n");
+        var none = await RecallAsync(kind: ToolValues.RecallKinds.Rules);
+        Assert.False(none.IsError);
+        Assert.Equal("No relevant memory.", none.Text);
     }
 
     [Theory]
-    [InlineData(null, null, null, "backup")]
-    [InlineData("pages", null, null, "backup")]
-    [InlineData("activities", null, null, "backup")]
-    [InlineData("persona", null, null, "backup")]
-    public async Task A_domain_goes_only_with_kind_rules(string? kind, string? page, string? from, string? domain)
+    [InlineData("数据库", null, null, null, null, null, "backup", "Parameter domain applies only to kind=rules.")]
+    [InlineData("数据库", "pages", null, null, null, null, "backup", "Parameter domain applies only to kind=rules.")]
+    [InlineData("数据库", "activities", null, null, null, null, "backup", "Parameter domain applies only to kind=rules.")]
+    [InlineData("数据库", "persona", null, null, null, null, "backup", "Parameter domain applies only to kind=rules.")]
+    [InlineData(null, "persona", "my-app/db-upgrade", null, null, null, null, "Parameter page cannot be combined with kind=persona.")]
+    [InlineData(null, "rules", "my-app/db-upgrade", null, null, null, "backup", "Refused:")]
+    [InlineData(null, "persona", null, "2026-10-01", null, null, null, "Refused:")]
+    [InlineData(null, "persona", null, null, "2026-10-31", null, null, "Refused:")]
+    [InlineData(null, "persona", null, null, null, "my-app", null, "Refused:")]
+    [InlineData(null, "rules", null, "2026-10-01", null, null, "backup", "Refused:")]
+    [InlineData("数据库", "events", null, null, null, null, null, "Unknown kind \"events\"; use pages, activities, rules or persona.")]
+    public async Task Invalid_kind_and_parameter_combinations_are_refused(
+        string? query, string? kind, string? page, string? from, string? to, string? workstream, string? domain, string expected)
     {
-        WritePersona(Fixture);
+        WriteMemoryFile("persona.md", Fixture);
 
-        var result = await Service.Tools.RecallAsync(new RecallRequest { Query = "数据库", Kind = kind, Page = page, From = from, Domain = domain });
+        var result = await RecallAsync(query: query, page: page, workstream: workstream, kind: kind, domain: domain, from: from, to: to);
 
         Assert.True(result.IsError);
-        Assert.Contains("Parameter domain applies only to kind=rules.", result.Text);
+        Assert.Contains(expected, result.Text);
         Assert.Contains("Next step:", result.Text);
-    }
-
-    [Theory]
-    [InlineData("persona", "tacit-memory/db-upgrade", null, null, null)]
-    [InlineData("rules", "tacit-memory/db-upgrade", null, null, "backup")]
-    [InlineData("persona", null, "2026-10-01", null, null)]
-    [InlineData("persona", null, null, "2026-10-31", null)]
-    [InlineData("persona", null, null, null, "tacit-memory")]
-    [InlineData("rules", null, "2026-10-01", null, "backup")]
-    public async Task Persona_and_rules_refuse_the_parameters_that_do_not_apply(string kind, string? page, string? from, string? to, string? workstream)
-    {
-        WritePersona(Fixture);
-
-        var result = await Service.Tools.RecallAsync(new RecallRequest { Kind = kind, Page = page, From = from, To = to, Workstream = workstream, Domain = "backup" });
-
-        Assert.True(result.IsError);
-        Assert.StartsWith("Refused:", result.Text);
-        Assert.Contains("Next step:", result.Text);
-    }
-
-    [Fact]
-    public async Task Persona_refuses_a_page_by_name()
-    {
-        WritePersona(Fixture);
-
-        var result = await Service.Tools.RecallAsync(new RecallRequest { Kind = ToolValues.RecallKinds.Persona, Page = "tacit-memory/db-upgrade" });
-
-        Assert.True(result.IsError);
-        Assert.Contains("Parameter page cannot be combined with kind=persona.", result.Text);
-    }
-
-    [Fact]
-    public async Task An_unknown_kind_is_refused_with_all_four_kinds()
-    {
-        var result = await Service.Tools.RecallAsync(new RecallRequest { Query = "数据库", Kind = "events" });
-
-        Assert.True(result.IsError);
-        Assert.Contains("Unknown kind \"events\"; use pages, activities, rules or persona.", result.Text);
     }
 }

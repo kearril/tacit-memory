@@ -5,13 +5,6 @@ using TacitMemory.Core.Workstreams;
 
 namespace TacitMemory.Core.Injection;
 
-/// <summary>
-/// What the resident block shows beyond the persona, read from the memory repository as it stands now. Each list holds
-/// the lines the block prints, already formatted, in order; an empty list means the section is left out.
-/// </summary>
-/// <param name="Persona">The parsed <c>persona.md</c>: the global sections are printed, the scope blocks only through their index rows.</param>
-/// <param name="SituationalRules">One row per domain: its label, its trigger and its entry count.</param>
-/// <param name="Workstreams">One row per established workstream: active ones with their recent line, quiet ones without it.</param>
 internal sealed record ResidentContent(
     string MachineName,
     string? MachineDescription,
@@ -19,10 +12,8 @@ internal sealed record ResidentContent(
     IReadOnlyList<string> SituationalRules,
     IReadOnlyList<string> Workstreams)
 {
-    /// <summary>A workstream is active when it has an activity in the last this many days, counting today.</summary>
     public const int ActiveDays = 28;
 
-    /// <summary>Reads the machine identity, the persona's domains and the established workstreams as they stand on <paramref name="today"/>.</summary>
     public static ResidentContent Read(TacitConfig config, DateOnly today, PersonaDocument persona)
     {
         var domains = persona.Blocks
@@ -32,10 +23,6 @@ internal sealed record ResidentContent(
         return new ResidentContent(config.Machine.Name, config.Machine.Description, persona, domains, WorkstreamRows(config, today));
     }
 
-    /// <summary>
-    /// The workstream rows: the established workstreams, the active ones first, newest activity first, then the quiet ones by
-    /// name. An active row shows the background and the recent line; a quiet row shows only the background.
-    /// </summary>
     public static IReadOnlyList<string> WorkstreamRows(TacitConfig config, DateOnly today)
     {
         var established = WorkstreamFile.Established(config.MemoryPath);
@@ -59,10 +46,7 @@ internal sealed record ResidentContent(
             .ToList();
     }
 
-    /// <summary>
-    /// The newest activity day not after <paramref name="today"/> of each workstream in the activity log. A day after
-    /// today is left out, so a mistyped future date neither hides the real activity nor moves the workstream up the order.
-    /// </summary>
+    // Ignore future-dated entries so a typo does not hide real activity or skew ordering.
     private static Dictionary<string, DateOnly> LatestActivityDays(string memoryPath, DateOnly today)
     {
         var latest = new Dictionary<string, DateOnly>(StringComparer.Ordinal);
@@ -82,10 +66,8 @@ internal sealed record ResidentContent(
             ? WorkstreamRow(entry.Name, entry.Background)
             : $"{WorkstreamRow(entry.Name, entry.Background)} {StructureWords.Field(StructureWords.Recent, entry.Recent)}";
 
-    /// <summary>A workstream row: the name and the background.</summary>
     private static string WorkstreamRow(string name, string background) => $"- {name}: {background}";
 
-    /// <summary>A domain's index row: its label, its trigger and its entry count, across its four sections.</summary>
     private static string DomainRow(PersonaBlock block)
     {
         var entries = block.Entries.Count == 1 ? "1 entry" : $"{block.Entries.Count} entries";

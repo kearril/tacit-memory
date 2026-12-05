@@ -4,7 +4,6 @@ using TacitMemory.Core;
 
 namespace TacitMemory.Host.Mcp;
 
-/// <summary>MCP resources. Each is computed by the memory tools from the service's current state when it is read.</summary>
 [McpServerResourceType]
 internal sealed class MemoryResources(ServiceTools tools)
 {

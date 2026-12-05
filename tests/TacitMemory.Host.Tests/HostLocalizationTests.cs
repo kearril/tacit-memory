@@ -3,7 +3,6 @@ using TacitMemory.Host.Localization;
 
 namespace TacitMemory.Host.Tests;
 
-/// <summary>The host's own human-facing texts are checked as Core's are: both translations written, the same placeholders.</summary>
 public sealed class HostLocalizationTests
 {
     public static TheoryData<string> Texts() => [.. LocalizedTexts.In(typeof(HostMessages).Assembly).Select(entry => entry.Name)];

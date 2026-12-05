@@ -17,7 +17,6 @@ import type { PersonaScope } from "./persona";
 import { CodePill, QuoteList, QuoteToggle } from "./parts";
 import { entryBox } from "../../components/ui/entry-box";
 
-/** Each section's icon: a red line is told apart by its icon, never by the error colour. */
 export const SECTION_ICONS: Readonly<Record<PersonaSection, LucideIcon>> = {
   redLines: ShieldAlert,
   workingRules: Compass,
@@ -25,18 +24,12 @@ export const SECTION_ICONS: Readonly<Record<PersonaSection, LucideIcon>> = {
   profile: CircleUserRound,
 };
 
-/** Each scope kind's icon. */
 export const SCOPE_ICONS: Readonly<Record<PersonaScope["kind"], LucideIcon>> = {
   global: Globe,
   domain: Tag,
   workstream: FolderGit2,
 };
 
-/**
- * One entry in a dashed box. Above its text, a line of what is known about it: what `lead` gives (its scope), the day it
- * was written, a button that opens the user's words when they were kept, and its short code, which shows on hover or
- * focus. A problem with the entry tints the box and is written under the text.
- */
 export function PersonaEntryCard({
   entry,
   problems,
@@ -51,7 +44,6 @@ export function PersonaEntryCard({
   const [open, setOpen] = useState(false);
   const { lines, sources } = entry;
   const quoted = sources.some((source) => source.quote !== null);
-  // The first day the entry was written on leads; any later day it was confirmed on is counted after it and listed on hover.
   const dates = [...new Set(sources.flatMap((source) => (source.date === null ? [] : [source.date])))];
   return (
     <li className={cn(entryBox({ tone: problems.length > 0 ? "warning" : "quiet" }), "group grid gap-xs")}>
@@ -83,11 +75,9 @@ export function PersonaEntryCard({
   );
 }
 
-/** The small neutral chip a scope or a section is shown in, ahead of an entry. */
 const TAG =
   "inline-flex items-center gap-xs rounded-full bg-surface-raised px-sm py-xs leading-(--tk-line-height-tight)";
 
-/** A scope as a small neutral chip with its icon: global, or a domain's or workstream's name. */
 export function ScopeChip({ scope }: { readonly scope: PersonaScope }) {
   const text = useDictionary().memory.persona;
   const Icon = SCOPE_ICONS[scope.kind];
@@ -99,7 +89,6 @@ export function ScopeChip({ scope }: { readonly scope: PersonaScope }) {
   );
 }
 
-/** The persona section an entry is under as a small neutral chip with its icon; one that is not of the four by heading. */
 export function SectionChip({
   section,
   heading,

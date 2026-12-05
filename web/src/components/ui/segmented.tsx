@@ -1,9 +1,5 @@
 import { cn } from "cn";
 
-// A switch between a few views of the same content, in a card's head: the options sit in a rounded track, and the chosen
-// one is raised on the surface colour. Each option is a toggle button that reports whether it is chosen with
-// aria-pressed, and the track is a group named by `label`.
-
 interface SegmentedOption<T extends string> {
   readonly value: T;
   readonly label: string;
@@ -42,4 +38,4 @@ function Segmented<T extends string>({
   );
 }
 
-export { Segmented, type SegmentedOption };
+export { Segmented };

@@ -3,14 +3,8 @@ using System.Text;
 
 namespace TacitMemory.Core.Logging;
 
-/// <summary>
-/// Reads the service log back by the shape <see cref="ServiceLogFiles"/> defines. Every read parses the whole file: a day's
-/// file is tens of kilobytes, and parsing again keeps an event's position a plain count, which holds because the files are
-/// only ever appended to.
-/// </summary>
 internal static class ServiceLogReader
 {
-    /// <summary>The days with a log file, newest first; none when the directory does not exist.</summary>
     public static IReadOnlyList<DateOnly> Days(string tacitHome)
     {
         var directory = ServiceLogFiles.DirectoryOf(tacitHome);
@@ -22,7 +16,6 @@ internal static class ServiceLogReader
             .OrderDescending()];
     }
 
-    /// <summary>The events of one day, oldest first, or null when the day has no file.</summary>
     public static IReadOnlyList<ServiceLogEntry>? Read(string tacitHome, DateOnly day)
     {
         string text;
@@ -45,11 +38,7 @@ internal static class ServiceLogReader
         return Parse(text);
     }
 
-    /// <summary>
-    /// Splits the text into events. A line that starts with a time and a level begins one; any other line belongs to the event
-    /// before it, or, before the first, to an event of its own without a time. A last line without its line break is still
-    /// being written and is left for the next read.
-    /// </summary>
+    // Drop an unterminated final line because the writer may still be flushing it.
     private static List<ServiceLogEntry> Parse(string text)
     {
         var entries = new List<ServiceLogEntry>();
@@ -93,7 +82,6 @@ internal static class ServiceLogReader
         }
     }
 
-    /// <summary>The level of a code; the service writes from Information up, so the codes below it are read as Information.</summary>
     private static ServiceLogLevel LevelOf(string code) => code switch
     {
         "WRN" => ServiceLogLevel.Warning,

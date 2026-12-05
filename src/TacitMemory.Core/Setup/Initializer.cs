@@ -11,12 +11,21 @@ using YamlDotNet.RepresentationModel;
 
 namespace TacitMemory.Core.Setup;
 
-/// <summary><c>tacit init</c>: config templates in <c>TACIT_HOME</c> and the memory repository.</summary>
 internal static class Initializer
 {
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
-    /// <summary>The language the caller is asked for when neither the request nor a config names one: there is no config yet.</summary>
+    private const string MemoryGitignore = ".cache/\n";
+
+    private static readonly string PersonaTemplate =
+        Sections(StructureWords.RedLines, StructureWords.WorkingRules, StructureWords.Preferences, StructureWords.Profile);
+
+    private static readonly string CandidatesTemplate = Sections(StructureWords.Candidates, StructureWords.RejectionList);
+
+    private static readonly string WorkstreamsTemplate = Sections(StructureWords.Workstream);
+
+    private static string Sections(params string[] headings) => string.Join("\n", headings.Select(heading => $"## {heading}\n"));
+
     private static MemoryLanguage AskLanguage(InitRequest request) =>
         request.AskLanguage?.Invoke()
         ?? throw new InvalidOperationException("init needs a language: none was given, the config names none, and there is no one to ask.");
@@ -107,10 +116,10 @@ internal static class Initializer
                 await git.RunAsync(cancellationToken, "init", "--quiet");
             skeletonAdded = new[]
             {
-                Write(Path.Combine(memory, ".gitignore"), Templates.MemoryGitignore),
-                Write(MemoryLayout.Full(memory, MemoryLayout.Persona), Templates.Persona),
-                Write(MemoryLayout.Full(memory, MemoryLayout.Candidates), Templates.Candidates),
-                Write(MemoryLayout.Full(memory, MemoryLayout.Workstreams), Templates.Workstreams),
+                Write(Path.Combine(memory, ".gitignore"), MemoryGitignore),
+                Write(MemoryLayout.Full(memory, MemoryLayout.Persona), PersonaTemplate),
+                Write(MemoryLayout.Full(memory, MemoryLayout.Candidates), CandidatesTemplate),
+                Write(MemoryLayout.Full(memory, MemoryLayout.Workstreams), WorkstreamsTemplate),
                 Write(MemoryLayout.Full(memory, MemoryLayout.In(MemoryLayout.Recent, ".gitkeep")), ""),
                 Write(MemoryLayout.Full(memory, MemoryLayout.In(MemoryLayout.Pages, ".gitkeep")), ""),
             }.Any(added => added);
@@ -145,7 +154,6 @@ internal static class Initializer
         };
     }
 
-    /// <summary>The address of the remote tacit keeps in the repository at <paramref name="memory"/>; <c>null</c> when it has none.</summary>
     private static async Task<string?> RemoteOfAsync(string memory, MemoryLanguage language, CancellationToken cancellationToken)
     {
         var (code, url, _) = await new GitCli(memory, language).TryRunAsync(cancellationToken, "remote", "get-url", MemorySync.RemoteName);
@@ -158,10 +166,6 @@ internal static class Initializer
     private static TacitException Conflict(MemoryLanguage language, string configPath, string key, string configured, string given) =>
         new(TacitError.ConflictsWithConfig, Messages.ConflictsWithConfig.Format(language, configPath, key, configured, given));
 
-    /// <summary>
-    /// The settings <c>init</c> must honor from an existing <c>config.yaml</c>. Read leniently: anything unreadable counts as
-    /// unset, since validating the config is the service's job.
-    /// </summary>
     private sealed record ExistingConfig(bool Exists, MemoryLanguage? Language, string? MemoryPath, string? SyncRemote)
     {
         private static readonly ExistingConfig Unset = new(true, null, null, null);

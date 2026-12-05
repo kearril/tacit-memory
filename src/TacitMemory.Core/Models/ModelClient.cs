@@ -1,16 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace TacitMemory.Core.Models;
 
-/// <summary>
-/// Sends the requests of the three auxiliary models. A request may take several attempts: network errors, attempt
-/// timeouts, 429 and 5xx are tried again, up to <see cref="MaxAttempts"/> in all. The pauses between attempts are
-/// 0.5, 1, 2 and 4 seconds, except that a 429 waits its <c>Retry-After</c>. The whole request, attempts and pauses
-/// together, has <see cref="Budget"/>; an attempt's own timeout, <see cref="AttemptTimeout"/>, is cut to what is left.
-/// Only a request that finally fails counts against the model's health, and only once.
-/// </summary>
 internal sealed class ModelClient(HttpClient http, TimeProvider time)
 {
     private const int MaxAttempts = 5;
@@ -18,10 +13,6 @@ internal sealed class ModelClient(HttpClient http, TimeProvider time)
     private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan[] Pauses = [TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4)];
 
-    /// <summary>
-    /// The answer, or <c>null</c> when the request fails. <paramref name="read"/> returns <c>null</c> for an answer that
-    /// is not what was asked for, which fails the request without a retry. A model that is cooling down is not called.
-    /// </summary>
     public async Task<T?> SendAsync<T>(
         ModelHealth health,
         Func<HttpRequestMessage> build,
@@ -107,4 +98,24 @@ internal sealed class ModelClient(HttpClient http, TimeProvider time)
     }
 
     private static TimeSpan Shorter(TimeSpan a, TimeSpan b) => a <= b ? a : b;
+}
+
+internal static class ModelRequest
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { TypeInfoResolver = CoreJson.Default };
+
+    public static HttpRequestMessage Post<T>(ModelConfig config, T body)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, config.Url) { Content = JsonContent.Create(body, Json.For<T>()) };
+        if (config.ApiKey is { } key)
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key.Value);
+        return request;
+    }
+}
+
+internal sealed record CloudflareEnvelope<T>(
+    [property: JsonPropertyName("success")] bool Success,
+    [property: JsonPropertyName("result")] T? Result) where T : class
+{
+    public T? Answer => Success ? Result : null;
 }

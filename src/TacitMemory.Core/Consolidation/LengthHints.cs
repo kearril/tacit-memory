@@ -1,15 +1,10 @@
+using System.Globalization;
 using TacitMemory.Core.Injection;
 using TacitMemory.Core.Persona;
 using TacitMemory.Core.Recent;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The "Length hints" category: the persona entries and the activities added since the baseline that are longer than
-/// <c>consolidation.hintEntryLength</c>, and one line when the resident block is longer than <c>consolidation.hintResidentLength</c>.
-/// Hints only: each line states where and how long; whether to propose a shorter wording is left to the consolidation skill.
-/// The activities are increments since the baseline; the persona entries and the resident block are not.
-/// </summary>
 internal static class LengthHints
 {
     public static async Task<ConsolidationSection> ProduceAsync(ConsolidationContext context, CancellationToken cancellationToken)
@@ -23,7 +18,7 @@ internal static class LengthHints
         {
             foreach (var entry in persona.KnownEntries())
             {
-                var length = TextLength.Of(entry.Entry.Text);
+                var length = TextLength(entry.Entry.Text);
                 if (length > entryLimit)
                     findings.Add($"- {MemoryLayout.Persona}, line {entry.Entry.Line + 1}: {length} characters (hint length {entryLimit}).");
             }
@@ -37,11 +32,13 @@ internal static class LengthHints
         var activities = new List<string>();
         foreach (var (activity, _) in await context.NewActivitiesAsync(cancellationToken))
         {
-            var length = TextLength.Of(activity.Body);
+            var length = TextLength(activity.Body);
             if (length > entryLimit)
                 activities.Add($"- {MemoryLayout.RecentMonth(activity.Day)}, line {activity.Line + 1}: {length} characters (hint length {entryLimit}).");
         }
 
         return new ConsolidationSection(ConsolidationTitles.LengthHints, findings, Increments: activities);
     }
+
+    private static int TextLength(string text) => new StringInfo(text).LengthInTextElements;
 }

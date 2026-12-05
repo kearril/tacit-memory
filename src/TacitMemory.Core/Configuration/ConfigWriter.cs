@@ -4,10 +4,6 @@ using System.Text.RegularExpressions;
 
 namespace TacitMemory.Core.Configuration;
 
-/// <summary>
-/// Writes <c>config.yaml</c> whole from a <see cref="ConfigFile"/>: keys in the order of the configuration reference,
-/// no comments, and only the keys that differ from their default. A section with nothing left in it is left out.
-/// </summary>
 internal static partial class ConfigWriter
 {
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
@@ -86,7 +82,6 @@ internal static partial class ConfigWriter
         return output.ToString();
     }
 
-    /// <summary>Replaces the file at <paramref name="path"/> with <paramref name="content"/>; a write that fails part way leaves the old file.</summary>
     public static void Replace(string path, string content)
     {
         var temporary = path + ".tmp";
@@ -105,10 +100,7 @@ internal static partial class ConfigWriter
         section.Add("apiKey", Text(model.ApiKey));
     }
 
-    /// <summary>
-    /// A judgment's thresholds, unless they are its built-in ones; both are written whenever either is given, so a missing
-    /// one is reported on load.
-    /// </summary>
+    // Write both thresholds whenever either is provided so a missing counterpart is flagged on load.
     private static void AddThreshold(Mapping decision, string key, ThresholdFile? threshold, ThresholdKeys keys)
     {
         if (threshold is null || (threshold.Certain == keys.Certain.Default && threshold.Unlikely == keys.Unlikely.Default))
@@ -123,10 +115,9 @@ internal static partial class ConfigWriter
 
     private static string? Number(double? value) => value?.ToString("R", CultureInfo.InvariantCulture);
 
-    /// <summary>A key that must appear once its section does: an absent value is written empty, so the load reports it.</summary>
+    // Emit an empty string rather than omitting required keys so the loader reports them when the section exists.
     private static string Required(string? value) => Text(value) ?? "''";
 
-    /// <summary>Text as a YAML scalar: plain when it cannot be read as anything else, single-quoted otherwise.</summary>
     private static string? Text(string? value)
     {
         if (value is null)
@@ -134,7 +125,6 @@ internal static partial class ConfigWriter
         return PlainText().IsMatch(value) && !Reserved.Contains(value) ? value : "'" + value.Replace("'", "''") + "'";
     }
 
-    /// <summary>Words YAML would read as a boolean or a null instead of text.</summary>
     private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)
     {
         "true", "false", "yes", "no", "on", "off", "y", "n", "null",
@@ -149,7 +139,6 @@ internal static partial class ConfigWriter
             Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),
             PathCase.Comparison);
 
-    /// <summary>A YAML mapping under construction: keys in the order added, each a rendered scalar or a nested section.</summary>
     private sealed class Mapping
     {
         private readonly List<(string Key, object Value)> _entries = [];

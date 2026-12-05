@@ -5,10 +5,6 @@ using TacitMemory.Core.Persona;
 
 namespace TacitMemory.Core.Injection;
 
-/// <summary>
-/// The resident block: the persona and the generated sections wrapped in a shell, between the TacitMemory markers. The
-/// built-in English text is used unless <c>resident.md</c> replaces it.
-/// </summary>
 internal static class ResidentBlock
 {
     public const string BeginMarkerPrefix = "<!-- tacit:begin";
@@ -20,7 +16,6 @@ internal static class ResidentBlock
         Background on the user from earlier sessions. It may be dated: project instructions come first; when the user says otherwise, follow them and ask in one sentence whether to update memory. Apply it the way a colleague who knows the user would: silently, mentioning an entry only when it bears on the task.
         """;
 
-    /// <summary>The built-in <c>resident.md</c>: the shell and the guidance used when the user has no file.</summary>
     public static readonly ResidentDocument Default = new(
         DefaultShell,
         "Hold each unless the user lifts it in this conversation; when one stops you, give the reason.",
@@ -30,10 +25,6 @@ internal static class ResidentBlock
         "Each line is a trigger; when it matches, read the rules with `recall kind=rules domain=<label>`.",
         "Each line gives a workstream's background first, then its recent progress (updated only by consolidation, so `<recent_activity>` wins if they differ). When the topic enters one, call `recall` with only `workstream` before answering (once per workstream per session).");
 
-    /// <summary>
-    /// The block's lines, LF-joined, without a trailing line break. <paramref name="content"/> holds what the block shows beyond
-    /// the persona; <paramref name="resident"/> is <c>resident.md</c>, or <c>null</c> for the built-in shell and guidance.
-    /// </summary>
     public static string Render(ResidentContent content, ResidentDocument? resident)
     {
         var block = new StringBuilder();
@@ -69,7 +60,6 @@ internal static class ResidentBlock
         return block.ToString();
     }
 
-    /// <summary>The persona section a part is, or <c>null</c> for the generated parts.</summary>
     private static PersonaSection? PersonaSectionOf(ResidentPart part) => part switch
     {
         ResidentPart.RedLines => PersonaSection.RedLines,
@@ -79,7 +69,6 @@ internal static class ResidentBlock
         _ => null,
     };
 
-    /// <summary>The lines a generated part shows, each already formatted; empty when it has nothing to show.</summary>
     private static IReadOnlyList<string> LinesOf(ResidentContent content, ResidentPart part) => part switch
     {
         ResidentPart.SituationalRules => content.SituationalRules,

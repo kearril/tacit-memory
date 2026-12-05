@@ -3,14 +3,8 @@ using TacitMemory.Core.Pages;
 
 namespace TacitMemory.Core.Consolidation;
 
-/// <summary>
-/// The two categories that read the pages changed since the baseline, without a model. "Changed pages" gives each page's path,
-/// type, size, section dates, related pages and use count, never its body. "Incident lessons" quotes the lesson section of each
-/// changed incident page. Both are listed oldest first.
-/// </summary>
 internal static class ChangedPageFindings
 {
-    /// <summary>The type label of a page without a type; the report is for the agent, so the label is English as in the brief.</summary>
     private const string Unclassified = "untyped";
 
     public static (ConsolidationSection Lessons, ConsolidationSection Changed) Produce(
