@@ -5,8 +5,8 @@ import type { components } from "../api/schema";
 export const REPOSITORY_URL = "https://github.com/kearril/tacit-memory";
 export const RELEASES_URL = `${REPOSITORY_URL}/releases`;
 
-// The service keeps GitHub's answer for five hours; asking it more often costs no GitHub request.
-const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+// The service asks GitHub again whenever it has no fresh success, so the browser asks no more often than the service keeps one.
+const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 60 * 1000;
 
 const UPDATE_CHECK_QUERY_KEY = ["update-check"] as const;
 

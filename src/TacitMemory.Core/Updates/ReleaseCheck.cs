@@ -54,10 +54,11 @@ internal sealed partial class ReleaseCheck(Uri address, TimeProvider time) : IDi
         {
             response = await _http.SendAsync(request, linked.Token);
         }
-        // The reason is kept in the message: a proxy refusal, a TLS failure and a DNS failure all land here.
+        // A proxy refusal, a TLS failure and a DNS failure all land here; the innermost exception names which, where the
+        // outer one may only say "see inner exception".
         catch (HttpRequestException e)
         {
-            throw new TacitException(TacitError.UpdateCheckUnreachable, UpdateMessages.Unreachable.Format(language, e.Message), e);
+            throw new TacitException(TacitError.UpdateCheckUnreachable, UpdateMessages.Unreachable.Format(language, e.GetBaseException().Message), e);
         }
         catch (OperationCanceledException e) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {

@@ -105,6 +105,9 @@ public sealed class UpdateCheckTests : CoreTestBase
         var failure = await Assert.ThrowsAsync<TacitException>(() => OpenService().Reports.LatestReleaseAsync(refresh: true));
 
         Assert.Equal(TacitError.UpdateCheckUnreachable, failure.Error);
+        // The socket's own words follow, and they differ between systems.
+        Assert.Matches("^无法连接 GitHub 检查更新：.+", failure.Message);
+        Assert.DoesNotContain("inner exception", failure.Message);
     }
 
     [Fact]
@@ -119,5 +122,6 @@ public sealed class UpdateCheckTests : CoreTestBase
 
         var failure = await Assert.ThrowsAsync<TacitException>(() => pending);
         Assert.Equal(TacitError.UpdateCheckUnreachable, failure.Error);
+        Assert.Equal("无法连接 GitHub 检查更新：10 秒内没有响应。", failure.Message);
     }
 }
