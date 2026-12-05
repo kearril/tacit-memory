@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiError } from "../api/client";
-import { en } from "../i18n/en";
-import { zh } from "../i18n/zh";
-import { compareSemver, isNewerStableVersion, parseSemver, updateFailureText } from "./update-check";
+import { compareSemver, isNewerStableVersion, parseSemver } from "./update-check";
 
 describe("parseSemver", () => {
   it("parses plain, v-prefixed, prerelease, and build-metadata versions", () => {
@@ -46,29 +43,5 @@ describe("isNewerStableVersion", () => {
     expect(isNewerStableVersion("0.1.0", "0.2.0-rc.1")).toBe(false);
     expect(isNewerStableVersion("0.0.0-alpha.0", "0.2.0")).toBe(false);
     expect(isNewerStableVersion("dev", "0.2.0")).toBe(false);
-  });
-});
-
-describe("updateFailureText", () => {
-  function failure(error: ApiError["error"]): ApiError {
-    return new ApiError(502, error === null ? { error: null, message: "" } : { error, message: "x" });
-  }
-
-  it("names each reason the service gives in both languages", () => {
-    for (const text of [zh.dashboard.service, en.dashboard.service]) {
-      const shown = [
-        updateFailureText(text, failure("UpdateCheckUnreachable")),
-        updateFailureText(text, failure("UpdateCheckRefused")),
-        updateFailureText(text, failure("UpdateCheckUnrecognized")),
-      ];
-      expect(shown).toEqual([text.checkUpdateUnreachable, text.checkUpdateRefused, text.checkUpdateUnrecognized]);
-      expect(new Set(shown).size).toBe(3);
-    }
-  });
-
-  it("falls back to the general failure for anything else", () => {
-    const text = zh.dashboard.service;
-    expect(updateFailureText(text, failure("InternalFailure"))).toBe(text.checkUpdateFailed);
-    expect(updateFailureText(text, new TypeError("Failed to fetch"))).toBe(text.checkUpdateFailed);
   });
 });

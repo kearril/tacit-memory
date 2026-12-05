@@ -19,6 +19,7 @@
     <!-- The same throwaway home and TACIT_HOME as the facade tests, and the model doubles the config points at. -->
     <Compile Include="..\TacitMemory.Core.Tests\TestHome.cs" Link="TestHome.cs" />
     <Compile Include="..\TacitMemory.Core.Tests\ModelDouble.cs" Link="ModelDouble.cs" />
+    <Compile Include="..\TacitMemory.Core.Tests\TestHomeReleases.cs" Link="TestHomeReleases.cs" />
   </ItemGroup>
 
   <ItemGroup>

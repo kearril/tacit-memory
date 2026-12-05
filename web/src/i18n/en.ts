@@ -505,11 +505,6 @@ export const en = {
       upToDate: "Already up to date",
       updateFound: (version) => `Update available: v${version}`,
       checkUpdateFailed: "Could not check for updates",
-      checkUpdateUnreachable: "Could not check for updates: GitHub is unreachable or did not answer in time",
-      checkUpdateRefused:
-        "Could not check for updates: GitHub refused the request, possibly a rate limit; try again later",
-      checkUpdateUnrecognized:
-        "Could not check for updates: the latest version could not be recognized in GitHub's answer",
       mcp: "MCP address",
       web: "Web address",
       extraListener: "Extra listener",

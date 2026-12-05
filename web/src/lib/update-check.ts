@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, call } from "../api/client";
+import { api, call } from "../api/client";
 import type { components } from "../api/schema";
-import type { Dictionary } from "../i18n/messages";
 
 export const REPOSITORY_URL = "https://github.com/kearril/tacit-memory";
 export const RELEASES_URL = `${REPOSITORY_URL}/releases`;
 
-const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 60 * 1000;
+// The service keeps GitHub's answer for five hours; asking it more often costs no GitHub request.
+const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 const UPDATE_CHECK_QUERY_KEY = ["update-check"] as const;
 
@@ -85,19 +85,6 @@ export function isNewerStableVersion(currentVersion: string, latestVersion: stri
   return compareSemver(latest, current) > 0;
 }
 
-export function updateFailureText(text: Dictionary["dashboard"]["service"], error: unknown): string {
-  switch (error instanceof ApiError ? error.error : null) {
-    case "UpdateCheckUnreachable":
-      return text.checkUpdateUnreachable;
-    case "UpdateCheckRefused":
-      return text.checkUpdateRefused;
-    case "UpdateCheckUnrecognized":
-      return text.checkUpdateUnrecognized;
-    default:
-      return text.checkUpdateFailed;
-  }
-}
-
 function resolveAvailable(
   currentVersion: string | null | undefined,
   release: LatestRelease | undefined,
@@ -111,7 +98,6 @@ function resolveAvailable(
   return { version: release.latestVersion, url: release.releaseUrl };
 }
 
-// The service keeps the latest release for every browser and asks GitHub at most once per interval; a refresh asks now.
 export function useUpdateCheck(currentVersion: string | null | undefined) {
   const queryClient = useQueryClient();
 
@@ -135,6 +121,6 @@ export function useUpdateCheck(currentVersion: string | null | undefined) {
   return {
     available: resolveAvailable(currentVersion, query.data),
     checking: manual.isPending,
-    checkNow: manual.mutateAsync,
+    checkNow: manual.mutate,
   };
 }
