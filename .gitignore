@@ -10,13 +10,11 @@ web/node_modules/
 web/dist/
 web/*.tsbuildinfo
 
-# Local-only documentation & workflow system
+# Local-only documentation & workflow specs
 AGENTS.local.md
 CLAUDE.local.md
 GEMINI.md
-HANDOFF.md
-.scratch/
-agents/
+docs-local/
 
 # Third-party licenses the web build records for the release notices
 web/licenses/

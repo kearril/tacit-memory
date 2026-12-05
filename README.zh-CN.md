@@ -271,7 +271,7 @@ Apple Silicon 参考实测数据（Release 构建、`1024` 维向量，不含外
 - [`docs/configuration.md`](docs/configuration.md) — 环境变量、`config.yaml` 与提示词自定义
 - [`docs/memory-files.md`](docs/memory-files.md) — 记忆仓库目录结构与 Markdown 格式
 - [`docs/operations.md`](docs/operations.md) — 备份恢复、Git 同步、排障与发布流程
-- [`docs/development.md`](docs/development.md) — 代码架构、测试接缝与本地构建
+- [`docs/development.md`](docs/development.md) — 代码架构、测试接缝、提示词/UI 约定与核心术语速查
 - [`docs/benchmarks.md`](docs/benchmarks.md) — 检索召回与索引性能基准指南
 - [`CHANGELOG.md`](CHANGELOG.md) — 版本更新记录
 

@@ -273,7 +273,7 @@ The repository ships a reproducible benchmark suite (`benchmarks/TacitMemory.Ben
 - [`docs/configuration.md`](docs/configuration.md) — Environment variables, `config.yaml`, and prompt customization
 - [`docs/memory-files.md`](docs/memory-files.md) — Memory repository layout and Markdown file formats
 - [`docs/operations.md`](docs/operations.md) — Backup/restore, Git sync, troubleshooting, and release packaging
-- [`docs/development.md`](docs/development.md) — Codebase map, testing seams, and local builds
+- [`docs/development.md`](docs/development.md) — Codebase map, testing seams, prompt/UI guidelines, and core glossary
 - [`docs/benchmarks.md`](docs/benchmarks.md) — Retrieval recall and index performance benchmark guide
 - [`CHANGELOG.md`](CHANGELOG.md) — Release notes and version history
 
