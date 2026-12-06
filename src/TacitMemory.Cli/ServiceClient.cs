@@ -13,19 +13,37 @@ internal sealed record ServiceReply(HttpStatusCode Status, string Json)
     public T Read<T>() => ServiceClient.Parse<T>(Json) ?? throw new ServiceException($"The service answered with JSON this tacit does not read: {Json}");
 }
 
-/// <summary>Calls the v2 API of `tacit serve` on 127.0.0.1.</summary>
-internal sealed class ServiceClient(int port) : IDisposable
+/// <summary>
+/// Calls the v2 API of `tacit serve` on 127.0.0.1. The port is read from config.yaml at the first call, so a command
+/// checks its own arguments before a broken config can answer for them.
+/// </summary>
+internal sealed class ServiceClient(Func<int> readPort) : IDisposable
 {
-    // A closed port fails at once; the connect limit bounds a port that takes connections and never answers them.
-    private readonly HttpClient _http = new(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5) })
+    /// <summary>How long a read waits; a write or a sync waits for the models and the remote, as long as they take.</summary>
+    public static readonly TimeSpan ReadLimit = TimeSpan.FromSeconds(30);
+
+    private HttpClient? _http;
+    private int _port;
+
+    private HttpClient Http
     {
-        BaseAddress = new Uri($"http://127.0.0.1:{port}/api/"),
-        // Writes wait for the decision model and syncs for the remote; they answer when done.
-        Timeout = Timeout.InfiniteTimeSpan,
-    };
+        get
+        {
+            if (_http is null)
+            {
+                _port = readPort();
+                _http = new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5) })
+                {
+                    BaseAddress = new Uri($"http://127.0.0.1:{_port}/api/"),
+                    Timeout = Timeout.InfiniteTimeSpan,
+                };
+            }
+            return _http;
+        }
+    }
 
     public Task<ServiceReply> GetAsync(string path, CancellationToken cancellationToken) =>
-        SendAsync(new HttpRequestMessage(HttpMethod.Get, path), cancellationToken);
+        SendAsync(new HttpRequestMessage(HttpMethod.Get, path), cancellationToken, ReadLimit);
 
     public Task<ServiceReply> SendAsync<T>(HttpMethod method, string path, T body, CancellationToken cancellationToken) =>
         SendAsync(new HttpRequestMessage(method, path)
@@ -41,21 +59,30 @@ internal sealed class ServiceClient(int port) : IDisposable
     /// The service's answer. An <see cref="ApiFailure"/> is thrown as a <see cref="ServiceException"/>; a write's own
     /// result, written or not, is returned whatever its status.
     /// </summary>
-    private async Task<ServiceReply> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    private async Task<ServiceReply> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken, TimeSpan? limit = null)
     {
         using (request)
         {
+            var http = Http;
+            var port = _port;
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            if (limit is { } wait)
+                deadline.CancelAfter(wait);
             string text;
             HttpStatusCode status;
             try
             {
-                using var response = await _http.SendAsync(request, cancellationToken);
+                using var response = await http.SendAsync(request, deadline.Token);
                 status = response.StatusCode;
-                text = await response.Content.ReadAsStringAsync(cancellationToken);
+                text = await response.Content.ReadAsStringAsync(deadline.Token);
             }
             catch (HttpRequestException)
             {
                 throw new ServiceException($"tacit serve is not running on 127.0.0.1:{port}. Start it with `tacit serve`.");
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new ServiceException($"Port {port} took a connection but did not answer within {limit?.TotalSeconds:0} seconds.");
             }
 
             var json = TryNode(text) as JsonObject;
@@ -93,7 +120,7 @@ internal sealed class ServiceClient(int port) : IDisposable
         }
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose() => _http?.Dispose();
 }
 
 /// <summary>The service is not there, or refused the call; the message says which, for the user.</summary>

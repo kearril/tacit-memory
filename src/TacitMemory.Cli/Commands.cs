@@ -74,16 +74,14 @@ internal sealed class Commands(CommandRunner run)
         using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         var logger = log.Factory.CreateLogger("TacitMemory.Service");
         var (embed, decide) = TacitService.Models(settings, http, run.Options.Time, logger);
+        var busy = $"Port {settings.Port} is in use: tacit serve may already be running. Otherwise change server.port in {ConfigText.PathOf(run.Options)}.";
+        // The port first: opening the service opens the index, and a second serve must not touch the first one's.
+        if (TacitHost.PortTaken(settings.Port))
+            return Busy(log, busy);
         await using var service = new TacitService(settings, run.Options.Time, logger, embed, decide);
-        // The port first: a second serve must not start capturing and committing beside the first.
         await using var host = await TacitHost.TryStartAsync(service, run.Options, settings.Port, settings.ExtraAddress, log.Provider, cancellationToken);
         if (host is null)
-        {
-            var busy = $"Port {settings.Port} is in use: tacit serve may already be running. Otherwise change server.port in {ConfigText.PathOf(run.Options)}.";
-            log.Output.LogWarning("{Text}", busy);
-            Console.Error.WriteLine(busy);
-            return 1;
-        }
+            return Busy(log, busy);
 
         service.Start();
         var listening = $"tacit serve is listening on {host.Endpoint}" + (settings.ExtraAddress is { } extra && service.ListenerProblem is null ? $" and {extra}:{settings.Port} (no login)." : ".");
@@ -100,6 +98,13 @@ internal sealed class Commands(CommandRunner run)
         }
         return 0;
     });
+
+    private int Busy(ServeLog log, string message)
+    {
+        log.Output.LogWarning("{Text}", message);
+        Console.Error.WriteLine(message);
+        return 1;
+    }
 
     /// <summary>Show the service: repositories, candidates waiting for review, models, transcripts and clients.</summary>
     /// <param name="json">Print the service's JSON.</param>
@@ -157,8 +162,9 @@ internal sealed class Commands(CommandRunner run)
             ? parsed
             : throw new UsageException($"Invalid --repo '{repo}'. Valid values: memory, raw, all.");
         var reply = await api.SendAsync(HttpMethod.Post, "sync", new SyncBody(target), cancellationToken);
-        run.Print<SyncReply>(reply, json, synced => string.Join('\n', synced.Repos.Select(RepoLine)));
-        return reply.Read<SyncReply>().Repos.Any(status => status.State is RepoState.Offline or RepoState.Paused) ? 1 : 0;
+        var synced = reply.Read<SyncReply>();
+        Console.Out.WriteLine(json ? reply.Json : string.Join('\n', synced.Repos.Select(RepoLine)));
+        return synced.Repos.Any(status => status.State is RepoState.Offline or RepoState.Paused) ? 1 : 0;
     });
 
     /// <summary>Capture the clients' sessions into raw/ now.</summary>

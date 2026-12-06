@@ -75,6 +75,9 @@ internal sealed class CliHarness : IAsyncDisposable
         _service.Start(watch: false);
     }
 
+    /// <summary>Waits for the service's background work, such as refreshing the context files after a write.</summary>
+    public Task IdleAsync() => _service?.IdleAsync() ?? Task.CompletedTask;
+
     public Task<CliResult> RunAsync(params string[] args) => RunAsync(args, stdin: "");
 
     public async Task<CliResult> RunAsync(string[] args, string stdin = "", bool stdinIsTerminal = false, CancellationToken cancellationToken = default)

@@ -32,7 +32,7 @@ cd web && bun run check                                   # 前端类型、ESLin
 
 ## 3. 开发与提交规范
 
-- **深模块边界**：`TacitMemory.Core` 仅公开门面 `Tacit`、`MemoryService` 及其子门面、契约类型与 `Localized`，其余保持 `internal`；`Host` 与 `Cli` 只调 `Core` 公开接口，`Cli` 引用 `Host` 仅用于挂载端点、工具目录、管理 API 契约与 `HostMessages`。v2 过渡期例外：v2 的 `TacitService`、`TacitHost`/`TacitApi` 与 CLI 经 `InternalsVisibleTo` 直接使用 `Core` 的 v2 内部类型，阶段 7 删除 v1 后再收敛为公开契约。
+- **深模块边界**：`TacitMemory.Core` 仅公开门面 `Tacit`、`MemoryService` 及其子门面、契约类型与 `Localized`，其余保持 `internal`；`Host` 与 `Cli` 只调 `Core` 公开接口，`Cli` 引用 `Host` 仅用于挂载端点、工具目录、管理 API 契约与 `HostMessages`。v2 过渡期例外：v2 的 `TacitService`、`TacitHost`/`TacitApi` 与 CLI 经 `InternalsVisibleTo` 直接使用 `Core` 的 v2 内部类型，`Host` 同样对 CLI（程序集 `tacit`）开放内部类型，CLI 用 `TacitHost`、`TacitApi.Json` 与 API 契约记录；阶段 7 删除 v1 后再收敛为公开契约。
 - **语言与文风**：代码注释用英文；`README.md` 用英文，`README.zh-CN.md` 与 `docs/` 用简体中文，`CHANGELOG.md` 中英双语。公开文档、界面 i18n 与内置提示词使用客观克制的书面技术语言，判断三档统一写作「确定 / 不确定 / 否定」，核心术语以 `docs/development.md`「易混术语速查」为准。
 - **示例去个人化**：公开文档、源码注释、内置示例与测试夹具不得出现个人主机名、内网地址、私人路径或个人项目名，统一用通用虚构示例（如 `my-app`、`db-migration`、`dev-box`、`workstation`）。
 - **前端目标**：Web 界面面向现代桌面浏览器（Baseline Newly Available），不引入重量级 polyfill。

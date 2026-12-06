@@ -303,7 +303,9 @@ internal sealed class MemoryCommands(CommandRunner run)
             throw new UsageException($"Missing {string.Join(", ", missing)}.");
     }
 
-    private static string Segment(string value) => Uri.EscapeDataString(value);
+    // "." and ".." would be resolved away as path steps and reach another endpoint.
+    private static string Segment(string value) =>
+        value is "." or ".." ? throw new UsageException($"'{value}' is not a name.") : Uri.EscapeDataString(value);
 
     private static string? Number(int? value) => value?.ToString(CultureInfo.InvariantCulture);
 

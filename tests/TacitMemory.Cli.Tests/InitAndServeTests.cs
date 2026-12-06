@@ -89,7 +89,7 @@ public sealed class InitAndServeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Serve_answers_until_cancelled_and_refuses_a_port_in_use()
+    public async Task Serve_answers_until_cancelled()
     {
         await _cli.InitAsync();
         using var stop = new CancellationTokenSource();
@@ -114,10 +114,19 @@ public sealed class InitAndServeTests : IAsyncLifetime
         Assert.Equal(0, served.ExitCode);
         Assert.Contains($"listening on http://127.0.0.1:{_cli.Port}/", served.Stdout, StringComparison.Ordinal);
 
+    }
+
+    [Fact]
+    public async Task Serve_on_a_port_in_use_leaves_the_index_alone()
+    {
+        await _cli.InitAsync();
         using var taken = new TcpListener(IPAddress.Loopback, _cli.Port);
         taken.Start();
+
         var refused = await _cli.RunAsync("serve");
+
         Assert.Equal(1, refused.ExitCode);
         Assert.Contains($"Port {_cli.Port} is in use", refused.Stderr, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(Home, "cache", "index.db")));
     }
 }

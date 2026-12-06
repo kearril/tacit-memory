@@ -38,6 +38,7 @@ public sealed class CliTests : IAsyncLifetime
     [InlineData("review", "approve")]
     [InlineData("sync", "--repo", "elsewhere")]
     [InlineData("search")]
+    [InlineData("page", "get", "..")]
     [InlineData("ws", "status")]
     [InlineData("ws", "status", "app")]
     public async Task Usage_errors_exit_with_2(params string[] args)
@@ -46,6 +47,16 @@ public sealed class CliTests : IAsyncLifetime
 
         Assert.Equal(2, result.ExitCode);
         Assert.NotEmpty(result.Stderr);
+    }
+
+    [Fact]
+    public async Task Arguments_are_checked_before_the_config()
+    {
+        File.WriteAllText(Path.Combine(_cli.Home.TacitHome, "config.yaml"), "nonsense: [");
+
+        Assert.Equal(2, (await _cli.RunAsync("sync", "--repo", "elsewhere")).ExitCode);
+        Assert.Equal(2, (await _cli.RunAsync(["page", "new", "x", "--type", "decision", "--title", "X"], stdinIsTerminal: true)).ExitCode);
+        Assert.Equal(1, (await _cli.RunAsync("page", "get", "x")).ExitCode);
     }
 
     [Fact]
@@ -92,6 +103,7 @@ public sealed class CliTests : IAsyncLifetime
         Assert.StartsWith("1. [Defaults] always use X", (await _cli.RunAsync("review", "list")).Stdout, StringComparison.Ordinal);
         Assert.Equal(0, (await _cli.RunAsync("review", "approve", "1")).ExitCode);
         Assert.Contains("always use X", File.ReadAllText(Path.Combine(_cli.Memory, "persona.md")), StringComparison.Ordinal);
+        await _cli.IdleAsync();
         Assert.Contains("always use X", File.ReadAllText(_cli.ContextFile), StringComparison.Ordinal);
         Assert.Equal("No candidates.", (await _cli.RunAsync("review")).Stdout.Trim());
     }

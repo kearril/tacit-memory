@@ -46,7 +46,7 @@ internal sealed class TacitHost : IAsyncDisposable
         if (extra is not null && port == 0)
             port = FreePort();
         // Loopback is always listened on: a port taken there means another service runs.
-        if (port != 0 && Bind(IPAddress.Loopback, port) is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse })
+        if (port != 0 && PortTaken(port))
             return null;
 
         // Elsewhere 0.0.0.0 covers loopback and cannot share its port with 127.0.0.1, so it stands alone. Windows allows both.
@@ -113,6 +113,9 @@ internal sealed class TacitHost : IAsyncDisposable
         var bound = new Uri(app.Urls.First()).Port;
         return new TacitHost(app, releases, logger, new Uri($"http://127.0.0.1:{bound}/"));
     }
+
+    /// <summary>Whether another program listens on the loopback port; checked again when the host starts.</summary>
+    public static bool PortTaken(int port) => Bind(IPAddress.Loopback, port) is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse };
 
     private static SocketException? Bind(IPAddress address, int port)
     {

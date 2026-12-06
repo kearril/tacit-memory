@@ -86,7 +86,16 @@ internal static class TacitInit
             Directory.CreateDirectory(path);
             if (remote is not null && (await git.RunRemoteAsync(cancellationToken, "ls-remote", "--heads", remote)).Trim().Length > 0)
             {
-                await git.RunRemoteAsync(GitCli.CloneTimeout, cancellationToken, "clone", "--quiet", "--origin", "origin", remote, ".");
+                try
+                {
+                    await git.RunRemoteAsync(GitCli.CloneTimeout, cancellationToken, "clone", "--quiet", "--origin", "origin", remote, ".");
+                }
+                catch
+                {
+                    // The folder was empty: a clone cut short must not stay behind as a repository the next init keeps.
+                    Directory.Delete(path, recursive: true);
+                    throw;
+                }
                 outcome = $"Cloned the {name} repository from {remote} to {path}.";
             }
             else
