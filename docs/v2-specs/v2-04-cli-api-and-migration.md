@@ -16,7 +16,7 @@
 
 ### 1. 现代 Noun-Verb CLI 契约（全英文简洁纯文本/Markdown 输出，标准退出码：`0` 成功 / `1` 错误 / `2` 用法错）
 
-**通用正文输入规则**：所有需要正文的写命令同时支持三种输入方式（优先级：`--body <text>` > `--file <path>` > 管道 `stdin`）；三者均未提供且 `stdin` 为交互 TTY 时立刻报退出码 `2`（不挂起）。不需要正文的命令绝不读 `stdin`。Agent 读命令默认输出紧凑纯文本/Markdown，支持 `--json`。
+**通用正文输入规则**：所有需要正文的写命令同时支持三种输入方式（优先级：`--body <text>` > `--file <path>` > 管道 `stdin`）；三者均未提供且 `stdin` 为交互 TTY 时立刻报退出码 `2`（不挂起）。不需要正文的命令绝不读 `stdin`。CLI 的 `stdin`/`stdout`/`stderr` 一律强制 UTF-8（Windows PowerShell 5.1 管道默认非 UTF-8，中文会损坏）；`tacit guide` 提示 Windows 上传中文正文优先用 `--file`。Agent 读命令默认输出紧凑纯文本/Markdown，支持 `--json`。
 
 **Agent 日常用（除 `guide` 离线外，统一直连本机常驻 `tacit serve`）：**
 - `tacit guide`：离线打印精简 Agent 使用手册（四层边界、写入把关规则、全部常用命令示例）。
@@ -27,6 +27,7 @@
   - `tacit page update <slug> [--section <name>] [--append] [--title <title>] [--type <type>] [--tags a,b] [--sources raw:...] [--body|--file|stdin] [--confirm-no-secret]`：默认替换正文/小节，显式 `--append` 追加；自动刷新 `verified`。
   - `tacit page corroborate <slug> [--sources raw:...]`：印证，不读正文，追加去重来源并刷新 `verified`。
   - `tacit page supersede <new-slug> <old-slug> --type <type> --title <title> [--tags a,b] [--sources raw:...] [--body|--file|stdin] [--confirm-no-secret]`：单次原子提交中写新页（附 `supersedes`）并将旧页标 `deprecated: true`。
+  - `tacit page list [--tag <tag>] [--type <type>] [--deprecated]`：列出 Pages（`slug`、`title`、`type`、`verified`；默认不含废弃页，`--deprecated` 时包含并标注）。
   - `tacit page history <slug> [--limit <n>]`：输出该页 Git 变更历史（基于 `git log -p -- pages/<slug>.md`）。
 - **Workstreams**：
   - `tacit ws list [--status active|paused|done]`：列所有主线。
@@ -39,12 +40,13 @@
   - `tacit rules show <domain> [--client <name>] [--all]`：按当前机器 + `--client` 过滤输出该领域规则；省略 `--client` 时仅按本机过滤且保留带客户端前缀的条目原样显示；`--all` 输出全量。
   - `tacit rules add --section <must|defaults|about|capabilities> [--domain <slug>] [--trigger <text>] [--when <expr>] [--confirmed] [--body|--file|stdin] [--force] [--confirm-no-secret]`：默认写入 `candidates.md`，传 `--confirmed` 直写 `persona.md`（均过 `jev` 1 步守门员）。
 - **Transcripts**：
-  - `tacit raw show <id> [--from <line>] [--limit <n>]`：按 `raw:<machine>/<client>/<YYYY-MM>/<session>`（可省略 `raw:` 前缀）分页读取原始对话。
+  - `tacit raw list [--machine <name>] [--client <name>] [--month <YYYY-MM>]`：列出原始会话（id、首条时间、条目数）。
+  - `tacit raw show <id> [--from <line>] [--limit <n>]`：按 `raw:<machine>/<client>/<YYYY-MM>/<session>`（可省略 `raw:` 前缀）分页读取原始对话；id 带 `#L<from>-<to>` 后缀时等价于对应的 `--from`/`--limit`。
 
 **人 / 运维用：**
 - `tacit review list`（或 `tacit review`）：按 1-based 序号列出 `candidates.md` 中的待确认候选。
 - `tacit review approve <n...>` / `tacit review reject <n...>`：按序号批量确认移入 `persona.md` 或直接删除。
-- `tacit init [--memory <path>] [--raw <path>]`：初始化 `~/.tacit/`；已有 `.git` 目录直接复用，否则初始化 Git 仓；生成初始 `config.yaml` 模板并提示补齐 `models.embedding`、`models.decision` 后再启动 `tacit serve`。
+- `tacit init [--memory <path>] [--raw <path>] [--memory-remote <url>] [--raw-remote <url>]`：初始化 `~/.tacit/`；已有 `.git` 目录直接复用；给了远端则 `git clone`（空远端则 `git init` 并设 `origin`），否则 `git init`；为两个仓写入 `.gitattributes`；生成初始 `config.yaml` 模板并提示补齐 `models.embedding`、`models.decision` 后再启动 `tacit serve`。
 - `tacit serve`：启动常驻服务（HTTP API、文件监听、托管区块自动渲染、定时同步、定时原始采集）。
 - `tacit status`：展示服务状态、待审候选数量、模型配置状态、双仓库同步状态（含冲突提示）、原始采集统计、客户端注入状态。
 - `tacit sync [--repo memory|raw|all]`：立即触发同步（遇冲突暂停并提示路径，由开发者用原生 `git` 解完后再运行 `tacit sync` 恢复）。
@@ -56,7 +58,7 @@
 - 始终监听 `127.0.0.1:<port>`；当配置 `server.host`（如 Tailscale 网卡 IP）时额外绑定该地址，并在启动日志记录一行非回环无鉴权提示。
 - **删除鉴权但保留基础防 CSRF / DNS 重绑定护栏**：移除所有登录/密码/Cookie 中间件、`/api/session`、`/api/access-password` 及 OpenAPI 中的 `401` 声明；**保留** `SameOrigin`、`LoopbackHost` 与写请求 `application/json` `Content-Type` 校验。
 - 保留并更新 `/api/openapi.json`（及 `web/openapi.json` 快照）覆盖以下端点簇：
-  - 状态与运维：`/api/status`、`/api/probe`、`/api/reindex`、`/api/sync`、`/api/raw/scan`、`/api/update-check`（保留版本检查）、`/api/logs`、`/api/config`（`GET` 读取；`PUT` 校验并写入 `config.yaml`，返回需重启生效提示，不做进程内热重载）。
+  - 状态与运维：`/api/status`、`/api/probe`、`/api/reindex`、`/api/sync`、`/api/raw/scan`、`/api/update-check`（保留版本检查）、`/api/logs`、`/api/config`（`GET` 读取，**返回时屏蔽所有 `apiKey` 明文**；`PUT` 校验并写入 `config.yaml`，**仅接受回环地址发起的请求**（复用 v1 `LoopbackHost` 判断），写入时未改动的屏蔽密钥保留原值，返回需重启生效提示，不做进程内热重载）。
   - 记忆读/写（供 CLI 与未来 Web 共用）：`/api/search`、`/api/persona`、`/api/candidates`（列表 + 序号 approve/reject）、`/api/rules`、`/api/workstreams`、`/api/pages`（含 `/history`、`/corroborate`、`/supersede`）、`/api/raw`（列表与分页读取）。
 - 彻底移除：`/mcp`、`/api/session`、`/api/access-password`、`/api/backup*`、`/api/restore`、`/api/consolidation`、`/api/prompts*`、`/api/memory/activity*`、`/api/recall/trace`、`/api/bindings*`、`/api/sync/preview`、`/api/sync/side`。
 - `build/smoke.sh` 同步适配 v2 后端（起轻量本地 stub 满足必填模型配置，验证 `init` / `serve` / `/api/status` / 核心 Noun-Verb CLI 闭环，移除对已删接口与暂缓 `/ui/` 的断言）。
@@ -85,8 +87,8 @@
    - `tacit rules add --section defaults --body "always use X"` -> 写入 `candidates.md`；`tacit review list` 显示编号 `1`；`tacit review approve 1` -> 移入 `persona.md` 且更新上下文文件；
    - `tacit page new test-dec2 --type decision --title "X"` 在交互 TTY 且无 `--body`/`--file`/管道输入时 -> 立刻返回退出码 `2` 不挂起。
 4. `tacit rules show <domain>` 过滤行为：不带 `--client` 时按本机过滤且保留 `{omp}` 等客户端前缀条目；带 `--client omp` 时按本机 + `omp` 过滤；带 `--all` 时输出全量。
-5. `tacit raw show <id> --limit 10` -> 仅返回该原始会话前 10 条规范化记录；不存在的 `<id>` 返回退出码 `1`。
-6. 配置 `server.host` 为非回环 IP 启动 `tacit serve` -> 服务正常启动无需密码，启动日志含非回环无鉴权提示；跨域非法 `Origin` 写请求仍被拒绝；`GET /api/update-check` 正常响应；`PUT /api/config` 校验写盘并返回需重启生效提示；请求已删 `/mcp`、`/api/session`、`/api/backup` -> 返回 `404`。
+5. `tacit raw show <id> --limit 10` -> 仅返回该原始会话前 10 条规范化记录；`tacit raw show <id>#L40-52` -> 返回第 40–52 行；`tacit search` 命中原始记录时输出的 `raw:<id>#L..` 可直接传入；不存在的 `<id>` 返回退出码 `1`。
+6. 配置 `server.host` 为非回环 IP 启动 `tacit serve` -> 服务正常启动无需密码，启动日志含非回环无鉴权提示；跨域非法 `Origin` 写请求仍被拒绝；`GET /api/update-check` 正常响应；`GET /api/config` 不含任何明文 `apiKey`；回环地址 `PUT /api/config` 校验写盘并返回需重启生效提示，经 Tailscale IP 发起的 `PUT` 被拒绝；请求已删 `/mcp`、`/api/session`、`/api/backup` -> 返回 `404`。
 7. OpenAPI 快照测试（`OpenApiTests`）通过，且 `/api/openapi.json` 无残留 v1 已删路由或 `401` 声明；`build/smoke.sh` 在裁剪发布包上通过。
 8. `[manual]` 迁移阶段结束后，用户审查真实记忆库迁移分支的 `git diff`，确认无信息丢失、结构符合预期。
 

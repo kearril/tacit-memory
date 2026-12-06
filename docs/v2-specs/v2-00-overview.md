@@ -58,17 +58,19 @@
     └── <machine>/<client>/<YYYY-MM>/<session>.jsonl
 ```
 - 两台机器均为完整独立常驻节点，都能读写与同步。
+- **换行与编码**：`tacit init` 为两个仓库都写入 `.gitattributes`（`* text=auto eol=lf`，`memory/` 另含 `/candidates.md merge=union`）；服务调用 `git` 时统一附加 `-c core.autocrlf=false`（沿用 v1 `GitCli`）；所有仓库文件以 UTF-8 无 BOM、LF 换行写出。避免 Windows 上 CRLF 转换破坏内容哈希幂等或产生整文件 diff。
 - 派生索引库放本机非仓库目录 `~/.tacit/cache/index.db`，绝不进入两个 Git 仓库。
 
 ### 3. `config.yaml` 契约与模型必填
 - `server`：`port`（默认 `18888`，始终监听 `127.0.0.1`）、可选 `host`（单个额外监听 IP，如 Tailscale 网卡 IP；无鉴权，启动日志记录一行提示）。
 - `machine`：`name`（小写字母/数字/连字符，≤ 32 字符；缺省由主机名规整）、可选单行 `description`。
-- `memory`：`path`（默认 `~/.tacit/memory`）、`remote`（可选 Git 远端）。
-- `raw`：`path`（默认 `~/.tacit/raw`）、`remote`（可选 Git 远端）、`scanMinutes`（默认 `60`，`0` 关闭定时采集）、`idleMinutes`（默认 `5`，活跃会话静默窗口）。
+- `memory`：`path`（默认 `~/.tacit/memory`）。
+- `raw`：`path`（默认 `~/.tacit/raw`）、`scanMinutes`（默认 `60`，`0` 关闭定时采集）、`idleMinutes`（默认 `5`，活跃会话静默窗口）。
 - `sync`：`pullMinutes`（默认 `30`，`0` 关闭定时拉取；双仓共用单一拉取周期）。
+- **远端唯一来源是各仓库自身的 Git `origin`**，`config.yaml` 不设 `remote` 键（避免两处来源不一致）；仓库无 `origin` 时只做本地提交，不报错。远端由 `tacit init --memory-remote/--raw-remote` 设置，或用户自行 `git clone`。
 - `clients`：列表直接写在 `config.yaml`（取消单独的 `bindings.json`），每项含：
   - `name`（必填，小写字母/数字/连字符，用于 `{client}` 过滤与原始仓分端）；
-  - `contextFile`（必填，全局上下文文件路径）；
+  - `contextFile`（必填，全局上下文文件路径；**多个客户端不得指向同一文件**，重复时配置校验报错，避免按不同客户端过滤的区块互相覆盖）；
   - `sessionsDir`（可选，原始会话目录；留空则只注入不采集）；
   - `format`（可选，`claude | omp | antigravity`；当 `sessionsDir` 非空且 `name` 不是上述标准名或 `agy` 别名时必填，否则配置校验报错）。
 - `models`：**`embedding` 与 `decision`（`jev`）均为必填配置**，缺少任一项时服务启动与配置校验直接失败；**删除 `reranker`**。密钥支持环境变量 `TACIT_EMBEDDING_API_KEY`、`TACIT_DECISION_API_KEY`（非空时优先于配置明文）。
@@ -111,10 +113,10 @@
 
 1. `rg "ModelContextProtocol" src/ tests/` -> 无任何命中，`dotnet test TacitMemory.slnx` 全部通过（含适配后的 `TacitMemory.Benchmarks.Tests`）。
 2. 缺少 `models.embedding` 或 `models.decision` 时运行 `tacit serve` -> 退出码为 `1`，stderr 明确指出缺失的必填模型，服务不启动。
-3. `config.yaml` 出现任意未知键（含 v1 遗留键如 `backup`、`models.reranker`）-> 配置加载报错（退出码 `1`）并指出键路径，不静默忽略；`rg` 检查配置加载代码中不存在 v1 键名的专用清单。
+3. `config.yaml` 中两个客户端配置相同 `contextFile` -> 配置校验报错（退出码 `1`）；出现任意未知键（含 v1 遗留键如 `backup`、`models.reranker`）-> 配置加载报错（退出码 `1`）并指出键路径，不静默忽略；`rg` 检查配置加载代码中不存在 v1 键名的专用清单。
 4. 同时配置 `config.yaml` 明文 `apiKey` 与环境变量 `TACIT_EMBEDDING_API_KEY` / `TACIT_DECISION_API_KEY` -> 环境变量非空时优先于明文生效，且日志与 `tacit status` 不输出任何明文密钥。
 5. 运行 `tacit init` -> 在目标 `TACIT_HOME` 下生成 `config.yaml`、`memory/`（若尚无 `.git` 则初始化）、`raw/`（若尚无 `.git` 则初始化）、`cache/`、`state/`、`logs/`，不生成 `prompts/`、`skills/`、`backups/`、`bindings.json` 或 `memory/recent/`。
-6. 删除 `~/.tacit/cache/index.db` 后重启服务或执行 `tacit reindex` -> 自动从 `memory/` 与 `raw/` 完整重建索引，检索结果与删除前一致。
+6. 删除 `~/.tacit/cache/index.db` 后重启服务或执行 `tacit reindex` -> 自动从 `memory/` 与 `raw/` 完整重建索引；使用确定性 stub 模型时，重建前后的切块集合、FTS5/向量初筛结果与 Top-16 候选池完全一致。
 7. 开发与测试全程不触碰真实 `~/.tacit` 与 `18888` 端口（全部使用隔离临时目录与独立端口）。
 
 ## 停止条件

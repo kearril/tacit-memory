@@ -27,6 +27,7 @@
   - 匹配语义（无需维护“全网已知机器表”）：当前渲染上下文的适用集合为 `ActiveTags = { currentMachineName, currentClientName }`；**优先级固定为逗号 `,` 分割 AND 子句、竖线 `|` 分割子句内 OR 选项**。例如 `{workstation,claude|omp}` 等价于 `workstation AND (claude OR omp)`；`{workstation}` 在其他机器上因不在 `ActiveTags` 中自动过滤。
 - `candidates.md`：采用**极简单行 Markdown 列表**（天生单节、单行、`merge=union` 安全、人眼可读可手改；拒绝即直接删除该行，不维护 Rejection list）：
   - 格式：`- [<section>] <可选 {expr}> <内容>` 或领域候选 `- [<section> @<domain>] <可选 {expr}> <内容>`（例如 `- [defaults] {workstation} Prefer pwsh over PowerShell 5.1`、`- [must @network] Always verify TLS chain`）。
+  - 若目标 Domain 在 `persona.md` 中尚不存在，候选必须携带触发条件：`- [<section> @<domain> trigger: <触发条件>] ...`（`tacit rules add --domain <新领域>` 未给 `--trigger` 时以退出码 `2` 拒绝）；`approve` 时据此创建 `## Domain: <slug>` 与 `Trigger:` 行。
   - `tacit review` 按 1-based 序号定位，从不注入托管区块。
 
 ### 2. Workstreams（`memory/workstreams/<slug>.md`）
@@ -79,9 +80,13 @@
   - 提供 `tacit raw scan --dry-run`：执行完整解析与打码统计，输出将新增/更新会话数与命中打码次数，不写入磁盘、不提交 Git。
 
 ### 5. 双仓库 Git 同步（精简，去除冲突选边向导）
-- **记忆仓库（`memory/`）**：写前拉取、写后异步推送、按 `sync.pullMinutes` 定时拉取；`.git/info/attributes` 为 `/candidates.md` 配置 `merge=union`。遇非 union 冲突时中止 rebase、暂停该仓自动同步并在 `tacit status` / 日志中明确报错，由开发者用原生 `git` 在 `~/.tacit/memory` 解决后执行 `tacit sync` 恢复。
-- **原始仓库（`raw/`）**：按 `<machine>/<client>/` 分目录隔离，正常无跨机冲突；采集提交后异步推送、与记忆仓库共用 `sync.pullMinutes` 定时拉取；拉取合并后触发派生索引增量更新，使本机立刻可搜到另一台机器导入的原始记录。未配置 `raw.remote` 时仅本地提交，不报错。
-- **远端接入**：`tacit init` 检测已有 `.git` 目录直接复用（用户可自行 `git clone` 已有私有仓，或由 `init` 对空目录执行 `git init`）。
+- **记忆仓库（`memory/`）**：写前拉取、写后立即异步推送、按 `sync.pullMinutes` 定时拉取；`.gitattributes` 为 `/candidates.md` 配置 `merge=union`。
+  - **手改自动提交**：文件监听（排除 `.git/`）发现 `memory/` 下文件被用户直接修改（如手改 `persona.md`），防抖约 5 秒后自动提交（提交信息 `manual: <相对路径>`）并推送。服务自身写入的文件按"刚由服务写出的内容哈希"去重，不重复提交、不引发监听循环。每次服务写入与定时拉取前，若工作区存在未提交改动，先按上述规则提交再拉取。
+  - **离线写入**：写前拉取失败（断网/远端不可达）不阻塞写入，照常本地提交，在 `tacit status` 标注"N commits ahead, push pending"，下次拉取/推送成功时补推。
+  - **冲突自动重放**：每次 CLI 写入都是一个确定的操作（如 `ws log my-app "..."`）。拉取或推送被拒后 rebase 冲突时，若冲突的本地提交全部是服务写入产生的，则中止 rebase、重置到远端最新版本，并按顺序**重放**这些写入操作（重放同样经过凭据检测，跳过 `jev` 守门员），再推送；本机需持久化尚未推送的写入操作队列（`~/.tacit/state/`）以支持重放。只有冲突涉及手改提交时，才中止 rebase、暂停该仓自动同步并在 `tacit status` / 日志中明确报错，由用户用原生 `git` 在 `~/.tacit/memory` 解决后执行 `tacit sync` 恢复。
+  - **索引联动**：`memory/` 的任何变更来源（服务写入、手改、拉取合并）都触发派生索引增量更新；涉及 `persona.md` 或 `workstreams/*.md` 时再触发托管区块重新渲染。
+- **原始仓库（`raw/`）**：按 `<machine>/<client>/` 分目录隔离，正常无跨机冲突；采集提交后异步推送、与记忆仓库共用 `sync.pullMinutes` 定时拉取；拉取合并后触发派生索引增量更新，使本机立刻可搜到另一台机器导入的原始记录。仓库无 `origin` 时仅本地提交，不报错。
+- **远端接入**：`tacit init` 检测已有 `.git` 目录直接复用（用户可自行 `git clone` 已有私有仓）；传 `--memory-remote <url>` / `--raw-remote <url>` 时对空目录执行 `git clone`（远端为空仓则 `git init` 后设 `origin`）。第二台机器上线流程：安装 → `tacit init --memory-remote ... --raw-remote ...` → 补模型配置 → `tacit serve`。
 
 ---
 
@@ -99,7 +104,13 @@
    - `tacit raw scan --dry-run` -> 输出待导入会话数与打码命中数，`raw/` 与 Git 历史无任何变更。
 6. 双机（两份本地克隆指向同一 bare 远端）同步测试：
    - 机器 A 与机器 B 各自向 `raw/box-a/...` 与 `raw/box-b/...` 提交并同步 -> 零冲突合并，且机器 A 同步后能检索到机器 B 的原始记录。
-   - 机器 A 与机器 B 同时修改 `memory/pages/same.md` 同一行 -> `memory/` 同步中止 rebase 并暂停，在 `tacit status` 明确提示冲突及所在仓库路径；用原生 `git` 解完冲突后执行 `tacit sync` -> 恢复正常同步。
+   - 机器 A 与机器 B 在推送前各自执行 `tacit ws log same-ws` -> 后推送的一方自动重置并重放，最终 `## Log` 同时含两条记录（按 10 条截断规则），同步不暂停。
+   - 机器 A 与机器 B 同时**手改** `memory/pages/same.md` 同一行 -> `memory/` 同步中止 rebase 并暂停，在 `tacit status` 明确提示冲突及所在仓库路径；用原生 `git` 解完冲突后执行 `tacit sync` -> 恢复正常同步。
+   - 机器 B 从远端拉取到机器 A 新建的 Page -> 无需手动 `reindex`，机器 B 上 `tacit search` 可检索到该页。
+7. 手改与离线：
+   - 用户手改 `memory/persona.md` 保存 -> 约 5 秒后产生一次 `manual: persona.md` 提交并重渲染托管区块；服务自身写入不产生额外 `manual:` 提交，监听不进入循环。
+   - 断开远端后执行 `tacit page new ...` -> 写入成功并本地提交，`tacit status` 显示待推送；恢复远端后自动补推。
+8. 换行与编码：在 Windows（或模拟 `core.autocrlf=true` 的全局配置）下连续两次采集同一会话 -> 第二次 0 写入；仓库内文件均为 LF、UTF-8 无 BOM。
 
 ## 停止条件
 
