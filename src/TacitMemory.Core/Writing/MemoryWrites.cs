@@ -40,14 +40,171 @@ internal sealed record PageInput(
     bool Force = false,
     bool ConfirmNoSecret = false);
 
+/// <summary>A persona rule as a write records it: tags as written, e.g. "{workstation,claude}".</summary>
+internal sealed record RuleOp(string Section, string? Domain, string? Trigger, string? Tags, string Text)
+{
+    public static RuleOp Of(RuleInput rule) => new(rule.Section, rule.Domain, rule.Trigger, rule.Tags?.ToString(), rule.Text);
+
+    public RuleInput Input => new(Section, Domain, Trigger, Tags is null ? null : ApplyTags.Split(Tags + " x").Tags, Text);
+}
+
+/// <summary>
+/// One write as the main session asked it. Writes are recorded so that, when a pull conflicts with commits not yet
+/// pushed, the commits can be dropped and the writes done again on top of the remote.
+/// </summary>
+internal sealed record WriteOp(
+    string Kind,
+    PageInput? Page = null,
+    string? OldSlug = null,
+    IReadOnlyList<string>? Sources = null,
+    string? Name = null,
+    string? Section = null,
+    string? Content = null,
+    string? Summary = null,
+    string? Status = null,
+    RuleOp? Rule = null,
+    bool Confirmed = false,
+    bool Force = false,
+    bool ConfirmNoSecret = false,
+    IReadOnlyList<int>? Numbers = null,
+    IReadOnlyList<string>? Candidates = null)
+{
+    public const string PageNew = "page-new";
+    public const string PageUpdate = "page-update";
+    public const string PageCorroborate = "page-corroborate";
+    public const string PageSupersede = "page-supersede";
+    public const string WorkstreamSet = "ws-set";
+    public const string WorkstreamLog = "ws-log";
+    public const string WorkstreamStatus = "ws-status";
+    public const string RuleAdd = "rule-add";
+    public const string ReviewApprove = "review-approve";
+    public const string ReviewReject = "review-reject";
+}
+
+/// <summary>
+/// What the service does around each write: <see cref="BeforeAsync"/> commits hand edits and pulls (a failure there must
+/// not stop the write); <see cref="Committed"/> learns the commit of a written op, to queue it for push and replay.
+/// </summary>
+internal sealed record WriteHooks(Func<CancellationToken, Task> BeforeAsync, Action<WriteOp, string> Committed);
+
 /// <summary>
 /// The v2 writes of the main session to memory/: pages, workstreams, persona rules and candidates. Each write is checked
 /// for secrets, then (page new, rules add) by the gatekeeper, and lands as one commit. Nothing here deletes a file or
 /// rewrites what the user did not ask for; a file the parser reports problems in is refused rather than re-rendered.
 /// </summary>
-internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvider time, SearchIndex index, Gatekeeper gatekeeper)
+internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvider time, SearchIndex index, Gatekeeper gatekeeper, WriteHooks? hooks = null)
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
+
+    // Set under the lock by the write being run: its commit, and the op with what it resolved (candidate lines).
+    private string? _lastCommit;
+    private WriteOp? _resolved;
+
+    public Task<WriteResult> NewPageAsync(PageInput input, CancellationToken cancellationToken) =>
+        RunAsync(new WriteOp(WriteOp.PageNew, Page: input), cancellationToken);
+
+    /// <summary>Replaces the body (or one section) of a page, or appends to it; tags and sources are added, verified is today.</summary>
+    public Task<WriteResult> UpdatePageAsync(PageInput input, CancellationToken cancellationToken) =>
+        RunAsync(new WriteOp(WriteOp.PageUpdate, Page: input), cancellationToken);
+
+    /// <summary>Confirms a page still holds: adds sources and sets verified to today, without touching the body.</summary>
+    public Task<WriteResult> CorroboratePageAsync(string slug, IReadOnlyList<string> sources, bool confirmNoSecret, CancellationToken cancellationToken) =>
+        RunAsync(new WriteOp(WriteOp.PageCorroborate, Page: new PageInput(slug), Sources: sources, ConfirmNoSecret: confirmNoSecret), cancellationToken);
+
+    /// <summary>
+    /// Writes the new page (created, or updated when it exists) with supersedes naming the old one, and marks the old page
+    /// deprecated, in one commit. The old page must exist; nothing is deleted.
+    /// </summary>
+    public Task<WriteResult> SupersedePageAsync(PageInput input, string oldSlug, CancellationToken cancellationToken) =>
+        RunAsync(new WriteOp(WriteOp.PageSupersede, Page: input, OldSlug: oldSlug), cancellationToken);
+
+    /// <summary>Replaces one section of a workstream, creating the workstream from the template when it does not exist.</summary>
+    public Task<WriteResult> SetWorkstreamAsync(string name, string section, string content, bool confirmNoSecret, CancellationToken cancellationToken, string? summary = null) =>
+        RunAsync(new WriteOp(WriteOp.WorkstreamSet, Name: name, Section: section, Content: content, Summary: summary, ConfirmNoSecret: confirmNoSecret), cancellationToken);
+
+    /// <summary>Appends handoff lines to the Log of a workstream, dated and signed by this machine, keeping the latest ten.</summary>
+    public Task<WriteResult> LogWorkstreamAsync(string name, string content, bool confirmNoSecret, CancellationToken cancellationToken) =>
+        RunAsync(new WriteOp(WriteOp.WorkstreamLog, Name: name, Content: content, ConfirmNoSecret: confirmNoSecret), cancellationToken);
+
+    public Task<WriteResult> SetWorkstreamStatusAsync(string name, string status, CancellationToken cancellationToken, string? summary = null) =>
+        RunAsync(new WriteOp(WriteOp.WorkstreamStatus, Name: name, Status: status, Summary: summary), cancellationToken);
+
+    /// <summary>
+    /// Adds a persona rule: to candidates.md for review, or straight to persona.md when the user agreed on the spot
+    /// (<paramref name="confirmed"/>).
+    /// </summary>
+    public Task<WriteResult> AddRuleAsync(RuleInput rule, bool confirmed, bool force, bool confirmNoSecret, CancellationToken cancellationToken) =>
+        RunAsync(new WriteOp(WriteOp.RuleAdd, Rule: RuleOp.Of(rule), Confirmed: confirmed, Force: force, ConfirmNoSecret: confirmNoSecret), cancellationToken);
+
+    /// <summary>Moves candidates (by 1-based number) into persona.md, all in one commit.</summary>
+    public Task<WriteResult> ApproveAsync(IReadOnlyList<int> numbers, CancellationToken cancellationToken) =>
+        RunAsync(new WriteOp(WriteOp.ReviewApprove, Numbers: numbers), cancellationToken);
+
+    /// <summary>Deletes candidates (by 1-based number) from candidates.md.</summary>
+    public Task<WriteResult> RejectAsync(IReadOnlyList<int> numbers, CancellationToken cancellationToken) =>
+        RunAsync(new WriteOp(WriteOp.ReviewReject, Numbers: numbers), cancellationToken);
+
+    /// <summary>
+    /// Does a recorded write again after its commit was dropped, without the gatekeeper (it passed it once) but with the
+    /// secret check. Returns the new commit, or null when the write no longer applies or changed nothing. Only for the
+    /// memory sync, which runs inside <see cref="ExclusiveAsync{T}"/> or a write's own pull, so the lock is already held.
+    /// </summary>
+    public async Task<(WriteResult Result, string? Commit)> ReplayAsync(WriteOp op, CancellationToken cancellationToken)
+    {
+        var replayed = op with { Force = true, Page = op.Page is null ? null : op.Page with { Force = true } };
+        _lastCommit = null;
+        var result = await DispatchAsync(replayed, cancellationToken);
+        return (result, result.Status == WriteStatus.Written ? _lastCommit : null);
+    }
+
+    /// <summary>Runs work that must not interleave with writes, such as a sync of memory/ that may replay them.</summary>
+    public async Task<T> ExclusiveAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken)
+    {
+        await _lock.WaitAsync(cancellationToken);
+        try
+        {
+            return await work();
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    private async Task<WriteResult> RunAsync(WriteOp op, CancellationToken cancellationToken)
+    {
+        await _lock.WaitAsync(cancellationToken);
+        try
+        {
+            if (hooks is not null)
+                await hooks.BeforeAsync(cancellationToken);
+            _lastCommit = null;
+            _resolved = null;
+            var result = await DispatchAsync(op, cancellationToken);
+            if (result.Status == WriteStatus.Written && _lastCommit is { } commit)
+                hooks?.Committed(_resolved ?? op, commit);
+            return result;
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    private Task<WriteResult> DispatchAsync(WriteOp op, CancellationToken cancellationToken) => op.Kind switch
+    {
+        WriteOp.PageNew when op.Page is { } page => DoNewPageAsync(page, cancellationToken),
+        WriteOp.PageUpdate when op.Page is { } page => DoUpdatePageAsync(page, cancellationToken),
+        WriteOp.PageCorroborate when op.Page is { } page => DoCorroboratePageAsync(page.Slug, op.Sources ?? [], op.ConfirmNoSecret, cancellationToken),
+        WriteOp.PageSupersede when op.Page is { } page && op.OldSlug is { } old => DoSupersedePageAsync(page, old, cancellationToken),
+        WriteOp.WorkstreamSet when op.Name is not null => DoSetWorkstreamAsync(op, cancellationToken),
+        WriteOp.WorkstreamLog when op.Name is not null => DoLogWorkstreamAsync(op, cancellationToken),
+        WriteOp.WorkstreamStatus when op.Name is not null => DoSetWorkstreamStatusAsync(op, cancellationToken),
+        WriteOp.RuleAdd when op.Rule is { } rule => DoAddRuleAsync(rule.Input, op.Confirmed, op.Force, op.ConfirmNoSecret, cancellationToken),
+        WriteOp.ReviewApprove => DoReviewAsync(op, approve: true, cancellationToken),
+        WriteOp.ReviewReject => DoReviewAsync(op, approve: false, cancellationToken),
+        _ => Task.FromResult(WriteResult.Refuse($"Not a write: {op.Kind}.")),
+    };
 
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
@@ -59,7 +216,7 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
 
     private string CandidatesPath => Path.Combine(memoryPath, "candidates.md");
 
-    public Task<WriteResult> NewPageAsync(PageInput input, CancellationToken cancellationToken) => LockedAsync(async () =>
+    private async Task<WriteResult> DoNewPageAsync(PageInput input, CancellationToken cancellationToken)
     {
         if (!Markdown.IsSlug(input.Slug))
             return WriteResult.Refuse($"\"{input.Slug}\" is not a page slug: use a-z, 0-9 and '-'.");
@@ -84,10 +241,10 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         var note = await WriteAsync([(PagePath(input.Slug), PageEdit.Compose(fields, body))], $"page: new {input.Slug}", cancellationToken);
         index.SyncPage(input.Slug);
         return WriteResult.Done($"Created page {input.Slug}.{note}");
-    });
+    }
 
     /// <summary>Replaces the body (or one section) of a page, or appends to it; tags and sources are added, verified is today.</summary>
-    public Task<WriteResult> UpdatePageAsync(PageInput input, CancellationToken cancellationToken) => LockedAsync(async () =>
+    private async Task<WriteResult> DoUpdatePageAsync(PageInput input, CancellationToken cancellationToken)
     {
         if (input.Section is { } heading && Heading(heading) is { } badHeading)
             return badHeading;
@@ -102,35 +259,43 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         if (input.Body is { } content && content.Trim().Length > 0)
             body = input.Section is { } name ? WithSection(body, page, name, content, input.Append) : WithBody(body, content, input.Append);
         body = PageEdit.AddSources(body, input.Sources ?? []);
-        var fields = PageFields.Of(page, Today) with { Tags = Distinct([.. page.Tags, .. input.Tags ?? []]), Verified = Today };
+        if (input.Type is { } type && !PageText.Types.Contains(type))
+            return WriteResult.Refuse($"Type must be one of {string.Join(", ", PageText.Types)}.");
+        var current = PageFields.Of(page, Today);
+        var fields = current with
+        {
+            Title = string.IsNullOrWhiteSpace(input.Title) ? current.Title : input.Title.Trim(),
+            Type = input.Type ?? current.Type,
+            Tags = Distinct([.. page.Tags, .. input.Tags ?? []]),
+            Verified = Today,
+        };
         var note = await WriteAsync([(PagePath(input.Slug), PageEdit.Compose(fields, body))], $"page: update {input.Slug}", cancellationToken);
         index.SyncPage(input.Slug);
         return WriteResult.Done($"Updated page {input.Slug}.{note}");
-    });
+    }
 
     /// <summary>Confirms a page still holds: adds sources and sets verified to today, without touching the body.</summary>
-    public Task<WriteResult> CorroboratePageAsync(string slug, IReadOnlyList<string> sources, bool confirmNoSecret, CancellationToken cancellationToken) =>
-        LockedAsync(async () =>
-        {
-            if (ReadPage(slug) is not ({ } text, { } page))
-                return Missing(slug);
-            if (Broken(page.Problems, $"pages/{slug}.md") is { } broken)
-                return broken;
-            if (!confirmNoSecret && Secrets([new WrittenText("sources", string.Join('\n', sources))]) is { } secret)
-                return secret;
+    private async Task<WriteResult> DoCorroboratePageAsync(string slug, IReadOnlyList<string> sources, bool confirmNoSecret, CancellationToken cancellationToken)
+    {
+        if (ReadPage(slug) is not ({ } text, { } page))
+            return Missing(slug);
+        if (Broken(page.Problems, $"pages/{slug}.md") is { } broken)
+            return broken;
+        if (!confirmNoSecret && Secrets([new WrittenText("sources", string.Join('\n', sources))]) is { } secret)
+            return secret;
 
-            var body = PageEdit.AddSources(MarkdownEdit.Body(text), sources);
-            var fields = PageFields.Of(page, Today) with { Verified = Today };
-            var note = await WriteAsync([(PagePath(slug), PageEdit.Compose(fields, body))], $"page: corroborate {slug}", cancellationToken);
-            index.SyncPage(slug);
-            return WriteResult.Done($"Corroborated page {slug}.{note}");
-        });
+        var body = PageEdit.AddSources(MarkdownEdit.Body(text), sources);
+        var fields = PageFields.Of(page, Today) with { Verified = Today };
+        var note = await WriteAsync([(PagePath(slug), PageEdit.Compose(fields, body))], $"page: corroborate {slug}", cancellationToken);
+        index.SyncPage(slug);
+        return WriteResult.Done($"Corroborated page {slug}.{note}");
+    }
 
     /// <summary>
     /// Writes the new page (created, or updated when it exists) with supersedes naming the old one, and marks the old page
     /// deprecated, in one commit. The old page must exist; nothing is deleted.
     /// </summary>
-    public Task<WriteResult> SupersedePageAsync(PageInput input, string oldSlug, CancellationToken cancellationToken) => LockedAsync(async () =>
+    private async Task<WriteResult> DoSupersedePageAsync(PageInput input, string oldSlug, CancellationToken cancellationToken)
     {
         if (input.Slug == oldSlug)
             return WriteResult.Refuse("A page cannot supersede itself.");
@@ -177,122 +342,126 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         index.SyncPage(input.Slug);
         index.SyncPage(oldSlug);
         return WriteResult.Done($"Page {input.Slug} supersedes {oldSlug}, which is now deprecated.{note}");
-    });
+    }
 
-    /// <summary>Replaces one section of a workstream, creating the workstream from the template when it does not exist.</summary>
-    public Task<WriteResult> SetWorkstreamAsync(string name, string section, string content, bool confirmNoSecret, CancellationToken cancellationToken) =>
-        Heading(section) is { } refused
+    private Task<WriteResult> DoSetWorkstreamAsync(WriteOp op, CancellationToken cancellationToken)
+    {
+        var section = op.Section ?? "";
+        var content = op.Content ?? "";
+        return Heading(section) is { } refused
             ? Task.FromResult(refused)
-            : EditWorkstreamAsync(name, confirmNoSecret ? null : section + "\n" + content, $"ws: set {name} {section.Trim()}",
-                body => MarkdownEdit.SetSection(body, section.Trim(), content), cancellationToken);
+            : EditWorkstreamAsync(op.Name!, op.ConfirmNoSecret ? null : section + "\n" + content + "\n" + op.Summary, $"ws: set {op.Name} {section.Trim()}",
+                body => MarkdownEdit.SetSection(body, section.Trim(), content), op.Summary, null, cancellationToken);
+    }
 
-    /// <summary>Appends handoff lines to the Log of a workstream, dated and signed by this machine, keeping the latest ten.</summary>
-    public Task<WriteResult> LogWorkstreamAsync(string name, string content, bool confirmNoSecret, CancellationToken cancellationToken) =>
-        EditWorkstreamAsync(name, confirmNoSecret ? null : content, $"ws: log {name}",
-            body => WorkstreamEdit.AppendLog(body, content, Today, machine), cancellationToken);
+    private Task<WriteResult> DoLogWorkstreamAsync(WriteOp op, CancellationToken cancellationToken) =>
+        EditWorkstreamAsync(op.Name!, op.ConfirmNoSecret ? null : op.Content, $"ws: log {op.Name}",
+            body => WorkstreamEdit.AppendLog(body, op.Content ?? "", Today, machine), null, null, cancellationToken);
 
-    public Task<WriteResult> SetWorkstreamStatusAsync(string name, string status, CancellationToken cancellationToken) =>
-        WorkstreamText.Statuses.Contains(status)
-            ? EditWorkstreamAsync(name, null, $"ws: status {name} {status}", body => body, cancellationToken, status)
+    private Task<WriteResult> DoSetWorkstreamStatusAsync(WriteOp op, CancellationToken cancellationToken) =>
+        op.Status is { } status && WorkstreamText.Statuses.Contains(status)
+            ? EditWorkstreamAsync(op.Name!, op.Summary, $"ws: status {op.Name} {status}", body => body, op.Summary, status, cancellationToken)
             : Task.FromResult(WriteResult.Refuse($"Status must be one of {string.Join(", ", WorkstreamText.Statuses)}."));
 
-    private Task<WriteResult> EditWorkstreamAsync(
-        string name, string? checkedText, string message, Func<List<string>, List<string>> edit, CancellationToken cancellationToken,
-        string? status = null) =>
-        LockedAsync(async () =>
-        {
-            if (!Markdown.IsSlug(name))
-                return WriteResult.Refuse($"\"{name}\" is not a workstream name: use a-z, 0-9 and '-'.");
-            if (checkedText is not null && Secrets([new WrittenText("text", checkedText)]) is { } secret)
-                return secret;
-            var path = WorkstreamPath(name);
-            if ((File.Exists(path) ? Read(path) : WorkstreamEdit.Skeleton()) is not { } text)
-                return Unreadable($"workstreams/{name}.md");
-            var workstream = WorkstreamText.Parse(text);
-            if (Broken(workstream.Problems, $"workstreams/{name}.md") is { } broken)
-                return broken;
+    private async Task<WriteResult> EditWorkstreamAsync(
+        string name, string? checkedText, string message, Func<List<string>, List<string>> edit, string? newSummary, string? status,
+        CancellationToken cancellationToken)
+    {
+        if (newSummary?.Contains('\n') == true)
+            return WriteResult.Refuse("A summary is one line.");
+        if (!Markdown.IsSlug(name))
+            return WriteResult.Refuse($"\"{name}\" is not a workstream name: use a-z, 0-9 and '-'.");
+        if (checkedText is not null && Secrets([new WrittenText("text", checkedText)]) is { } secret)
+            return secret;
+        var path = WorkstreamPath(name);
+        if ((File.Exists(path) ? Read(path) : WorkstreamEdit.Skeleton()) is not { } text)
+            return Unreadable($"workstreams/{name}.md");
+        var workstream = WorkstreamText.Parse(text);
+        if (Broken(workstream.Problems, $"workstreams/{name}.md") is { } broken)
+            return broken;
 
-            var body = edit(MarkdownEdit.Body(text));
-            var lines = Markdown.Lines(text);
-            var summary = Markdown.ReadFrontMatter(lines).Scalar("summary")?.Trim();
-            var note = await WriteAsync([(path, WorkstreamEdit.Compose(status ?? workstream.Status ?? "active", summary, body))], message, cancellationToken);
-            return WriteResult.Done($"Updated workstream {name}.{note}");
-        });
+        var body = edit(MarkdownEdit.Body(text));
+        var lines = Markdown.Lines(text);
+        var summary = newSummary?.Trim() ?? Markdown.ReadFrontMatter(lines).Scalar("summary")?.Trim();
+        var note = await WriteAsync([(path, WorkstreamEdit.Compose(status ?? workstream.Status ?? "active", summary, body))], message, cancellationToken);
+        return WriteResult.Done($"Updated workstream {name}.{note}");
+    }
 
     /// <summary>
     /// Adds a persona rule: to candidates.md for review, or straight to persona.md when the user agreed on the spot
     /// (<paramref name="confirmed"/>).
     /// </summary>
-    public Task<WriteResult> AddRuleAsync(RuleInput rule, bool confirmed, bool force, bool confirmNoSecret, CancellationToken cancellationToken) =>
-        LockedAsync(async () =>
+    private async Task<WriteResult> DoAddRuleAsync(RuleInput rule, bool confirmed, bool force, bool confirmNoSecret, CancellationToken cancellationToken)
+    {
+        if (PersonaText.SectionNames.FirstOrDefault(name => string.Equals(name, rule.Section, StringComparison.OrdinalIgnoreCase)) is not { } section)
+            return WriteResult.Refuse($"Section must be one of {string.Join(", ", PersonaText.SectionNames)}.");
+        if (rule.Domain is { } named && !Markdown.IsSlug(named))
+            return WriteResult.Refuse($"\"{named}\" is not a domain name: use a-z, 0-9 and '-'.");
+        var text = rule.Text.Trim();
+        if (text.Length == 0 || text.Contains('\n'))
+            return WriteResult.Refuse("A rule is one non-empty line.");
+        if (!confirmNoSecret && Secrets([new WrittenText("rule", text)]) is { } secret)
+            return secret;
+
+        if (Read(PersonaPath) is not { } personaText)
+            return Unreadable("persona.md");
+        var persona = PersonaText.Parse(personaText);
+        if (Broken(persona.Problems, "persona.md") is { } brokenPersona)
+            return brokenPersona;
+        var newDomain = rule.Domain is { } domain && persona.Domain(domain) is null;
+        if (newDomain && string.IsNullOrWhiteSpace(rule.Trigger))
+            return WriteResult.Refuse($"Domain {rule.Domain} does not exist yet, so the rule needs a trigger (when the domain applies).");
+        var trigger = newDomain ? rule.Trigger?.Trim() : null;
+        if (trigger?.Contains('\n') == true)
+            return WriteResult.Refuse("A domain trigger is one line.");
+        if (!confirmNoSecret && trigger is not null && Secrets([new WrittenText("trigger", trigger)]) is { } triggerSecret)
+            return triggerSecret;
+        var input = rule with { Section = section, Text = text, Trigger = trigger };
+
+        if (Read(CandidatesPath) is not { } candidatesText)
+            return Unreadable("candidates.md");
+        var candidates = CandidateList.Parse(candidatesText);
+        if (Broken(candidates.Problems, "candidates.md") is { } brokenCandidates)
+            return brokenCandidates;
+        if (!force)
         {
-            if (PersonaText.SectionNames.FirstOrDefault(name => string.Equals(name, rule.Section, StringComparison.OrdinalIgnoreCase)) is not { } section)
-                return WriteResult.Refuse($"Section must be one of {string.Join(", ", PersonaText.SectionNames)}.");
-            if (rule.Domain is { } named && !Markdown.IsSlug(named))
-                return WriteResult.Refuse($"\"{named}\" is not a domain name: use a-z, 0-9 and '-'.");
-            var text = rule.Text.Trim();
-            if (text.Length == 0 || text.Contains('\n'))
-                return WriteResult.Refuse("A rule is one non-empty line.");
-            if (!confirmNoSecret && Secrets([new WrittenText("rule", text)]) is { } secret)
-                return secret;
+            var gate = await gatekeeper.CheckRuleAsync(input, persona, candidates, cancellationToken);
+            if (Stopped(gate) is { } stopped)
+                return stopped;
+        }
 
-            if (Read(PersonaPath) is not { } personaText)
-                return Unreadable("persona.md");
-            var persona = PersonaText.Parse(personaText);
-            if (Broken(persona.Problems, "persona.md") is { } brokenPersona)
-                return brokenPersona;
-            var newDomain = rule.Domain is { } domain && persona.Domain(domain) is null;
-            if (newDomain && string.IsNullOrWhiteSpace(rule.Trigger))
-                return WriteResult.Refuse($"Domain {rule.Domain} does not exist yet, so the rule needs a trigger (when the domain applies).");
-            var trigger = newDomain ? rule.Trigger?.Trim() : null;
-            if (trigger?.Contains('\n') == true)
-                return WriteResult.Refuse("A domain trigger is one line.");
-            if (!confirmNoSecret && trigger is not null && Secrets([new WrittenText("trigger", trigger)]) is { } triggerSecret)
-                return triggerSecret;
-            var input = rule with { Section = section, Text = text, Trigger = trigger };
+        if (confirmed && PersonaEdit.AddRule(personaText, input) is { } withRule)
+        {
+            var written = await WriteAsync([(PersonaPath, withRule)], "persona: add rule", cancellationToken);
+            return WriteResult.Done($"Added the rule to {section} in persona.md.{written}");
+        }
 
-            if (Read(CandidatesPath) is not { } candidatesText)
-                return Unreadable("candidates.md");
-            var candidates = CandidateList.Parse(candidatesText);
-            if (Broken(candidates.Problems, "candidates.md") is { } brokenCandidates)
-                return brokenCandidates;
-            if (!force)
-            {
-                var gate = await gatekeeper.CheckRuleAsync(input, persona, candidates, cancellationToken);
-                if (Stopped(gate) is { } stopped)
-                    return stopped;
-            }
-
-            if (confirmed && PersonaEdit.AddRule(personaText, input) is { } withRule)
-            {
-                var written = await WriteAsync([(PersonaPath, withRule)], "persona: add rule", cancellationToken);
-                return WriteResult.Done($"Added the rule to {section} in persona.md.{written}");
-            }
-
-            var note = await WriteAsync([(CandidatesPath, PersonaEdit.AddCandidate(candidatesText, input))], "candidates: add", cancellationToken);
-            return WriteResult.Done($"Added candidate {candidates.Items.Count + 1}; it waits for review.{note}");
-        });
+        var note = await WriteAsync([(CandidatesPath, PersonaEdit.AddCandidate(candidatesText, input))], "candidates: add", cancellationToken);
+        return WriteResult.Done($"Added candidate {candidates.Items.Count + 1}; it waits for review.{note}");
+    }
 
     /// <summary>The candidates waiting for review; null when candidates.md is not valid UTF-8.</summary>
     public CandidateList? Candidates() => Read(CandidatesPath) is { } text ? CandidateList.Parse(text) : null;
 
-    /// <summary>Moves candidates (by 1-based number) into persona.md, all in one commit.</summary>
-    public Task<WriteResult> ApproveAsync(IReadOnlyList<int> numbers, CancellationToken cancellationToken) => ReviewAsync(numbers, approve: true, cancellationToken);
-
-    /// <summary>Deletes candidates (by 1-based number) from candidates.md.</summary>
-    public Task<WriteResult> RejectAsync(IReadOnlyList<int> numbers, CancellationToken cancellationToken) => ReviewAsync(numbers, approve: false, cancellationToken);
-
-    private Task<WriteResult> ReviewAsync(IReadOnlyList<int> numbers, bool approve, CancellationToken cancellationToken) => LockedAsync(async () =>
+    // Candidates are named by number when asked and by their line when replayed, since numbers shift with other writes.
+    private async Task<WriteResult> DoReviewAsync(WriteOp op, bool approve, CancellationToken cancellationToken)
     {
         if (Read(CandidatesPath) is not { } candidatesText)
             return Unreadable("candidates.md");
         var list = CandidateList.Parse(candidatesText);
         if (Broken(list.Problems, "candidates.md") is { } broken)
             return broken;
+        var lines = Markdown.Lines(candidatesText);
+        var numbers = op.Numbers ?? (op.Candidates ?? [])
+            .Select(line => list.Items.FirstOrDefault(candidate => lines[candidate.Line] == line)?.Number ?? 0)
+            .ToList();
         var unknown = numbers.Where(number => number < 1 || number > list.Items.Count).ToList();
         if (numbers.Count == 0 || unknown.Count > 0)
-            return WriteResult.Refuse($"No candidate {string.Join(", ", unknown)}; there are {list.Items.Count}.");
+            return WriteResult.Refuse(op.Numbers is null
+                ? "Some reviewed candidates are no longer in candidates.md."
+                : $"No candidate {string.Join(", ", unknown)}; there are {list.Items.Count}.");
         var chosen = numbers.Distinct().Order().Select(number => list.Items[number - 1]).ToList();
+        _resolved = op with { Numbers = null, Candidates = chosen.Select(candidate => lines[candidate.Line]).ToList() };
         var label = string.Join(", ", chosen.Select(candidate => candidate.Number.ToString(CultureInfo.InvariantCulture)));
         var files = new List<(string Path, string Text)> { (CandidatesPath, PersonaEdit.RemoveCandidates(candidatesText, chosen)) };
 
@@ -314,7 +483,7 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
 
         var note = await WriteAsync(files, $"review: {(approve ? "approve" : "reject")} {label}", cancellationToken);
         return WriteResult.Done((approve ? $"Moved candidate {label} into persona.md." : $"Removed candidate {label}.") + note);
-    });
+    }
 
     private static WriteResult? Stopped(GateResult gate) => gate.Verdict switch
     {
@@ -406,24 +575,12 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         {
             await git.RunAsync(cancellationToken, ["add", "--", .. paths]);
             await git.RunAsync(cancellationToken, ["commit", "--quiet", "-m", message, "--", .. paths]);
+            _lastCommit = (await git.RunAsync(cancellationToken, "rev-parse", "HEAD")).Trim();
             return "";
         }
         catch (TacitException exception) when (exception.Error == TacitError.GitFailed)
         {
             return $" Not committed: the file is saved, but git failed ({exception.Message}). It is committed with the next write to it.";
-        }
-    }
-
-    private async Task<WriteResult> LockedAsync(Func<Task<WriteResult>> write)
-    {
-        await _lock.WaitAsync();
-        try
-        {
-            return await write();
-        }
-        finally
-        {
-            _lock.Release();
         }
     }
 }
