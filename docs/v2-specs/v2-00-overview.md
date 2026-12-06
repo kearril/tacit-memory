@@ -62,7 +62,7 @@
 - 派生索引库放本机非仓库目录 `~/.tacit/cache/index.db`，绝不进入两个 Git 仓库。
 
 ### 3. `config.yaml` 契约与模型必填
-- `server`：`port`（默认 `18888`，始终监听 `127.0.0.1`）、可选 `host`（单个额外监听 IP，如 Tailscale 网卡 IP；无鉴权，启动日志记录一行提示）。
+- `server`：`port`（默认 `18888`，始终监听 `127.0.0.1`）、可选 `host`（单个额外监听 IP，如 Tailscale 网卡 IP；无鉴权，启动日志记录一行提示）、可选 `allowedHosts`（允许非本机请求使用的自定义主机名白名单，如 Tailscale MagicDNS 主机名；留空时仅允许监听 IP）。
 - `machine`：`name`（小写字母/数字/连字符，≤ 32 字符；缺省由主机名规整）、可选单行 `description`。
 - `memory`：`path`（默认 `~/.tacit/memory`）。
 - `raw`：`path`（默认 `~/.tacit/raw`）、`scanMinutes`（默认 `60`，`0` 关闭定时采集）、`idleMinutes`（默认 `5`，活跃会话静默窗口）。
@@ -74,7 +74,7 @@
   - `sessionsDir`（可选，原始会话目录；留空则只注入不采集）；
   - `format`（可选，`claude | omp | antigravity`；当 `sessionsDir` 非空且 `name` 不是上述标准名或 `agy` 别名时必填，否则配置校验报错）。
 - `models`：**`embedding` 与 `decision`（`jev`）均为必填配置**，缺少任一项时服务启动与配置校验直接失败；**删除 `reranker`**。密钥支持环境变量 `TACIT_EMBEDDING_API_KEY`、`TACIT_DECISION_API_KEY`（非空时优先于配置明文）。
-- `retrieval`（可选，仅暴露需微调的 2 项）：`topK`（默认 `5`）、`abstainThreshold`（默认 `0.75`）。`candidates=30`、`choicePool=16`、`minItemProb=0.01` 及守门员阈值（初值 `0.75`，待按 `v2-02` 重新标定）均内置固定，不暴露为配置键。
+- `retrieval`（可选，仅暴露需微调的 2 项）：`topK`（默认 `5`）、`abstainThreshold`（默认 `0.80`，经阶段 4 真实模型回归验证帕累托优于 `0.75`）。`candidates=30`、`choicePool=16`、`minItemProb=0.01` 及守门员阈值（经真实 `jev` 标定固化为 `0.50`）均内置固定，不暴露为配置键。
 - 严格拒绝未知键（报错并指出键路径）。**不维护“已删除 v1 键”专用清单**：v1 遗留键（如 `backup`、`models.reranker`、`sync.remote`）作为未知键被同一规则拦下；v1 数据迁移只做一次，不为旧配置保留兼容代码。
 - **配置生效方式**：不做进程内热重载；通过 `PUT /api/config` 或手改 `config.yaml` 后，一律重启 `tacit serve` 生效。
 

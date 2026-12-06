@@ -40,11 +40,12 @@ public sealed class SettingsLoaderTests
 
         Assert.Equal(18888, settings.Port);
         Assert.Null(settings.ExtraAddress);
+        Assert.Empty(settings.AllowedHosts);
         Assert.Equal("dev-box", settings.Machine.Name);
         Assert.Equal(At(".tacit/memory"), settings.MemoryPath);
         Assert.Equal(At(".tacit/raw"), settings.RawPath);
         Assert.Equal((60, 5, 30), (settings.ScanMinutes, settings.IdleMinutes, settings.PullMinutes));
-        Assert.Equal((5, 0.75), (settings.TopK, settings.AbstainThreshold));
+        Assert.Equal((5, 0.80), (settings.TopK, settings.AbstainThreshold));
         Assert.Empty(settings.Clients);
         Assert.Equal(At(".tacit/cache/index.db"), settings.IndexPath);
         Assert.Null(settings.Embedding.ApiKey);
@@ -88,7 +89,7 @@ public sealed class SettingsLoaderTests
                 contextFile: ~/.claude/CLAUDE.md
                 sessionsDir: ~/.claude/projects
               - name: agy
-                contextFile: ~/.gemini/GEMINI.md
+                contextFile: ~/.gemini/config/AGENTS.md
                 sessionsDir: ~/.gemini/antigravity/brain
               - name: my-agent
                 contextFile: ~/my-agent/AGENTS.md
@@ -97,7 +98,7 @@ public sealed class SettingsLoaderTests
         Assert.Equal(
             [
                 new ClientSettings("claude", At(".claude/CLAUDE.md"), At(".claude/projects"), "claude"),
-                new ClientSettings("agy", At(".gemini/GEMINI.md"), At(".gemini/antigravity/brain"), "antigravity"),
+                new ClientSettings("agy", At(".gemini/config/AGENTS.md"), At(".gemini/antigravity/brain"), "antigravity"),
                 new ClientSettings("my-agent", At("my-agent/AGENTS.md"), null, null),
             ],
             settings.Clients);
@@ -138,6 +139,18 @@ public sealed class SettingsLoaderTests
         Assert.Null(Read(Models + "\nserver:\n  host: 127.0.0.1\n").ExtraAddress);
         Assert.Equal("127.0.0.2", Read(Models + "\nserver:\n  host: 127.0.0.2\n").ExtraAddress!.ToString());
         Assert.Contains("server.host", Problems(Models + "\nserver:\n  host: \"[::1]\"\n"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Allowed_hosts_are_normalized_and_checked()
+    {
+        var settings = Read(Models + "\nserver:\n  allowedHosts: [Dev-Box, dev-box.tailnet.ts.net, dev-box]\n");
+
+        Assert.Equal(["dev-box", "dev-box.tailnet.ts.net"], settings.AllowedHosts);
+        Assert.Contains("server.allowedHosts", Problems(Models + "\nserver:\n  allowedHosts: dev-box\n"), StringComparison.Ordinal);
+        Assert.Contains("server.allowedHosts[0]", Problems(Models + "\nserver:\n  allowedHosts: [\"dev-box:18888\"]\n"), StringComparison.Ordinal);
+        Assert.Contains("server.allowedHosts[0]", Problems(Models + "\nserver:\n  allowedHosts: [\"http://dev-box\"]\n"), StringComparison.Ordinal);
+        Assert.Contains("server.allowedHosts[0]", Problems(Models + "\nserver:\n  allowedHosts: [\"100.64.0.1\"]\n"), StringComparison.Ordinal);
     }
 
     [Fact]

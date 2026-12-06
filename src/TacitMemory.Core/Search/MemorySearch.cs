@@ -74,7 +74,7 @@ internal sealed record SearchAnswer(IReadOnlyList<SearchItem> Items, IReadOnlyLi
 /// </summary>
 internal sealed class MemorySearch(SearchIndex index, Embed embed, Decide decide, double abstainThreshold = MemorySearch.DefaultAbstain)
 {
-    public const double DefaultAbstain = 0.75;
+    public const double DefaultAbstain = 0.80;
     private const double MinOption = 0.01;
     private const int LayerQuota = 8;
     private const int PoolSize = 16;

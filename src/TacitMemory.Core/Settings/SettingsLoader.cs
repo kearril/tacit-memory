@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using TacitMemory.Core.Configuration;
 using TacitMemory.Core.Injection;
+using TacitMemory.Core.Search;
 using TacitMemory.Core.Transcripts;
 using YamlDotNet.RepresentationModel;
 
@@ -65,9 +66,10 @@ internal static class SettingsLoader
         reader.OnlyKnown(root, "", "server", "machine", "memory", "raw", "sync", "clients", "models", "retrieval");
 
         var server = reader.Mapping(root, "", "server");
-        reader.OnlyKnown(server, "server", "port", "host");
+        reader.OnlyKnown(server, "server", "port", "host", "allowedHosts");
         var port = reader.Integer(server, "server", "port", DefaultPort, 1, 65535);
         var host = ReadHost(reader, server);
+        var allowedHosts = ReadAllowedHosts(reader, server);
 
         var machineMap = reader.Mapping(root, "", "machine");
         reader.OnlyKnown(machineMap, "machine", "name", "description");
@@ -103,7 +105,7 @@ internal static class SettingsLoader
         var retrieval = reader.Mapping(root, "", "retrieval");
         reader.OnlyKnown(retrieval, "retrieval", "topK", "abstainThreshold");
         var topK = reader.Integer(retrieval, "retrieval", "topK", 5, 1, 16);
-        var abstain = reader.Probability(retrieval, "retrieval", "abstainThreshold", 0.75);
+        var abstain = reader.Probability(retrieval, "retrieval", "abstainThreshold", MemorySearch.DefaultAbstain);
 
         if (reader.Problems.Count > 0 || embedding is null || decision is null)
             throw new TacitException(TacitError.ConfigInvalid, $"{path} has problems:\n" + string.Join('\n', reader.Problems.Select(problem => "- " + problem)));
@@ -113,6 +115,7 @@ internal static class SettingsLoader
             TacitHome = options.TacitHome,
             Port = port,
             ExtraAddress = host,
+            AllowedHosts = allowedHosts,
             Machine = machine,
             MemoryPath = memoryPath,
             RawPath = rawPath,
@@ -213,6 +216,41 @@ internal static class SettingsLoader
             return address.Equals(IPAddress.Loopback) ? null : address;
         reader.Error("server.host", $"\"{text}\" is not an IP address.");
         return null;
+    }
+
+    private static IReadOnlyList<string> ReadAllowedHosts(Reader reader, YamlMappingNode? server)
+    {
+        if (server is null || !server.Children.TryGetValue(new YamlScalarNode("allowedHosts"), out var node) || node is YamlScalarNode { Value: null or "" })
+            return [];
+        if (node is not YamlSequenceNode list)
+        {
+            reader.Error("server.allowedHosts", "Must be a list of hostnames.");
+            return [];
+        }
+
+        var hosts = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < list.Children.Count; i++)
+        {
+            var path = $"server.allowedHosts[{i}]";
+            if (list.Children[i] is not YamlScalarNode { Value: { } raw } || string.IsNullOrWhiteSpace(raw))
+            {
+                reader.Error(path, "Must be a hostname without a scheme or port.");
+                continue;
+            }
+
+            var value = raw.Trim().ToLowerInvariant();
+            if (Uri.CheckHostName(value) != UriHostNameType.Dns || value.StartsWith('.') || value.EndsWith('.'))
+            {
+                reader.Error(path, $"\"{raw}\" is not a hostname without a scheme or port.");
+                continue;
+            }
+
+            if (seen.Add(value))
+                hosts.Add(value);
+        }
+
+        return hosts;
     }
 
     private static YamlMappingNode Parse(string text, string path)

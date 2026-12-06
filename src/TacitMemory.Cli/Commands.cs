@@ -96,7 +96,7 @@ internal sealed class Commands(CommandRunner run)
         if (TacitHost.PortTaken(settings.Port))
             return Busy(log, busy);
         await using var service = new TacitService(settings, run.Options.Time, logger, embed, decide);
-        await using var host = await TacitHost.TryStartAsync(service, run.Options, settings.Port, settings.ExtraAddress, log.Provider, cancellationToken);
+        await using var host = await TacitHost.TryStartAsync(service, run.Options, settings.Port, settings.ExtraAddress, log.Provider, settings.AllowedHosts, cancellationToken);
         if (host is null)
             return Busy(log, busy);
 

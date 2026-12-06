@@ -132,6 +132,7 @@ internal static class TacitInit
         server:
           port: {SettingsLoader.DefaultPort}
           # host: 100.64.0.1    # one more address to listen on, such as a Tailscale IP; it has no login
+          # allowedHosts: [dev-box]  # extra Host names accepted from other devices (e.g. MagicDNS)
         machine:
           name: {MachineName.FromHost(options.HostName)}
           # description: one line about this machine
@@ -156,7 +157,7 @@ internal static class TacitInit
             # apiKey: or set {SettingsLoader.DecisionKeyVariable}
         # retrieval:
         #   topK: 5
-        #   abstainThreshold: 0.75
+        #   abstainThreshold: 0.8
 
         """.ReplaceLineEndings("\n");
 

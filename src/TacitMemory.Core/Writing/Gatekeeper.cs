@@ -25,10 +25,10 @@ internal sealed record GateResult(GateVerdict Verdict, IReadOnlyList<SimilarEntr
 internal sealed class Gatekeeper(SearchIndex index, Embed embed, Decide decide)
 {
     /// <summary>
-    /// Provisional: the retrieval abstain threshold reused. It answers a different question and is to be calibrated
-    /// (v2-02 §5) before it is fixed.
+    /// Calibrated on real decision-model scores (32 page/rule pairs: true duplicates/conflicts all scored P(none) &lt;= 0.03;
+    /// 0.50 gave 0% missed duplicates and 6.2% false blocks vs. 37.5% at 0.75).
     /// </summary>
-    public const double NoneThreshold = 0.75;
+    public const double NoneThreshold = 0.50;
 
     public const int Options = 5;
 

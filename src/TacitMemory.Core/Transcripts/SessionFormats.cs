@@ -6,10 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace TacitMemory.Core.Transcripts;
 
 /// <summary>One normalized transcript record: a user or assistant text, or a one-line tool summary (role "tool").</summary>
-internal sealed record TranscriptEntry(string Ts, string Role, string Text)
-{
-    public bool IsDialog => Role is "user" or "assistant";
-}
+internal sealed record TranscriptEntry(string Ts, string Role, string Text);
 
 /// <summary>
 /// A session file found under a client's sessions directory. <see cref="Key"/> stays the same for the session when the
@@ -161,8 +158,9 @@ internal static partial class SessionFormats
 
     private static readonly HashSet<string> OmpSkipped =
     [
-        "session", "title", "model_change", "thinking_level_change", "compaction", "branch_summary", "custom", "custom_message",
-        "label", "session_exit", "session_info",
+        "session", "title", "title_change", "model_change", "model_usage", "thinking_level_change", "compaction",
+        "branch_summary", "custom", "custom_message", "label", "session_exit", "session_info", "credential_pin",
+        "ttsr_injection",
     ];
 
     private static string? ReadOmp(JsonElement record, string ts, List<TranscriptEntry> entries)
@@ -199,7 +197,7 @@ internal static partial class SessionFormats
     }
 
     // Tool results are steps of their own (RUN_COMMAND, VIEW_FILE, ...) whose types grow with the client; they come from
-    // the SYSTEM source, so only unknown user or model steps are worth a warning.
+    // SYSTEM, except GENERIC tool output steps which carry source MODEL. Only unknown user or model steps warrant a warning.
     private static string? ReadAntigravity(JsonElement record, string ts, List<TranscriptEntry> entries)
     {
         var type = String(record, "type") ?? "";
@@ -212,6 +210,8 @@ internal static partial class SessionFormats
                 Add(entries, ts, "assistant", String(record, "content"));
                 foreach (var call in Array(Property(record, "tool_calls")))
                     entries.Add(new TranscriptEntry(ts, "tool", ToolSummary(String(call, "name"), Property(call, "args"))));
+                return null;
+            case "GENERIC":
                 return null;
             default:
                 return String(record, "source") == "SYSTEM" ? null : type;
@@ -230,7 +230,7 @@ internal static partial class SessionFormats
     private static readonly string[] SummaryKeys =
     [
         "command", "commandline", "cmd", "file_path", "filepath", "path", "absolutepath", "targetfile", "notebook_path",
-        "pattern", "query", "url", "description", "prompt",
+        "pattern", "query", "url", "toolname", "title", "description", "prompt",
     ];
 
     /// <summary>"name: argument" on one line, where the argument is the command, path or query the call is about.</summary>

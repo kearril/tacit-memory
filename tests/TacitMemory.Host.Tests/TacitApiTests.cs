@@ -31,7 +31,7 @@ public abstract class TacitApiTestBase : IAsyncLifetime
           - name: claude
             contextFile: ~/CLAUDE.md
           - name: agy
-            contextFile: ~/GEMINI.md
+            contextFile: ~/.gemini/config/AGENTS.md
         """;
 
     private protected readonly TestHome _home = new();
@@ -277,6 +277,27 @@ public sealed class TacitApiTests : TacitApiTestBase
         using var response = await _remote.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Allowed_hosts_accept_configured_names_from_another_device_and_still_refuse_others()
+    {
+        await using var host = await TacitHost.TryStartAsync(
+            _service, Options, 0, null, NullLoggerProvider.Instance, PeerClients.OnlyLoopbackIsLocal, ["dev-box", "dev-box.tailnet.ts.net"]);
+        var port = host!.Endpoint.Port;
+
+        using var allowed = new HttpRequestMessage(HttpMethod.Get, new Uri(host.Endpoint, "/api/status"));
+        allowed.Headers.Host = $"DEV-BOX:{port}";
+        allowed.Headers.TryAddWithoutValidation("Origin", $"http://DEV-BOX:{port}");
+        using var allowedResponse = await _remote.SendAsync(allowed);
+
+        using var unknown = new HttpRequestMessage(HttpMethod.Get, new Uri(host.Endpoint, "/api/status"));
+        unknown.Headers.Host = $"evil.example:{port}";
+        unknown.Headers.TryAddWithoutValidation("Origin", $"http://evil.example:{port}");
+        using var unknownResponse = await _remote.SendAsync(unknown);
+
+        Assert.Equal(HttpStatusCode.OK, allowedResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, unknownResponse.StatusCode);
     }
 
     [Fact]

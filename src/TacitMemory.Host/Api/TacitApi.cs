@@ -132,8 +132,9 @@ internal static class TacitApi
         });
     }
 
-    public static void Map(WebApplication app, TacitService service, TacitOptions options, ReleaseCheck releases, Func<IPAddress?, bool> isLocal, ILogger logger)
+    public static void Map(WebApplication app, TacitService service, TacitOptions options, ReleaseCheck releases, Func<IPAddress?, bool> isLocal, IReadOnlyList<string> allowedHosts, ILogger logger)
     {
+        var allowed = new HashSet<string>(allowedHosts, StringComparer.OrdinalIgnoreCase);
         app.Use(async (context, next) =>
         {
             if (!context.Request.Path.StartsWithSegments(Prefix, StringComparison.OrdinalIgnoreCase))
@@ -142,7 +143,7 @@ internal static class TacitApi
                 return;
             }
 
-            if (Refusal(context, isLocal(context.Connection.RemoteIpAddress)) is { } refusal)
+            if (Refusal(context, isLocal(context.Connection.RemoteIpAddress), allowed) is { } refusal)
             {
                 await Reply(new ApiFailure(refusal.Error, refusal.Message), refusal.Status).ExecuteAsync(context);
                 return;
@@ -362,7 +363,7 @@ internal static class TacitApi
         }
     }
 
-    private static (TacitError Error, string Message, int Status)? Refusal(HttpContext context, bool local)
+    private static (TacitError Error, string Message, int Status)? Refusal(HttpContext context, bool local, HashSet<string> allowedHosts)
     {
         if (context.Request.Headers.TryGetValue("Origin", out var origin)
             && !string.Equals(origin.ToString(), $"{context.Request.Scheme}://{context.Request.Headers.Host}", StringComparison.OrdinalIgnoreCase))
@@ -371,9 +372,9 @@ internal static class TacitApi
         if (local && !LoopbackHost.IsMatch(host))
             return (TacitError.ApiHostRefused, "A local request must name 127.0.0.1, localhost or [::1] as its host.", StatusCodes.Status403Forbidden);
         // From another device, a page that rebinds its own name to this address would pass the origin check: the host
-        // must be the address the request came in on.
-        if (!local && !NamesAddress(host, context.Connection.LocalIpAddress))
-            return (TacitError.ApiHostRefused, "A request from another device must name this service's IP address as its host.", StatusCodes.Status403Forbidden);
+        // must be the address the request came in on, or a hostname explicitly listed in server.allowedHosts.
+        if (!local && !NamesAllowedHost(host, context.Connection.LocalIpAddress, allowedHosts))
+            return (TacitError.ApiHostRefused, "A request from another device must name this service's IP address or an entry in server.allowedHosts.", StatusCodes.Status403Forbidden);
         var method = context.Request.Method;
         if ((HttpMethods.IsPost(method) || HttpMethods.IsPut(method))
             && context.Request.ContentType?.Split(';')[0].Trim().Equals("application/json", StringComparison.OrdinalIgnoreCase) != true)
@@ -381,12 +382,16 @@ internal static class TacitApi
         return null;
     }
 
-    private static bool NamesAddress(string host, IPAddress? local)
+    private static bool NamesAllowedHost(string host, IPAddress? local, HashSet<string> allowedHosts)
     {
-        if (local is null)
-            return false;
         var name = !host.StartsWith('[') ? host.Split(':')[0]
             : host.IndexOf(']', StringComparison.Ordinal) is > 0 and var end ? host[1..end] : "";
+        if (name.Length == 0)
+            return false;
+        if (allowedHosts.Contains(name))
+            return true;
+        if (local is null)
+            return false;
         var bound = local.IsIPv4MappedToIPv6 ? local.MapToIPv4() : local;
         return IPAddress.TryParse(name, out var named) && named.Equals(bound);
     }

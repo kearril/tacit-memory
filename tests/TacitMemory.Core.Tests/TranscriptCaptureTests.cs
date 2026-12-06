@@ -98,8 +98,12 @@ public sealed class TranscriptCaptureTests : IDisposable
     {
         WriteSession(Sessions("omp"), "--home-dev-my-app--/2026-10-30T09-00-00_1f9d2a6b9c0d1234.jsonl",
             """{"type":"session","version":3,"id":"1f9d2a6b9c0d1234","timestamp":"2026-10-30T09:00:00Z"}""",
+            """{"type":"credential_pin","timestamp":"2026-10-30T09:00:00Z"}""",
+            """{"type":"model_usage","timestamp":"2026-10-30T09:00:00Z"}""",
+            """{"type":"title_change","timestamp":"2026-10-30T09:00:00Z"}""",
+            """{"type":"ttsr_injection","timestamp":"2026-10-30T09:00:00Z"}""",
             """{"type":"message","id":"a","timestamp":"2026-10-30T09:00:01Z","message":{"role":"user","content":[{"type":"text","text":"Restart the service"}]}}""",
-            """{"type":"message","id":"b","timestamp":"2026-10-30T09:00:02Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hmm"},{"type":"toolCall","id":"c","name":"bash","arguments":{"command":"systemctl restart my-app"}},{"type":"text","text":"Restarted."}]}}""",
+            """{"type":"message","id":"b","timestamp":"2026-10-30T09:00:02Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hmm"},{"type":"toolCall","id":"c","name":"bash","arguments":{"command":"systemctl restart my-app"}},{"type":"toolCall","id":"e","name":"eval","arguments":{"language":"python","title":"Verify port"}},{"type":"text","text":"Restarted."}]}}""",
             """{"type":"message","id":"d","timestamp":"2026-10-30T09:00:03Z","message":{"role":"toolResult","content":[{"type":"text","text":"● my-app.service active"}]}}""");
         WriteSession(Sessions("omp"), "--home-dev-my-app--/2026-10-30T09-00-00_1f9d2a6b9c0d1234/task.jsonl",
             """{"type":"message","id":"a","timestamp":"2026-10-30T09:00:01Z","message":{"role":"user","content":"subagent"}}""");
@@ -111,10 +115,12 @@ public sealed class TranscriptCaptureTests : IDisposable
             """
             {"ts":"2026-10-30T09:00:01.000Z","role":"user","text":"Restart the service"}
             {"ts":"2026-10-30T09:00:02.000Z","role":"tool","summary":"bash: systemctl restart my-app"}
+            {"ts":"2026-10-30T09:00:02.000Z","role":"tool","summary":"eval: Verify port"}
             {"ts":"2026-10-30T09:00:02.000Z","role":"assistant","text":"Restarted."}
 
             """.ReplaceLineEndings("\n"),
             Captured(RawFiles()[0]));
+        Assert.DoesNotContain(_logs.Entries, entry => entry.Level == LogLevel.Warning);
     }
 
     [Fact]
@@ -124,9 +130,9 @@ public sealed class TranscriptCaptureTests : IDisposable
         string[] lines =
         [
             """{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-10-30T09:00:00Z","content":"<USER_REQUEST>\nSubset the font\n</USER_REQUEST>\n<ADDITIONAL_METADATA>cursor at line 4</ADDITIONAL_METADATA>"}""",
-            """{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-10-30T09:00:05Z","thinking":"plan","content":"Running pyftsubset.","tool_calls":[{"name":"run_command","args":{"CommandLine":"pyftsubset font.ttf --text-file=chars.txt","Cwd":"/tmp"}}]}""",
+            """{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-10-30T09:00:05Z","thinking":"plan","content":"Running pyftsubset.","tool_calls":[{"name":"run_command","args":{"CommandLine":"pyftsubset font.ttf --text-file=chars.txt","Cwd":"/tmp"}},{"name":"call_mcp_tool","args":{"ServerName":"docs","ToolName":"search_docs"}}]}""",
             """{"step_index":2,"source":"SYSTEM","type":"RUN_COMMAND","status":"DONE","created_at":"2026-10-30T09:00:09Z","content":"Saved font.subset.ttf"}""",
-            """{"step_index":3,"source":"SYSTEM","type":"GENERIC","status":"DONE","created_at":"2026-10-30T09:00:10Z","content":"tool output"}""",
+            """{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-10-30T09:00:10Z","content":"tool output"}""",
         ];
         WriteSession(Sessions("agy"), $"{conversation}/.system_generated/logs/transcript.jsonl", "{\"type\":\"USER_INPUT\",\"content\":\"cut short\"}");
         WriteSession(Sessions("agy"), $"{conversation}/.system_generated/logs/transcript_full.jsonl", lines);
@@ -139,9 +145,24 @@ public sealed class TranscriptCaptureTests : IDisposable
             {"ts":"2026-10-30T09:00:00.000Z","role":"user","text":"Subset the font"}
             {"ts":"2026-10-30T09:00:05.000Z","role":"assistant","text":"Running pyftsubset."}
             {"ts":"2026-10-30T09:00:05.000Z","role":"tool","summary":"run_command: pyftsubset font.ttf --text-file=chars.txt"}
+            {"ts":"2026-10-30T09:00:05.000Z","role":"tool","summary":"call_mcp_tool: search_docs"}
 
             """.ReplaceLineEndings("\n"),
             Captured(RawFiles()[0]));
+        Assert.DoesNotContain(_logs.Entries, entry => entry.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Antigravity_subagent_session_without_user_input_is_skipped()
+    {
+        const string subagent = "b2c3d4e5-1111-4222-8333-444455556666";
+        WriteSession(Sessions("agy"), $"{subagent}/.system_generated/logs/transcript_full.jsonl",
+            """{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-10-30T09:00:00Z","content":"Subagent prompt"}""",
+            """{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-10-30T09:00:05Z","content":"Subagent findings."}""");
+
+        Assert.Equal(new TranscriptScan(0, 0, 0, 0), await ScanAsync(sources: Agy));
+        Assert.Empty(RawFiles());
+        Assert.Equal(0, Commits());
     }
 
     [Fact]

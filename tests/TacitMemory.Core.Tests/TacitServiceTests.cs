@@ -60,7 +60,7 @@ public sealed class TacitServiceTests : IAsyncDisposable
             Embedding = new ModelConfig(new Uri("http://localhost:9/v1"), "stub", null, ModelProvider.Generic),
             Decision = new ModelConfig(new Uri("http://localhost:9/v1"), "stub", null, ModelProvider.Generic),
             TopK = 5,
-            AbstainThreshold = 0.75,
+            AbstainThreshold = 0.80,
         };
     }
 

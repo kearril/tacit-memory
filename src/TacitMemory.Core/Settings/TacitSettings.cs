@@ -17,6 +17,8 @@ internal sealed record TacitSettings
 
     public IPAddress? ExtraAddress { get; init; }
 
+    public IReadOnlyList<string> AllowedHosts { get; init; } = [];
+
     public required MachineConfig Machine { get; init; }
 
     public required string MemoryPath { get; init; }

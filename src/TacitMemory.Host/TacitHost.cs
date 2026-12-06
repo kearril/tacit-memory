@@ -35,12 +35,13 @@ internal sealed class TacitHost : IAsyncDisposable
 
     /// <summary>Null when the port is taken.</summary>
     public static Task<TacitHost?> TryStartAsync(
-        TacitService service, TacitOptions options, int port, IPAddress? extra, ILoggerProvider logs, CancellationToken cancellationToken = default) =>
-        TryStartAsync(service, options, port, extra, logs, IsLoopback, cancellationToken);
+        TacitService service, TacitOptions options, int port, IPAddress? extra, ILoggerProvider logs,
+        IReadOnlyList<string>? allowedHosts = null, CancellationToken cancellationToken = default) =>
+        TryStartAsync(service, options, port, extra, logs, IsLoopback, allowedHosts, cancellationToken);
 
     internal static async Task<TacitHost?> TryStartAsync(
         TacitService service, TacitOptions options, int port, IPAddress? extra, ILoggerProvider logs, Func<IPAddress?, bool> isLocal,
-        CancellationToken cancellationToken = default)
+        IReadOnlyList<string>? allowedHosts = null, CancellationToken cancellationToken = default)
     {
         // Both listeners share one port, so a port 0 is picked here, before either is bound.
         if (extra is not null && port == 0)
@@ -53,7 +54,7 @@ internal sealed class TacitHost : IAsyncDisposable
         var loopback = !(extra is not null && extra.Equals(IPAddress.Any) && !OperatingSystem.IsWindows());
         try
         {
-            return await StartOnAsync(service, options, port, loopback, extra, logs, isLocal, cancellationToken);
+            return await StartOnAsync(service, options, port, loopback, extra, logs, isLocal, allowedHosts ?? [], cancellationToken);
         }
         catch (Exception e) when (extra is not null && e is IOException or SocketException)
         {
@@ -67,7 +68,7 @@ internal sealed class TacitHost : IAsyncDisposable
 
         try
         {
-            var host = await StartOnAsync(service, options, port, loopback: true, extra: null, logs, isLocal, cancellationToken);
+            var host = await StartOnAsync(service, options, port, loopback: true, extra: null, logs, isLocal, allowedHosts ?? [], cancellationToken);
             host._logger.LogWarning("{Problem}", service.ListenerProblem);
             return host;
         }
@@ -79,7 +80,7 @@ internal sealed class TacitHost : IAsyncDisposable
 
     private static async Task<TacitHost> StartOnAsync(
         TacitService service, TacitOptions options, int port, bool loopback, IPAddress? extra, ILoggerProvider logs, Func<IPAddress?, bool> isLocal,
-        CancellationToken cancellationToken)
+        IReadOnlyList<string> allowedHosts, CancellationToken cancellationToken)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
@@ -96,7 +97,7 @@ internal sealed class TacitHost : IAsyncDisposable
         var app = builder.Build();
         var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("TacitMemory.Api");
         var releases = new ReleaseCheck(options.LatestReleaseAddress, options.Time);
-        TacitApi.Map(app, service, options, releases, isLocal, logger);
+        TacitApi.Map(app, service, options, releases, isLocal, allowedHosts, logger);
         try
         {
             await app.StartAsync(cancellationToken);

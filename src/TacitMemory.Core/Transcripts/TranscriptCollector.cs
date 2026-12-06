@@ -66,7 +66,8 @@ internal sealed class TranscriptCollector(
                     continue;
                 }
 
-                if (!entries.Any(entry => entry.IsDialog))
+                // A main conversation always has at least one user turn; sessions without one (such as Antigravity subagents) are skipped.
+                if (!entries.Any(entry => entry.Role == "user"))
                 {
                     marks[session.Key] = new TranscriptMark("", "", session.Path, mtime);
                     continue;

@@ -40,8 +40,8 @@
   - 决策模型单次请求超时放宽至 **15–20 秒**（并支持 1–2 次短重试，移除 v1 的 30 秒隐藏冷却状态机）。
   - 每个选项附带清晰来源标记：现行页标 `[page <slug>]`，废弃页标 `[page <slug> (deprecated)]`，原始记录标 `[raw <machine>/<client>/<YYYY-MM>/<session>]`。
 - 判定与截断规则：
-  - **整体弃答**：`P(none) >= 0.75`（`retrieval.abstainThreshold`，可配）时，直接返回 `No relevant memory.`。
-  - **单条保留**：当 `P(none) < 0.75` 时，保留所有 `P(o_i) >= 0.01`（内置）的候选，严格按 `jev` 概率降序取最多 `topK`（默认 5）条；若无任何条目达到 `0.01`，返回 `No relevant memory.`。
+  - **整体弃答**：`P(none) >= 0.80`（`retrieval.abstainThreshold`，可配；经阶段 4 真实模型全量 chunk 回归从 `0.75` 调至 `0.80`）时，直接返回 `No relevant memory.`。
+  - **单条保留**：当 `P(none) < 0.80` 时，保留所有 `P(o_i) >= 0.01`（内置）的候选，严格按 `jev` 概率降序取最多 `topK`（默认 5）条；若无任何条目达到 `0.01`，返回 `No relevant memory.`。
 - **返回格式**：返回命中的**完整切块原文**（即发给 `jev` 的同一份文本，不截断、不另做摘要）而非整页；短页本身即一个切块，等同整页；不设额外输出字数预算，需要更少时由调用方传 `--limit`；Pages 显示 `slug`、`title`、`type`、`verified` 日期、废弃标注（附现行替代页 slug）与关联提示；Transcripts 明确标 `raw transcript`、日期与带行区间的完整 `raw:<id>#L<from>-<to>`（命中切块在规范化 JSONL 中的起止行号，可直接传给 `tacit raw show` 跳到该处深读）。
 
 ### 4. 运行时降级（可组合）
