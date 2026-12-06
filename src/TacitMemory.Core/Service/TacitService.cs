@@ -128,7 +128,7 @@ internal sealed class TacitService : IAsyncDisposable
     /// <summary>The models of the settings, called through the shared client with its short retries.</summary>
     public static (Embed Embed, Decide Decide) Models(TacitSettings settings, HttpClient http, TimeProvider time, ILogger logger)
     {
-        var client = new ModelClient(http, time, new ServiceLog(logger));
+        var client = new ModelClient(http, time, logger);
         return (new EmbeddingModel(client, settings.Embedding).EmbedAsync, new SystemOneDecisionModel(client, settings.Decision).ChooseAsync);
     }
 

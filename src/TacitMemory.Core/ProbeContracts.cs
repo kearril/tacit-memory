@@ -2,22 +2,20 @@ using System.Text.Json.Serialization;
 
 namespace TacitMemory.Core;
 
-public enum ModelRole
+internal enum ModelRole
 {
     Embedding,
     Decision,
 }
 
-public enum ProbeOutcome
+internal enum ProbeOutcome
 {
     Succeeded,
-
-    Unconfigured,
 
     Failed,
 }
 
-public enum ProbeFailure
+internal enum ProbeFailure
 {
     HttpStatus,
 
@@ -28,7 +26,7 @@ public enum ProbeFailure
     Timeout,
 }
 
-public sealed record ProbeResult(
+internal sealed record ProbeResult(
     ModelRole Role,
     ProbeOutcome Outcome,
     ProbeFailure? Failure,

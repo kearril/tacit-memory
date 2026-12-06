@@ -2,7 +2,7 @@ using TacitMemory.Core.Configuration;
 
 namespace TacitMemory.Core;
 
-public sealed record TacitOptions
+internal sealed record TacitOptions
 {
     public required string TacitHome { get; init; }
 
@@ -12,16 +12,7 @@ public sealed record TacitOptions
 
     public string HostName { get; init; } = Environment.MachineName;
 
-    public TimeProvider? ModelTime { get; init; }
-
     public IReadOnlyDictionary<string, string> Secrets { get; init; } = new Dictionary<string, string>();
-
-    internal TimeProvider ModelClock => ModelTime ?? Time;
-
-
-    internal DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
-
-    internal Func<Task>? BeforeBackupPack { get; init; }
 
     internal Uri LatestReleaseAddress { get; init; } = Updates.ReleaseCheck.GitHubLatest;
 

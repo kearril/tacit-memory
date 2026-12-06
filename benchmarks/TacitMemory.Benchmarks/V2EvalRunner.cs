@@ -90,15 +90,7 @@ internal static class V2EvalRunner
     private const int TopK = 5;
     private const int ChoicePoolSize = 16;
     private const int SnippetMaxChars = 600;
-    private const double RawPrior = 0.85;
     private const double RelativeCutoffRatio = 0.30;
-
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        WriteIndented = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    };
 
     public static async Task<int> RunAsync(
         V2EvalRunOptions options,
@@ -109,6 +101,12 @@ internal static class V2EvalRunner
         if (options.Embedding is null || options.Reranker is null || options.Decision is null)
         {
             error.WriteLine("v2-eval requires embedding, reranker and decision endpoints (use --from-config and/or explicit flags).");
+            return 1;
+        }
+
+        if (options.Datasets.Except(["t2", "longmemeval"], StringComparer.OrdinalIgnoreCase).ToList() is [_, ..] unknown)
+        {
+            error.WriteLine($"Unknown dataset: {string.Join(", ", unknown)}. v2-eval runs t2 and longmemeval.");
             return 1;
         }
 
@@ -140,7 +138,7 @@ internal static class V2EvalRunner
 
         var savePath = options.SavePath ?? Path.Combine(BenchmarkPaths.DefaultResultsDir(), "v2-eval.json");
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(savePath))!);
-        await File.WriteAllTextAsync(savePath, JsonSerializer.Serialize(full, JsonOptions), new UTF8Encoding(false), cancellationToken);
+        await File.WriteAllTextAsync(savePath, JsonSerializer.Serialize(full, BenchmarkStats.JsonOptions), new UTF8Encoding(false), cancellationToken);
 
         output.WriteLine();
         output.WriteLine("=== Cache & Decision Token Usage ===");

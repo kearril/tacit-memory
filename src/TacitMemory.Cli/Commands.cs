@@ -199,7 +199,7 @@ internal sealed class Commands(CommandRunner run)
 
     private Task<int> ProbeAsync(ModelRole? only, CancellationToken cancellationToken) => run.Execute(async () =>
     {
-        var results = await ModelProbe.RunAsync(SettingsLoader.Load(run.Options), only, run.Options.ModelClock, cancellationToken);
+        var results = await ModelProbe.RunAsync(SettingsLoader.Load(run.Options), only, run.Options.Time, cancellationToken);
         foreach (var result in results)
             Console.Out.WriteLine(ProbeLine(result));
         return results.All(result => result.Outcome == ProbeOutcome.Succeeded) ? 0 : 1;

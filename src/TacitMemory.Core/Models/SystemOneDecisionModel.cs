@@ -13,7 +13,7 @@ internal sealed class SystemOneDecisionModel(ModelClient client, ModelConfig con
     public Task<IReadOnlyDictionary<string, double>?> ChooseAsync(
         string state, string instructions, IReadOnlyDictionary<string, string> options, CancellationToken cancellationToken) =>
         client.SendAsync(
-            "decision",
+            ModelRole.Decision,
             AttemptTimeout,
             () => ModelRequest.Post(config, Body(config, state, instructions, options)),
             (response, token) => ReadAnswerAsync(config.Provider, response, answer => ReadChoice(answer, options.Keys), token),

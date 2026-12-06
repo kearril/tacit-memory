@@ -20,8 +20,8 @@ internal sealed record DecisionBatchResult(
 
 /// <summary>
 /// Direct cached client for embedding, reranker and decision (System One) endpoints used by v2 retrieval benchmarks.
-/// Shares <c>benchmarks/.cache/model-cache.db</c> with <see cref="CachingModelProxy"/> and records uncached upstream
-/// latency and token usage alongside cached answers so threshold sweeps incur zero extra API calls.
+/// Caches answers in <c>benchmarks/.cache/model-cache.db</c> and records uncached upstream latency and token usage
+/// alongside cached answers so threshold sweeps incur zero extra API calls.
 /// </summary>
 internal sealed class BenchmarkModelClient : IDisposable
 {
@@ -85,10 +85,6 @@ internal sealed class BenchmarkModelClient : IDisposable
             cmd.ExecuteNonQuery();
         }
     }
-
-    public bool HasEmbedding => _embedding is not null;
-    public bool HasReranker => _reranker is not null;
-    public bool HasDecision => _decision is not null;
 
     public void Dispose()
     {

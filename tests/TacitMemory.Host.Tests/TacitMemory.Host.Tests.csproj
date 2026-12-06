@@ -16,9 +16,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The same throwaway home and TACIT_HOME as the facade tests. -->
+    <!-- The same throwaway home and release double as the Core tests. -->
     <Compile Include="..\TacitMemory.Core.Tests\TestHome.cs" Link="TestHome.cs" />
-    <Compile Include="..\TacitMemory.Core.Tests\ModelDouble.cs" Link="ModelDouble.cs" />
     <Compile Include="..\TacitMemory.Core.Tests\ReleaseDouble.cs" Link="ReleaseDouble.cs" />
     <Compile Include="..\TacitMemory.Core.Tests\TestHomeReleases.cs" Link="TestHomeReleases.cs" />
   </ItemGroup>

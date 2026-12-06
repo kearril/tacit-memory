@@ -24,7 +24,7 @@ internal sealed class EmbeddingModel(ModelClient client, ModelConfig config)
         foreach (var batch in texts.Chunk(BatchSize))
         {
             var answer = await client.SendAsync(
-                "embedding",
+                ModelRole.Embedding,
                 AttemptTimeout,
                 () => ModelRequest.Post(config, new Request(config.Model, batch)),
                 (response, token) => ReadVectorsAsync(response, batch.Length, token),
@@ -34,8 +34,13 @@ internal sealed class EmbeddingModel(ModelClient client, ModelConfig config)
             vectors.AddRange(answer);
         }
 
-        // Batches of different lengths cannot be compared with each other.
-        return vectors.Any(vector => vector.Length != vectors[0].Length) ? null : [.. vectors];
+        // Vectors of different lengths cannot be compared with each other.
+        if (vectors.Any(vector => vector.Length != vectors[0].Length))
+        {
+            client.Unusable(ModelRole.Embedding, "answered vectors of different lengths");
+            return null;
+        }
+        return [.. vectors];
     }
 
     private static async Task<List<float[]>?> ReadVectorsAsync(HttpResponseMessage response, int count, CancellationToken cancellationToken)

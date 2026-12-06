@@ -1,3 +1,3 @@
 namespace TacitMemory.Core;
 
-public sealed record LatestRelease(string LatestVersion, string ReleaseUrl, DateTimeOffset CheckedAt);
+internal sealed record LatestRelease(string LatestVersion, string ReleaseUrl, DateTimeOffset CheckedAt);

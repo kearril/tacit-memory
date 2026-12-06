@@ -184,8 +184,8 @@ internal static class SettingsLoader
         var model = reader.Text(map, path, "model", required: true);
         var configured = reader.Text(map, path, "apiKey");
         var apiKey = secrets.TryGetValue(variable, out var fromEnvironment) && !string.IsNullOrWhiteSpace(fromEnvironment)
-            ? new SecretValue(fromEnvironment.Trim(), SecretSource.Environment, configured)
-            : configured is null ? null : new SecretValue(configured, SecretSource.ConfigFile, configured);
+            ? new SecretValue(fromEnvironment.Trim(), SecretSource.Environment)
+            : configured is null ? null : new SecretValue(configured, SecretSource.ConfigFile);
         return url is null || model is null ? null : new ModelConfig(url, model, apiKey, provider);
     }
 

@@ -26,11 +26,6 @@ internal sealed partial class TestHome : IDisposable
     public FixedTime Clock { get; } = new(new DateTimeOffset(Today.ToDateTime(new TimeOnly(10, 0)), TimeSpan.Zero));
 
     /// <summary>
-    /// The clock of the model requests; null gives them <see cref="Clock"/>.
-    /// </summary>
-    public FixedTime? ModelClock { get; set; }
-
-    /// <summary>
     /// The secret environment variables the options made here carry. It starts empty, so the machine's own
     /// variables are never read; a test sets the ones it needs, e.g. <c>TACIT_DECISION_API_KEY</c>.
     /// </summary>
@@ -48,7 +43,6 @@ internal sealed partial class TestHome : IDisposable
             UserHome = UserHome,
             HostName = HostName,
             Time = Clock,
-            ModelTime = ModelClock,
             Secrets = EnvironmentVariables,
         };
         WithReleaseAddress(ref options);

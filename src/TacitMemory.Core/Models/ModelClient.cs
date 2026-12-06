@@ -4,22 +4,22 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
-using TacitMemory.Core.Logging;
 
 namespace TacitMemory.Core.Models;
 
 /// <summary>
-/// Calls a model with up to two short retries on a network failure, a timeout, HTTP 429 or a 5xx answer. A failed call
-/// is logged and answers null; the next call tries again, since a model that fails now may answer a moment later.
+/// Calls a model with up to two short retries when it fails fast: a refused connection, HTTP 429 or a 5xx answer. An
+/// attempt that times out is not retried, so a model that does not answer costs a call one timeout, not three. A failed
+/// call is logged and answers null; the next call tries again, since a model that fails now may answer a moment later.
 /// </summary>
-internal sealed class ModelClient(HttpClient http, TimeProvider time, ServiceLog log)
+internal sealed class ModelClient(HttpClient http, TimeProvider time, ILogger logger)
 {
     private const int MaxAttempts = 3;
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan LongestRetryAfter = TimeSpan.FromSeconds(5);
 
     public async Task<T?> SendAsync<T>(
-        string role,
+        ModelRole role,
         TimeSpan attemptTimeout,
         Func<HttpRequestMessage> build,
         Func<HttpResponseMessage, CancellationToken, Task<T?>> read,
@@ -37,9 +37,13 @@ internal sealed class ModelClient(HttpClient http, TimeProvider time, ServiceLog
             await Task.Delay(pause, time, cancellationToken);
         }
 
-        log.Record(LogLevel.Warning, $"The {role} model did not answer; this call goes on without it");
+        Unusable(role, "did not answer");
         return null;
     }
+
+    /// <summary>Logs that a call goes on without the model, and why.</summary>
+    public void Unusable(ModelRole role, string why) =>
+        logger.LogWarning("The {Role} model {Why}; this call goes on without it", ModelRoles.Name(role), why);
 
     private async Task<(T? Value, bool Retry, TimeSpan? RetryAfter)> AttemptAsync<T>(
         Func<HttpRequestMessage> build,
@@ -70,7 +74,7 @@ internal sealed class ModelClient(HttpClient http, TimeProvider time, ServiceLog
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             // The attempt timed out.
-            return (null, true, null);
+            return (null, false, null);
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException
                                       && !cancellationToken.IsCancellationRequested)

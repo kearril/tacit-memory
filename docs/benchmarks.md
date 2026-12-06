@@ -25,7 +25,7 @@ dotnet run -c Release --project benchmarks/TacitMemory.Benchmarks -- v2-eval \
 
 ## 3. 内置语料设计
 
-`benchmarks/corpus/` 为完全脱敏的中文为主、混合英文技术术语与代码标识的语料库（38 篇细节页，含 4 条 `supersedes` 演进链、跨 4 个月的 47 条活动与 11 条周/月汇总、92 条查询，通过 `--strict-corpus` 零格式告警校验），覆盖 12 类检索场景。该语料仍为 v1 格式（活动流水、周/月汇总、`Overturned` 小节与 `related` 字段），转换到 v2 格式后用于召回回归：
+`benchmarks/corpus/` 为完全脱敏的中文为主、混合英文技术术语与代码标识的语料库（38 篇细节页，含 4 条 `supersedes` 演进链、跨 4 个月的 47 条活动与 11 条周/月汇总、92 条查询），覆盖 12 类检索场景。该语料仍为 v1 格式（活动流水、周/月汇总、`Overturned` 小节与 `related` 字段），转换到 v2 格式后用于召回回归：
 
 | 类别 | 数量 | 评测目标 |
 | :--- | ---: | :--- |

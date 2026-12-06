@@ -8,7 +8,6 @@ namespace TacitMemory.Core;
 
 // Source-generated JSON contracts for Core so serialization never relies on reflection under trimming.
 [JsonSerializable(typeof(List<Sync.JournalEntry>))]
-[JsonSerializable(typeof(Dictionary<string, double>))]
 [JsonSerializable(typeof(Dictionary<string, Transcripts.TranscriptMark>))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(EmbeddingModel.Request), TypeInfoPropertyName = "EmbeddingRequest")]
@@ -17,7 +16,7 @@ namespace TacitMemory.Core;
 [JsonSerializable(typeof(JsonObject))]
 internal sealed partial class CoreJson : JsonSerializerContext;
 
-public static class JsonContracts
+internal static class JsonContracts
 {
     public static JsonTypeInfo<T> For<T>(this JsonSerializerOptions options) => (JsonTypeInfo<T>)options.GetTypeInfo(typeof(T));
 }

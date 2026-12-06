@@ -84,7 +84,7 @@ public static class BenchmarkApp
             var loaded = TryLoadModelsFromConfig(fromConfig, error);
             if (loaded is null)
                 return 1;
-            (embedding, reranker, decision) = loaded.Value;
+            (embedding, decision) = loaded.Value;
         }
 
         embedding = ApplyExplicitOverrides(embedding, flags, "embedding");
@@ -100,7 +100,7 @@ public static class BenchmarkApp
     /// Reads only the model endpoints from an existing <c>config.yaml</c> without modifying the
     /// source directory or opening the memory repository configured in it.
     /// </summary>
-    private static (ModelEndpoint? Embedding, ModelEndpoint? Reranker, ModelEndpoint? Decision)? TryLoadModelsFromConfig(string path, TextWriter error)
+    private static (ModelEndpoint Embedding, ModelEndpoint Decision)? TryLoadModelsFromConfig(string path, TextWriter error)
     {
         var expanded = ExpandHome(path);
         var configFile = Directory.Exists(expanded) ? Path.Combine(expanded, "config.yaml") : expanded;
@@ -115,7 +115,7 @@ public static class BenchmarkApp
             // The models only: the memory and raw paths the config names are never opened.
             var options = TacitOptions.FromEnvironment() with { TacitHome = Path.GetDirectoryName(Path.GetFullPath(configFile))! };
             var settings = SettingsLoader.Read(options, configFile, File.ReadAllText(configFile));
-            return (ToEndpoint(settings.Embedding), null, ToEndpoint(settings.Decision));
+            return (ToEndpoint(settings.Embedding), ToEndpoint(settings.Decision));
         }
         catch (Exception ex) when (ex is TacitException or IOException or UnauthorizedAccessException)
         {
@@ -124,8 +124,7 @@ public static class BenchmarkApp
         }
     }
 
-    private static ModelEndpoint? ToEndpoint(ModelConfig? model) =>
-        model is null ? null : new ModelEndpoint(model.Url, model.Model, model.ApiKey?.Value, model.Provider);
+    private static ModelEndpoint ToEndpoint(ModelConfig model) => new(model.Url, model.Model, model.ApiKey?.Value, model.Provider);
 
     private static string ExpandHome(string path)
     {

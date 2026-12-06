@@ -1,6 +1,6 @@
 namespace TacitMemory.Core;
 
-public static class ModelRoles
+internal static class ModelRoles
 {
     public static string Name(ModelRole role) => role switch
     {

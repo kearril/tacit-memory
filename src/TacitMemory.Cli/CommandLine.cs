@@ -5,9 +5,9 @@ using TacitMemory.Core;
 namespace TacitMemory.Cli;
 
 /// <summary>The process's streams; <see cref="InIsTerminal"/> says whether standard input could ever end without the user.</summary>
-public sealed record CliConsole(TextWriter Out, TextWriter Error, TextReader In, bool InIsTerminal);
+internal sealed record CliConsole(TextWriter Out, TextWriter Error, TextReader In, bool InIsTerminal);
 
-public static class CommandLine
+internal static class CommandLine
 {
     public static async Task<int> RunAsync(string[] args, TacitOptions options, CliConsole console, CancellationToken cancellationToken = default)
     {

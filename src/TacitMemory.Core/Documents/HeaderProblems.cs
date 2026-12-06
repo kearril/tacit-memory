@@ -13,5 +13,5 @@ internal static class HeaderProblems
             .ToList();
     }
 
-    public static FormatIssue Issue(string kind, string description) => new("", "YAML header", kind, description);
+    public static FormatIssue Issue(string kind, string description) => new("YAML header", kind, description);
 }

@@ -1,4 +1,3 @@
-using TacitMemory.Core.Logging;
 using TacitMemory.Core.Models;
 
 namespace TacitMemory.Core.Tests;
@@ -16,7 +15,7 @@ public sealed class ModelClientTests : IDisposable
     }
 
     private EmbeddingModel Embedding() =>
-        new(new ModelClient(_http, TimeProvider.System, new ServiceLog(_log.CreateLogger("test"))),
+        new(new ModelClient(_http, TimeProvider.System, _log.CreateLogger("test")),
             new ModelConfig(_models.EmbeddingUrl, "embed", null, ModelProvider.Generic));
 
     [Fact]
@@ -56,5 +55,34 @@ public sealed class ModelClientTests : IDisposable
         Assert.Null(await model.EmbedAsync(["hello"], CancellationToken.None));
 
         Assert.Equal(2, _models.EmbeddingCalls);
+    }
+
+    [Fact]
+    public async Task An_attempt_that_times_out_is_not_retried()
+    {
+        _models.ScriptEmbedding(ModelReply.Hang());
+        var client = new ModelClient(_http, TimeProvider.System, _log.CreateLogger("test"));
+
+        var answer = await client.SendAsync<string>(
+            ModelRole.Embedding,
+            TimeSpan.FromMilliseconds(200),
+            () => new HttpRequestMessage(HttpMethod.Post, _models.EmbeddingUrl) { Content = new StringContent("{}") },
+            (_, _) => Task.FromResult<string?>("answered"),
+            CancellationToken.None);
+
+        Assert.Null(answer);
+        Assert.Equal(1, _models.EmbeddingCalls);
+        Assert.Equal("The embedding model did not answer; this call goes on without it", Assert.Single(_log.Entries).Message);
+    }
+
+    [Fact]
+    public async Task Vectors_of_different_lengths_are_refused_and_logged()
+    {
+        _models.Embed = text => text == "short" ? [1f] : [1f, 0f];
+
+        var vectors = await Embedding().EmbedAsync([.. Enumerable.Repeat("long", EmbeddingModel.BatchSize), "short"], CancellationToken.None);
+
+        Assert.Null(vectors);
+        Assert.Equal("The embedding model answered vectors of different lengths; this call goes on without it", Assert.Single(_log.Entries).Message);
     }
 }

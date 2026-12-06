@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace TacitMemory.Core.Logging;
 
-public static partial class ServiceLogFiles
+internal static partial class ServiceLogFiles
 {
     public const string OutputTemplate = "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} {Level:u3} {Message:lj}{NewLine}{Exception}";
 
