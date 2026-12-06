@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using TacitMemory.Core.Transcripts;
 
 namespace TacitMemory.Core.Documents;
 
@@ -21,6 +22,24 @@ internal sealed partial record ApplyTags(IReadOnlyList<IReadOnlyList<string>> Cl
 
     public bool Matches(string machine, string client) =>
         Clauses.All(clause => clause.Any(tag => tag.Equals(machine, StringComparison.OrdinalIgnoreCase) || tag.Equals(client, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>
+    /// Whether some machine and client could have both rules apply. A rule without tags applies everywhere; rules that can
+    /// never apply together, such as {workstation} and {server-box}, are not compared for duplicates. A tag naming one of
+    /// the known clients is a client; any other tag is a machine.
+    /// </summary>
+    public static bool Overlap(ApplyTags? left, ApplyTags? right)
+    {
+        if (left is null || right is null)
+            return true;
+        var named = left.Clauses.Concat(right.Clauses).SelectMany(clause => clause).Distinct(StringComparer.Ordinal).ToList();
+        // A name the tags do not mention behaves like any other, so "\0" stands for all of them.
+        string[] machines = [.. named.Where(name => !Clients.Contains(name)), "\0"];
+        string[] clients = [.. Clients, "\0"];
+        return machines.Any(machine => clients.Any(client => left.Matches(machine, client) && right.Matches(machine, client)));
+    }
+
+    private static readonly string[] Clients = [SessionFormats.Claude, SessionFormats.Omp, SessionFormats.Antigravity];
 
     public override string ToString() => "{" + string.Join(',', Clauses.Select(clause => string.Join('|', clause))) + "}";
 

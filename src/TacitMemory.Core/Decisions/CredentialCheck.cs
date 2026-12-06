@@ -36,7 +36,7 @@ internal static partial class CredentialCheck
                 + $"with the user, then call {call} again with confirm_no_secret=true.");
     }
 
-    private static List<string> Find(IReadOnlyList<WrittenText> texts)
+    internal static List<string> Find(IReadOnlyList<WrittenText> texts)
     {
         var found = new List<string>();
         foreach (var text in texts)
