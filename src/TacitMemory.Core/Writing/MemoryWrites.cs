@@ -81,14 +81,16 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
 
         var body = PageEdit.AddSources(MarkdownEdit.Lines(input.Body), input.Sources ?? []);
         var fields = new PageFields(input.Title.Trim(), input.Type, Distinct(input.Tags), Today, [], false);
-        await WriteAsync([(PagePath(input.Slug), PageEdit.Compose(fields, body))], $"page: new {input.Slug}", cancellationToken);
+        var note = await WriteAsync([(PagePath(input.Slug), PageEdit.Compose(fields, body))], $"page: new {input.Slug}", cancellationToken);
         index.SyncPage(input.Slug);
-        return WriteResult.Done($"Created page {input.Slug}.");
+        return WriteResult.Done($"Created page {input.Slug}.{note}");
     });
 
     /// <summary>Replaces the body (or one section) of a page, or appends to it; tags and sources are added, verified is today.</summary>
     public Task<WriteResult> UpdatePageAsync(PageInput input, CancellationToken cancellationToken) => LockedAsync(async () =>
     {
+        if (input.Section is { } heading && Heading(heading) is { } badHeading)
+            return badHeading;
         if (ReadPage(input.Slug) is not ({ } text, { } page))
             return Missing(input.Slug);
         if (Broken(page.Problems, $"pages/{input.Slug}.md") is { } broken)
@@ -101,9 +103,9 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
             body = input.Section is { } name ? WithSection(body, page, name, content, input.Append) : WithBody(body, content, input.Append);
         body = PageEdit.AddSources(body, input.Sources ?? []);
         var fields = PageFields.Of(page, Today) with { Tags = Distinct([.. page.Tags, .. input.Tags ?? []]), Verified = Today };
-        await WriteAsync([(PagePath(input.Slug), PageEdit.Compose(fields, body))], $"page: update {input.Slug}", cancellationToken);
+        var note = await WriteAsync([(PagePath(input.Slug), PageEdit.Compose(fields, body))], $"page: update {input.Slug}", cancellationToken);
         index.SyncPage(input.Slug);
-        return WriteResult.Done($"Updated page {input.Slug}.");
+        return WriteResult.Done($"Updated page {input.Slug}.{note}");
     });
 
     /// <summary>Confirms a page still holds: adds sources and sets verified to today, without touching the body.</summary>
@@ -119,9 +121,9 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
 
             var body = PageEdit.AddSources(MarkdownEdit.Body(text), sources);
             var fields = PageFields.Of(page, Today) with { Verified = Today };
-            await WriteAsync([(PagePath(slug), PageEdit.Compose(fields, body))], $"page: corroborate {slug}", cancellationToken);
+            var note = await WriteAsync([(PagePath(slug), PageEdit.Compose(fields, body))], $"page: corroborate {slug}", cancellationToken);
             index.SyncPage(slug);
-            return WriteResult.Done($"Corroborated page {slug}.");
+            return WriteResult.Done($"Corroborated page {slug}.{note}");
         });
 
     /// <summary>
@@ -152,6 +154,7 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
                 Tags = Distinct([.. existing.Tags, .. input.Tags ?? []]),
                 Verified = Today,
                 Supersedes = Distinct([.. existing.Supersedes, oldSlug]),
+                Deprecated = false,
             };
             newText = PageEdit.Compose(fields, PageEdit.AddSources(body, input.Sources ?? []));
         }
@@ -165,33 +168,36 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
             newText = PageEdit.Compose(fields, PageEdit.AddSources(MarkdownEdit.Lines(input.Body), input.Sources ?? []));
         }
 
-        var oldFields = PageFields.Of(oldPage, Today) with { Deprecated = true };
-        await WriteAsync(
+        // Reverting a decision (b superseded a, now a supersedes b) must not leave the two pages superseding each other.
+        var oldFields = PageFields.Of(oldPage, Today) with { Deprecated = true, Supersedes = oldPage.Supersedes.Where(slug => slug != input.Slug).ToList() };
+        var note = await WriteAsync(
             [(PagePath(input.Slug), newText), (PagePath(oldSlug), PageEdit.Compose(oldFields, MarkdownEdit.Body(oldText)))],
             $"page: supersede {oldSlug} with {input.Slug}",
             cancellationToken);
         index.SyncPage(input.Slug);
         index.SyncPage(oldSlug);
-        return WriteResult.Done($"Page {input.Slug} supersedes {oldSlug}, which is now deprecated.");
+        return WriteResult.Done($"Page {input.Slug} supersedes {oldSlug}, which is now deprecated.{note}");
     });
 
     /// <summary>Replaces one section of a workstream, creating the workstream from the template when it does not exist.</summary>
     public Task<WriteResult> SetWorkstreamAsync(string name, string section, string content, bool confirmNoSecret, CancellationToken cancellationToken) =>
-        EditWorkstreamAsync(name, confirmNoSecret ? null : content, $"ws: set {name} {section}",
-            (_, body) => MarkdownEdit.SetSection(body, section.Trim(), content), cancellationToken);
+        Heading(section) is { } refused
+            ? Task.FromResult(refused)
+            : EditWorkstreamAsync(name, confirmNoSecret ? null : section + "\n" + content, $"ws: set {name} {section.Trim()}",
+                body => MarkdownEdit.SetSection(body, section.Trim(), content), cancellationToken);
 
     /// <summary>Appends handoff lines to the Log of a workstream, dated and signed by this machine, keeping the latest ten.</summary>
     public Task<WriteResult> LogWorkstreamAsync(string name, string content, bool confirmNoSecret, CancellationToken cancellationToken) =>
         EditWorkstreamAsync(name, confirmNoSecret ? null : content, $"ws: log {name}",
-            (_, body) => WorkstreamEdit.AppendLog(body, content, Today, machine), cancellationToken);
+            body => WorkstreamEdit.AppendLog(body, content, Today, machine), cancellationToken);
 
     public Task<WriteResult> SetWorkstreamStatusAsync(string name, string status, CancellationToken cancellationToken) =>
         WorkstreamText.Statuses.Contains(status)
-            ? EditWorkstreamAsync(name, null, $"ws: status {name} {status}", (_, body) => body, cancellationToken, status)
+            ? EditWorkstreamAsync(name, null, $"ws: status {name} {status}", body => body, cancellationToken, status)
             : Task.FromResult(WriteResult.Refuse($"Status must be one of {string.Join(", ", WorkstreamText.Statuses)}."));
 
     private Task<WriteResult> EditWorkstreamAsync(
-        string name, string? checkedText, string message, Func<WorkstreamText, List<string>, List<string>> edit, CancellationToken cancellationToken,
+        string name, string? checkedText, string message, Func<List<string>, List<string>> edit, CancellationToken cancellationToken,
         string? status = null) =>
         LockedAsync(async () =>
         {
@@ -200,16 +206,17 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
             if (checkedText is not null && Secrets([new WrittenText("text", checkedText)]) is { } secret)
                 return secret;
             var path = WorkstreamPath(name);
-            var text = File.Exists(path) ? Read(path) : WorkstreamEdit.Skeleton();
+            if ((File.Exists(path) ? Read(path) : WorkstreamEdit.Skeleton()) is not { } text)
+                return Unreadable($"workstreams/{name}.md");
             var workstream = WorkstreamText.Parse(text);
             if (Broken(workstream.Problems, $"workstreams/{name}.md") is { } broken)
                 return broken;
 
-            var body = edit(workstream, MarkdownEdit.Body(text));
+            var body = edit(MarkdownEdit.Body(text));
             var lines = Markdown.Lines(text);
             var summary = Markdown.ReadFrontMatter(lines).Scalar("summary")?.Trim();
-            await WriteAsync([(path, WorkstreamEdit.Compose(status ?? workstream.Status!, summary, body))], message, cancellationToken);
-            return WriteResult.Done($"Updated workstream {name}.");
+            var note = await WriteAsync([(path, WorkstreamEdit.Compose(status ?? workstream.Status ?? "active", summary, body))], message, cancellationToken);
+            return WriteResult.Done($"Updated workstream {name}.{note}");
         });
 
     /// <summary>
@@ -229,16 +236,23 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
             if (!confirmNoSecret && Secrets([new WrittenText("rule", text)]) is { } secret)
                 return secret;
 
-            var personaText = Read(PersonaPath);
+            if (Read(PersonaPath) is not { } personaText)
+                return Unreadable("persona.md");
             var persona = PersonaText.Parse(personaText);
             if (Broken(persona.Problems, "persona.md") is { } brokenPersona)
                 return brokenPersona;
             var newDomain = rule.Domain is { } domain && persona.Domain(domain) is null;
             if (newDomain && string.IsNullOrWhiteSpace(rule.Trigger))
                 return WriteResult.Refuse($"Domain {rule.Domain} does not exist yet, so the rule needs a trigger (when the domain applies).");
-            var input = rule with { Section = section, Text = text, Trigger = newDomain ? rule.Trigger!.Trim() : null };
+            var trigger = newDomain ? rule.Trigger?.Trim() : null;
+            if (trigger?.Contains('\n') == true)
+                return WriteResult.Refuse("A domain trigger is one line.");
+            if (!confirmNoSecret && trigger is not null && Secrets([new WrittenText("trigger", trigger)]) is { } triggerSecret)
+                return triggerSecret;
+            var input = rule with { Section = section, Text = text, Trigger = trigger };
 
-            var candidatesText = Read(CandidatesPath);
+            if (Read(CandidatesPath) is not { } candidatesText)
+                return Unreadable("candidates.md");
             var candidates = CandidateList.Parse(candidatesText);
             if (Broken(candidates.Problems, "candidates.md") is { } brokenCandidates)
                 return brokenCandidates;
@@ -249,17 +263,18 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
                     return stopped;
             }
 
-            if (confirmed)
+            if (confirmed && PersonaEdit.AddRule(personaText, input) is { } withRule)
             {
-                await WriteAsync([(PersonaPath, PersonaEdit.AddRule(personaText, input)!)], "persona: add rule", cancellationToken);
-                return WriteResult.Done($"Added the rule to {section} in persona.md.");
+                var written = await WriteAsync([(PersonaPath, withRule)], "persona: add rule", cancellationToken);
+                return WriteResult.Done($"Added the rule to {section} in persona.md.{written}");
             }
 
-            await WriteAsync([(CandidatesPath, PersonaEdit.AddCandidate(candidatesText, input))], "candidates: add", cancellationToken);
-            return WriteResult.Done($"Added candidate {CandidateList.Parse(Read(CandidatesPath)).Items.Count}; it waits for review.");
+            var note = await WriteAsync([(CandidatesPath, PersonaEdit.AddCandidate(candidatesText, input))], "candidates: add", cancellationToken);
+            return WriteResult.Done($"Added candidate {candidates.Items.Count + 1}; it waits for review.{note}");
         });
 
-    public CandidateList Candidates() => CandidateList.Parse(Read(CandidatesPath));
+    /// <summary>The candidates waiting for review; null when candidates.md is not valid UTF-8.</summary>
+    public CandidateList? Candidates() => Read(CandidatesPath) is { } text ? CandidateList.Parse(text) : null;
 
     /// <summary>Moves candidates (by 1-based number) into persona.md, all in one commit.</summary>
     public Task<WriteResult> ApproveAsync(IReadOnlyList<int> numbers, CancellationToken cancellationToken) => ReviewAsync(numbers, approve: true, cancellationToken);
@@ -269,7 +284,8 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
 
     private Task<WriteResult> ReviewAsync(IReadOnlyList<int> numbers, bool approve, CancellationToken cancellationToken) => LockedAsync(async () =>
     {
-        var candidatesText = Read(CandidatesPath);
+        if (Read(CandidatesPath) is not { } candidatesText)
+            return Unreadable("candidates.md");
         var list = CandidateList.Parse(candidatesText);
         if (Broken(list.Problems, "candidates.md") is { } broken)
             return broken;
@@ -282,7 +298,8 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
 
         if (approve)
         {
-            var personaText = Read(PersonaPath);
+            if (Read(PersonaPath) is not { } personaText)
+                return Unreadable("persona.md");
             if (Broken(PersonaText.Parse(personaText).Problems, "persona.md") is { } brokenPersona)
                 return brokenPersona;
             foreach (var candidate in chosen)
@@ -295,8 +312,8 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
             files.Add((PersonaPath, personaText));
         }
 
-        await WriteAsync(files, $"review: {(approve ? "approve" : "reject")} {label}", cancellationToken);
-        return WriteResult.Done(approve ? $"Moved candidate {label} into persona.md." : $"Removed candidate {label}.");
+        var note = await WriteAsync(files, $"review: {(approve ? "approve" : "reject")} {label}", cancellationToken);
+        return WriteResult.Done((approve ? $"Moved candidate {label} into persona.md." : $"Removed candidate {label}.") + note);
     });
 
     private static WriteResult? Stopped(GateResult gate) => gate.Verdict switch
@@ -318,7 +335,11 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
                 new WrittenText("body", input.Body ?? ""),
                 new WrittenText("tags", string.Join(' ', input.Tags ?? [])),
                 new WrittenText("sources", string.Join('\n', input.Sources ?? [])),
+                new WrittenText("section", input.Section ?? ""),
             ]);
+
+    private static WriteResult? Heading(string name) =>
+        name.Trim().Length == 0 || name.Contains('\n') ? WriteResult.Refuse("A section name is one non-empty line.") : null;
 
     private static WriteResult? Secrets(IReadOnlyList<WrittenText> texts) =>
         CredentialCheck.Find(texts) is { Count: > 0 } found
@@ -334,7 +355,7 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
     private static WriteResult Missing(string slug) => WriteResult.Refuse($"Page {slug} does not exist.");
 
     private (string Text, PageText Page)? ReadPage(string slug) =>
-        Markdown.IsSlug(slug) && File.Exists(PagePath(slug)) ? (Read(PagePath(slug)), PageText.Parse(Read(PagePath(slug)))) : null;
+        Markdown.IsSlug(slug) && File.Exists(PagePath(slug)) && Read(PagePath(slug)) is { } text ? (text, PageText.Parse(text)) : null;
 
     private static List<string> WithBody(List<string> body, string content, bool append)
     {
@@ -360,18 +381,37 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
     private static List<string> Distinct(IEnumerable<string>? items) =>
         (items ?? []).Select(item => item.Trim()).Where(item => item.Length > 0).Distinct(StringComparer.Ordinal).ToList();
 
-    private static string Read(string path) => File.Exists(path) && TextFile.Read(path) is { } read ? read.Text : "";
+    // "" for a file that does not exist yet; null for one that is not valid UTF-8, which must not be rewritten from nothing.
+    private static string? Read(string path) => !File.Exists(path) ? "" : TextFile.Read(path)?.Text;
 
-    private async Task WriteAsync(IReadOnlyList<(string Path, string Text)> files, string message, CancellationToken cancellationToken)
+    private static WriteResult Unreadable(string file) =>
+        WriteResult.Refuse($"{file} is not valid UTF-8; save it as UTF-8 first.");
+
+    /// <summary>
+    /// Writes the files that change and commits them. A failed commit leaves the files saved and says so: they are
+    /// committed with the next write to them.
+    /// </summary>
+    private async Task<string> WriteAsync(IReadOnlyList<(string Path, string Text)> files, string message, CancellationToken cancellationToken)
     {
-        foreach (var (path, text) in files)
+        var changed = files.Where(file => !File.Exists(file.Path) || TextFile.Read(file.Path) is not { } current || current.Text != file.Text).ToList();
+        if (changed.Count == 0)
+            return " Nothing changed.";
+        foreach (var (path, text) in changed)
             TextFile.Write(path, text, hasBom: false);
         var git = new GitCli(memoryPath, MemoryLanguage.En);
         if (!git.IsRepositoryRoot())
-            return;
-        var paths = files.Select(file => Path.GetRelativePath(memoryPath, file.Path).Replace('\\', '/')).ToArray();
-        await git.RunAsync(cancellationToken, ["add", "--", .. paths]);
-        await git.RunAsync(cancellationToken, ["commit", "--quiet", "-m", message, "--", .. paths]);
+            return "";
+        var paths = changed.Select(file => Path.GetRelativePath(memoryPath, file.Path).Replace('\\', '/')).ToArray();
+        try
+        {
+            await git.RunAsync(cancellationToken, ["add", "--", .. paths]);
+            await git.RunAsync(cancellationToken, ["commit", "--quiet", "-m", message, "--", .. paths]);
+            return "";
+        }
+        catch (TacitException exception) when (exception.Error == TacitError.GitFailed)
+        {
+            return $" Not committed: the file is saved, but git failed ({exception.Message}). It is committed with the next write to it.";
+        }
     }
 
     private async Task<WriteResult> LockedAsync(Func<Task<WriteResult>> write)

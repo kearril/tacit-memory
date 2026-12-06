@@ -90,7 +90,7 @@ internal sealed class Gatekeeper(SearchIndex index, Embed embed, Decide decide)
     private async Task<IReadOnlyList<int>> RankAsync(string query, IReadOnlyList<string> texts, CancellationToken cancellationToken)
     {
         if (await embed([query, .. texts], cancellationToken) is { } vectors && vectors.Length == texts.Count + 1)
-            return Enumerable.Range(0, texts.Count).OrderByDescending(i => Cosine(vectors[0], vectors[i + 1])).ThenBy(i => i).ToList();
+            return Enumerable.Range(0, texts.Count).OrderByDescending(i => vectors[i + 1].Length == vectors[0].Length ? SearchIndex.Cosine(vectors[0], vectors[i + 1]) : 0).ThenBy(i => i).ToList();
         var terms = Terms(query);
         return Enumerable.Range(0, texts.Count)
             .Select(i => (Index: i, Shared: Terms(texts[i]).Count(terms.Contains)))
@@ -103,19 +103,6 @@ internal sealed class Gatekeeper(SearchIndex index, Embed embed, Decide decide)
 
     private static HashSet<string> Terms(string text) =>
         IndexText.ForIndex(text.ToLowerInvariant()).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
-
-    private static double Cosine(float[] a, float[] b)
-    {
-        double dot = 0, na = 0, nb = 0;
-        for (var i = 0; i < Math.Min(a.Length, b.Length); i++)
-        {
-            dot += a[i] * b[i];
-            na += a[i] * a[i];
-            nb += b[i] * b[i];
-        }
-
-        return na == 0 || nb == 0 ? 0 : dot / Math.Sqrt(na * nb);
-    }
 
     private async Task<GateResult> AskAsync(string state, IReadOnlyList<(string Label, string Text)> candidates, CancellationToken cancellationToken)
     {

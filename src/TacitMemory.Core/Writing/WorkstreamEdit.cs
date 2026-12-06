@@ -29,8 +29,8 @@ internal static class WorkstreamEdit
     /// <summary>Appends one line per non-empty line of text, each as "- YYYY-MM-DD (machine): ...", keeping the latest ten.</summary>
     public static List<string> AppendLog(List<string> body, string text, DateOnly day, string machine)
     {
-        var workstream = WorkstreamText.Parse(MarkdownEdit.Join(["---", "status: active", "---", .. body]));
-        var section = workstream.Section(LogSection);
+        var section = Markdown.Sections(body, 0, body.Count, level: 2)
+            .FirstOrDefault(found => string.Equals(found.Name, LogSection, StringComparison.OrdinalIgnoreCase));
         var existing = section is null ? [] : MarkdownEdit.Lines(section.Body).Where(line => line.Trim().Length > 0);
         var prefix = $"- {day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} ({machine}): ";
         var added = MarkdownEdit.Lines(text).Select(line => line.Trim()).Where(line => line.Length > 0).Select(line => prefix + line);

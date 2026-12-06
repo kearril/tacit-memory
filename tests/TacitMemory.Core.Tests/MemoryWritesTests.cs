@@ -318,17 +318,17 @@ public sealed class MemoryWritesTests : IDisposable
 
         Assert.Equal(WriteStatus.Written, added.Status);
         Assert.Equal("## Must\n- Never push to main without asking.\n", File("persona.md"));
-        var candidates = Writes.Candidates().Items;
+        var candidates = Writes.Candidates()!.Items;
         Assert.Equal([1, 2], candidates.Select(candidate => candidate.Number));
         Assert.Equal(("Defaults", "Prefer small commits."), (candidates[0].Section, candidates[0].Text));
 
         Assert.Equal(WriteStatus.Written, (await Writes.ApproveAsync([1], CancellationToken.None)).Status);
         Assert.Equal(["Prefer small commits."], PersonaText.Parse(File("persona.md")).Section("Defaults")!.Rules.Select(rule => rule.Text));
-        Assert.Equal(["Ask before deleting a branch."], Writes.Candidates().Items.Select(candidate => candidate.Text));
+        Assert.Equal(["Ask before deleting a branch."], Writes.Candidates()!.Items.Select(candidate => candidate.Text));
         Assert.Equal(["candidates.md", "persona.md"], TestHome.Git(Memory, "show", "--name-only", "--format=", "HEAD").Trim().Split('\n'));
 
         Assert.Equal(WriteStatus.Written, (await Writes.RejectAsync([1], CancellationToken.None)).Status);
-        Assert.Empty(Writes.Candidates().Items);
+        Assert.Empty(Writes.Candidates()!.Items);
         Assert.DoesNotContain("Ask before deleting", File("persona.md"), StringComparison.Ordinal);
         Assert.Equal(WriteStatus.Refused, (await Writes.ApproveAsync([1], CancellationToken.None)).Status);
     }
@@ -380,5 +380,84 @@ public sealed class MemoryWritesTests : IDisposable
         Assert.True(old.Deprecated);
         Assert.Contains("Use Redis.", File("pages/old-slug.md"), StringComparison.Ordinal);
         Assert.Empty(_index.Search(Layers.Page, "Redis", null, new SearchFilter(ActiveOnly: true)));
+    }
+
+    [Fact]
+    public async Task Persona_that_is_not_utf8_is_refused_rather_than_overwritten()
+    {
+        var path = Path.Combine(Memory, "persona.md");
+        byte[] gbk = [0x23, 0x23, 0x20, 0x4D, 0x75, 0x73, 0x74, 0x0A, 0x2D, 0x20, 0xC4, 0xE3, 0xBA, 0xC3, 0x0A];
+        System.IO.File.WriteAllBytes(path, gbk);
+
+        var outcome = await Writes.AddRuleAsync(Rule("Must", "Ask first."), confirmed: true, force: true, confirmNoSecret: false, CancellationToken.None);
+
+        Assert.Equal(WriteStatus.Refused, outcome.Status);
+        Assert.Equal(gbk, System.IO.File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public async Task Write_that_changes_nothing_succeeds_without_a_commit()
+    {
+        await Writes.LogWorkstreamAsync("my-app", "step 1", false, CancellationToken.None);
+        var commits = Commits();
+
+        var outcome = await Writes.SetWorkstreamStatusAsync("my-app", "active", CancellationToken.None);
+
+        Assert.Equal(WriteStatus.Written, outcome.Status);
+        Assert.Equal(commits, Commits());
+    }
+
+    [Fact]
+    public async Task Failed_commit_keeps_the_file_saved_and_says_so()
+    {
+        System.IO.File.WriteAllText(Path.Combine(Memory, ".git", "index.lock"), "");
+
+        var outcome = await NewPage("valkey", "Valkey", "Use Valkey.", force: true);
+
+        Assert.Equal(WriteStatus.Written, outcome.Status);
+        Assert.Contains("Not committed", outcome.Message, StringComparison.Ordinal);
+        Assert.True(Exists("pages/valkey.md"));
+        Assert.Single(_index.Search(Layers.Page, "Valkey", null, new SearchFilter()));
+    }
+
+    [Fact]
+    public async Task Superseding_back_reactivates_the_page_without_a_cycle()
+    {
+        Seed("pages/aaa.md", "---\ntitle: Redis\ntype: decision\n---\nUse Redis.\n");
+        await Writes.SupersedePageAsync(new PageInput("bbb", "Valkey", "decision", "Use Valkey."), "aaa", CancellationToken.None);
+
+        var outcome = await Writes.SupersedePageAsync(new PageInput("aaa"), "bbb", CancellationToken.None);
+
+        Assert.Equal(WriteStatus.Written, outcome.Status);
+        var aaa = PageText.Parse(File("pages/aaa.md"));
+        var bbb = PageText.Parse(File("pages/bbb.md"));
+        Assert.False(aaa.Deprecated);
+        Assert.Equal(["bbb"], aaa.Supersedes);
+        Assert.True(bbb.Deprecated);
+        Assert.Empty(bbb.Supersedes);
+    }
+
+    [Fact]
+    public async Task Secrets_in_a_trigger_or_section_name_are_refused()
+    {
+        Seed("persona.md", "## Must\n- Never push to main without asking.\n");
+
+        var trigger = await Writes.AddRuleAsync(Rule("Must", "x", domain: "db", trigger: Secret), confirmed: true, force: true, confirmNoSecret: false, CancellationToken.None);
+        var section = await Writes.SetWorkstreamAsync("my-app", Secret, "text", false, CancellationToken.None);
+        var blank = await Writes.SetWorkstreamAsync("my-app", " ", "text", false, CancellationToken.None);
+
+        Assert.All<WriteResult>([trigger, section, blank], result => Assert.Equal(WriteStatus.Refused, result.Status));
+        Assert.DoesNotContain(Secret, File("persona.md"), StringComparison.Ordinal);
+        Assert.False(Exists("workstreams/my-app.md"));
+    }
+
+    [Fact]
+    public async Task Rule_is_not_inserted_into_a_fenced_block()
+    {
+        Seed("persona.md", "## Must\n- Ask first.\n\n## About me\n```md\n## Not a heading\n```\n");
+
+        await Writes.AddRuleAsync(Rule("About me", "Works across two machines."), confirmed: true, force: true, confirmNoSecret: false, CancellationToken.None);
+
+        Assert.Equal("## Must\n- Ask first.\n\n## About me\n```md\n## Not a heading\n```\n- Works across two machines.\n", File("persona.md"));
     }
 }

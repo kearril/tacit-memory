@@ -292,7 +292,8 @@ internal sealed class SearchIndex : IDisposable
             .Take(count).Select(item => item.Id);
     }
 
-    private static double Cosine(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
+    /// <summary>Cosine similarity of two vectors of the same length; 0 when either is all zeros.</summary>
+    internal static double Cosine(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
     {
         var length = a.Length;
         var width = Vector<float>.Count;

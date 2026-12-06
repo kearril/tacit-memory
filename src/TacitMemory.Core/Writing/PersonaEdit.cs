@@ -74,7 +74,8 @@ internal static class PersonaEdit
     {
         var end = heading + 1;
         var stop = limit ?? lines.Count;
-        while (end < stop && !lines[end].StartsWith("## ", StringComparison.Ordinal) && !lines[end].StartsWith("### ", StringComparison.Ordinal))
+        var code = InCode(lines);
+        while (end < stop && (code.Contains(end) || (!lines[end].StartsWith("## ", StringComparison.Ordinal) && !lines[end].StartsWith("### ", StringComparison.Ordinal))))
             end++;
         while (end > heading + 1 && lines[end - 1].Trim().Length == 0)
             end--;
@@ -84,12 +85,17 @@ internal static class PersonaEdit
     private static int DomainEnd(List<string> lines, int heading)
     {
         var end = heading + 1;
-        while (end < lines.Count && !lines[end].StartsWith("## ", StringComparison.Ordinal))
+        var code = InCode(lines);
+        while (end < lines.Count && (code.Contains(end) || !lines[end].StartsWith("## ", StringComparison.Ordinal)))
             end++;
         while (end > heading + 1 && lines[end - 1].Trim().Length == 0)
             end--;
         return end;
     }
+
+    // A heading inside a fenced block belongs to the rule or note around it, not to the outline.
+    private static HashSet<int> InCode(List<string> lines) =>
+        Markdown.CodeFlags(lines, 0, lines.Count).Where(line => line.InCode).Select(line => line.Index).ToHashSet();
 
     private static string Insert(List<string> lines, int at, string line) => Insert(lines, at, [line]);
 
