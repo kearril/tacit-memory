@@ -41,13 +41,12 @@ public sealed class RepoSyncTests : IDisposable
         public RepoSync Sync => sync;
         public WriteJournal Journal => journal;
 
-        public Task<RepoStatus> SyncAsync(bool manual = false) =>
-            writes.ExclusiveAsync(() => sync.SyncAsync(manual, CancellationToken.None), CancellationToken.None);
+        public Task<RepoStatus> SyncAsync(bool manual = false) => sync.SyncAsync(manual, CancellationToken.None);
 
         public string Read(string relative) => File.ReadAllText(Path.Combine(memory, relative));
     }
 
-    private Machine Clone(string name)
+    private Machine Clone(string name, Func<WriteOp, Task>? beforeReplay = null)
     {
         var memory = _home.PathFor(name + "/memory");
         TestHome.Git(_home.PathFor("."), "clone", "-q", Remote, memory);
@@ -55,10 +54,15 @@ public sealed class RepoSyncTests : IDisposable
         _owned.Add(index);
         var journal = new WriteJournal(_home.PathFor(name + "/state/journal-memory.json"));
         MemoryWrites? writes = null;
-        var sync = new RepoSync("memory", memory, _home.PathFor(name + "/state"), NullLogger.Instance, journal, (op, ct) => writes!.ReplayAsync(op, ct));
+        var sync = new RepoSync("memory", memory, _home.PathFor(name + "/state"), NullLogger.Instance, journal, async (op, ct) =>
+        {
+            if (beforeReplay is not null)
+                await beforeReplay(op);
+            return await writes!.ReplayAsync(op, ct);
+        });
         var gatekeeper = new Gatekeeper(index, (_, _) => Task.FromResult<float[][]?>(null), (_, _, _, _) => Task.FromResult<IReadOnlyDictionary<string, double>?>(null));
         writes = new MemoryWrites(memory, name, _home.Clock, index, gatekeeper,
-            new WriteHooks(async ct => await sync.PullAsync(ct), (op, commit) => journal.Add(commit, op)));
+            new WriteHooks((write, ct) => sync.WriteAsync(write, ct), (op, commit) => journal.Add(commit, op)));
         return new Machine(name, memory, writes, sync, journal);
     }
 
@@ -91,6 +95,8 @@ public sealed class RepoSyncTests : IDisposable
 
         await a.Writes.LogWorkstreamAsync("same-ws", "done on a", false, CancellationToken.None);
         await b.Writes.LogWorkstreamAsync("same-ws", "done on b", false, CancellationToken.None);
+        // The replay happens days later: the log keeps the day it was written.
+        _home.Clock.Advance(TimeSpan.FromDays(3));
         await a.SyncAsync();
         var status = await b.SyncAsync();
         await a.SyncAsync();
@@ -159,5 +165,112 @@ public sealed class RepoSyncTests : IDisposable
 
         TestHome.Git(a.Memory, "remote", "set-url", "origin", Remote);
         Assert.Equal((RepoState.Synced, 0), ((await a.SyncAsync()).State, a.Sync.Status.Ahead));
+    }
+
+    [Fact]
+    public async Task Hand_edits_beside_a_conflicting_write_go_on_top_and_the_write_is_replayed()
+    {
+        var a = Clone("box-a");
+        var b = Clone("box-b");
+        await a.Writes.LogWorkstreamAsync("same-ws", "done on a", false, CancellationToken.None);
+        await b.Writes.LogWorkstreamAsync("same-ws", "done on b", false, CancellationToken.None);
+        Directory.CreateDirectory(Path.Combine(b.Memory, "pages"));
+        File.WriteAllText(Path.Combine(b.Memory, "pages/only-b.md"), "by hand\n");
+        await a.SyncAsync();
+
+        var status = await b.SyncAsync();
+
+        Assert.Equal((RepoState.Synced, 0, null), (status.State, status.Ahead, status.Message));
+        Assert.Equal(2, LogLines(b).Length);
+        Assert.Equal("by hand\n", b.Read("pages/only-b.md"));
+    }
+
+    [Fact]
+    public async Task A_write_that_cannot_be_redone_is_named_and_kept()
+    {
+        var a = Clone("box-a");
+        var b = Clone("box-b");
+        await a.Writes.NewPageAsync(new PageInput("same", "From a", "lesson", "a\n", Force: true), CancellationToken.None);
+        await b.Writes.NewPageAsync(new PageInput("same", "From b", "lesson", "b\n", Force: true), CancellationToken.None);
+        await a.SyncAsync();
+
+        var status = await b.SyncAsync();
+
+        Assert.Equal((RepoState.Synced, 0), (status.State, status.Ahead));
+        Assert.Contains(RepoSync.ReplayedRef, status.Message, StringComparison.Ordinal);
+        Assert.Contains("From b", TestHome.Git(b.Memory, "show", RepoSync.ReplayedRef + ":pages/same.md"), StringComparison.Ordinal);
+        Assert.Empty(b.Journal.Entries);
+    }
+
+    [Fact]
+    public async Task An_interrupted_replay_finishes_at_the_next_sync()
+    {
+        var a = Clone("box-a");
+        var stop = true;
+        var b = Clone("box-b", _ => stop ? throw new IOException("stopped") : Task.CompletedTask);
+        await a.Writes.LogWorkstreamAsync("same-ws", "done on a", false, CancellationToken.None);
+        await b.Writes.LogWorkstreamAsync("same-ws", "done on b", false, CancellationToken.None);
+        await a.SyncAsync();
+
+        await Assert.ThrowsAsync<IOException>(() => b.SyncAsync());
+        stop = false;
+        var status = await b.SyncAsync();
+
+        Assert.Equal((RepoState.Synced, 0), (status.State, status.Ahead));
+        Assert.Equal(2, LogLines(b).Length);
+        Assert.Empty(b.Journal.Entries);
+    }
+
+    [Fact]
+    public async Task A_commit_the_rebase_drops_does_not_lose_the_journal()
+    {
+        var a = Clone("box-a");
+        var b = Clone("box-b");
+        foreach (var machine in new[] { a, b })
+        {
+            Directory.CreateDirectory(Path.Combine(machine.Memory, "pages"));
+            File.WriteAllText(Path.Combine(machine.Memory, "pages/same.md"), "same text\n");
+            TestHome.Git(machine.Memory, "add", ".");
+            TestHome.Git(machine.Memory, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "by " + machine.Name);
+        }
+
+        await a.SyncAsync();
+        await b.Writes.LogWorkstreamAsync("same-ws", "done on b", false, CancellationToken.None);
+        await a.Writes.LogWorkstreamAsync("same-ws", "done on a", false, CancellationToken.None);
+        await a.SyncAsync();
+
+        var status = await b.SyncAsync();
+
+        Assert.Equal((RepoState.Synced, 0), (status.State, status.Ahead));
+        Assert.Equal(2, LogLines(b).Length);
+    }
+
+    [Fact]
+    public async Task A_renamed_file_is_committed_once()
+    {
+        var a = Clone("box-a");
+        Directory.CreateDirectory(Path.Combine(a.Memory, "pages"));
+        File.WriteAllText(Path.Combine(a.Memory, "pages/old.md"), "text\n");
+        await a.Sync.CommitHandEditsAsync(CancellationToken.None);
+        TestHome.Git(a.Memory, "mv", "pages/old.md", "pages/new name.md");
+
+        await a.Sync.CommitHandEditsAsync(CancellationToken.None);
+
+        Assert.Equal("manual: pages/new name.md", TestHome.Git(a.Memory, "log", "-1", "--format=%s").Trim());
+        Assert.Equal("", TestHome.Git(a.Memory, "status", "--porcelain").Trim());
+    }
+
+    [Fact]
+    public async Task A_refused_push_says_why()
+    {
+        var a = Clone("box-a");
+        TestHome.Git(a.Memory, "remote", "set-url", "--push", "origin", _home.PathFor("missing.git"));
+        await a.Writes.LogWorkstreamAsync("my-app", "work", false, CancellationToken.None);
+
+        var status = await a.SyncAsync();
+
+        Assert.Equal((RepoState.Offline, 1), (status.State, status.Ahead));
+        Assert.DoesNotContain("kept moving", status.Message, StringComparison.Ordinal);
+        Assert.Single(a.Journal.Entries);
     }
 }

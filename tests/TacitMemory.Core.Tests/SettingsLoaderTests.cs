@@ -131,4 +131,18 @@ public sealed class SettingsLoaderTests
         Assert.Contains("machine.name", message, StringComparison.Ordinal);
         Assert.Contains("retrieval.abstainThreshold", message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Only_127_0_0_1_is_the_default_address()
+    {
+        Assert.Null(Read(Models + "\nserver:\n  host: 127.0.0.1\n").ExtraAddress);
+        Assert.Equal("127.0.0.2", Read(Models + "\nserver:\n  host: 127.0.0.2\n").ExtraAddress!.ToString());
+        Assert.Contains("server.host", Problems(Models + "\nserver:\n  host: \"[::1]\"\n"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_second_document_is_refused()
+    {
+        Assert.Contains("one YAML document", Problems(Models + "\n---\nserver:\n  port: 1\n"), StringComparison.Ordinal);
+    }
 }

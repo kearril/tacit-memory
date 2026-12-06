@@ -151,6 +151,28 @@ public sealed class MemoryWritesTests : IDisposable
     }
 
     [Fact]
+    public async Task Update_can_retitle_and_retype_without_a_body()
+    {
+        Seed("pages/cache.md", "---\ntitle: Cache\ntype: lesson\nverified: 2026-01-01\n---\nText.\n");
+
+        var outcome = await Writes.UpdatePageAsync(new PageInput("cache", Title: "Cache layer", Type: "decision"), CancellationToken.None);
+
+        Assert.Equal(WriteStatus.Written, outcome.Status);
+        Assert.Equal($"---\ntitle: Cache layer\ntype: decision\nverified: {Today}\n---\n\nText.\n", File("pages/cache.md"));
+    }
+
+    [Fact]
+    public async Task Workstream_set_and_status_can_set_the_summary()
+    {
+        await Writes.SetWorkstreamAsync("my-app", "State", "Migrating.", "Cache migration", false, CancellationToken.None);
+        Assert.Equal("Cache migration", WorkstreamText.Parse(File("workstreams/my-app.md")).Summary);
+
+        await Writes.SetWorkstreamStatusAsync("my-app", "paused", "Waiting on infra", CancellationToken.None);
+        var workstream = WorkstreamText.Parse(File("workstreams/my-app.md"));
+        Assert.Equal(("paused", "Waiting on infra"), (workstream.Status, workstream.Summary));
+    }
+
+    [Fact]
     public async Task Update_of_a_missing_page_is_refused()
     {
         var outcome = await Writes.UpdatePageAsync(new PageInput("missing", Body: "Text."), CancellationToken.None);
@@ -289,7 +311,7 @@ public sealed class MemoryWritesTests : IDisposable
         Assert.Equal(Enumerable.Range(3, 10).Select(n => $"- {Today} (workstation): step {n}"), log);
         Assert.Equal(12, Commits());
 
-        await Writes.SetWorkstreamStatusAsync("my-app", "done", CancellationToken.None);
+        await Writes.SetWorkstreamStatusAsync("my-app", "done", null, CancellationToken.None);
 
         Assert.Equal("done", WorkstreamText.Parse(File("workstreams/my-app.md")).Status);
         Assert.Equal(log, WorkstreamText.Parse(File("workstreams/my-app.md")).Section("Log")!.Body.Split('\n'));
@@ -299,7 +321,7 @@ public sealed class MemoryWritesTests : IDisposable
     [Fact]
     public async Task New_workstream_starts_from_the_template()
     {
-        await Writes.SetWorkstreamAsync("my-app", "State", "Migrating the cache to Valkey.", false, CancellationToken.None);
+        await Writes.SetWorkstreamAsync("my-app", "State", "Migrating the cache to Valkey.", null, false, CancellationToken.None);
 
         var workstream = WorkstreamText.Parse(File("workstreams/my-app.md"));
         Assert.Empty(workstream.Problems);
@@ -401,7 +423,7 @@ public sealed class MemoryWritesTests : IDisposable
         await Writes.LogWorkstreamAsync("my-app", "step 1", false, CancellationToken.None);
         var commits = Commits();
 
-        var outcome = await Writes.SetWorkstreamStatusAsync("my-app", "active", CancellationToken.None);
+        var outcome = await Writes.SetWorkstreamStatusAsync("my-app", "active", null, CancellationToken.None);
 
         Assert.Equal(WriteStatus.Written, outcome.Status);
         Assert.Equal(commits, Commits());
@@ -443,8 +465,8 @@ public sealed class MemoryWritesTests : IDisposable
         Seed("persona.md", "## Must\n- Never push to main without asking.\n");
 
         var trigger = await Writes.AddRuleAsync(Rule("Must", "x", domain: "db", trigger: Secret), confirmed: true, force: true, confirmNoSecret: false, CancellationToken.None);
-        var section = await Writes.SetWorkstreamAsync("my-app", Secret, "text", false, CancellationToken.None);
-        var blank = await Writes.SetWorkstreamAsync("my-app", " ", "text", false, CancellationToken.None);
+        var section = await Writes.SetWorkstreamAsync("my-app", Secret, "text", null, false, CancellationToken.None);
+        var blank = await Writes.SetWorkstreamAsync("my-app", " ", "text", null, false, CancellationToken.None);
 
         Assert.All<WriteResult>([trigger, section, blank], result => Assert.Equal(WriteStatus.Refused, result.Status));
         Assert.DoesNotContain(Secret, File("persona.md"), StringComparison.Ordinal);

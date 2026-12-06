@@ -179,9 +179,9 @@ internal static class SettingsLoader
         if (text is null)
             return null;
         // IPAddress.TryParse also takes shorthand such as "127.1"; only a literal that prints back the same is an address.
-        if (IPAddress.TryParse(text, out var address) && !text.Contains('%', StringComparison.Ordinal)
+        if (IPAddress.TryParse(text, out var address) && text.IndexOfAny(['%', '[']) < 0
             && (address.AddressFamily == AddressFamily.InterNetworkV6 ? text.Contains(':', StringComparison.Ordinal) : address.ToString() == text))
-            return IPAddress.IsLoopback(address) ? null : address;
+            return address.Equals(IPAddress.Loopback) ? null : address;
         reader.Error("server.host", $"\"{text}\" is not an IP address.");
         return null;
     }
@@ -198,6 +198,8 @@ internal static class SettingsLoader
             throw new TacitException(TacitError.ConfigInvalid, $"{path} line {e.Start.Line}, column {e.Start.Column}: {(e.InnerException ?? e).Message}", e);
         }
 
+        if (yaml.Documents.Count > 1)
+            throw new TacitException(TacitError.ConfigInvalid, $"{path} must hold one YAML document.");
         return yaml.Documents.FirstOrDefault()?.RootNode switch
         {
             null or YamlScalarNode { Value: null or "" } => new YamlMappingNode(),

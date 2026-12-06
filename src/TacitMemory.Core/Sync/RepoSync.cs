@@ -88,7 +88,8 @@ internal sealed class WriteJournal(string path)
 /// Keeps one repository in step with its git origin: commits hand edits, fetches and rebases, pushes. When a rebase
 /// conflicts and every local commit is a recorded service write, the commits are dropped and the writes replayed on top
 /// of the remote; otherwise the repository is paused until the user resolves it with git and runs `tacit sync`.
-/// A failed fetch or push never fails a write: the commits wait for the next sync.
+/// A failed fetch or push never fails a write: the commits wait for the next sync. Syncs, hand-edit commits and the
+/// writes given to <see cref="WriteAsync{T}"/> share one lock, so a replay never runs beside a write.
 /// </summary>
 internal sealed class RepoSync(
     string name,
@@ -98,10 +99,15 @@ internal sealed class RepoSync(
     WriteJournal? journal = null,
     Func<WriteOp, CancellationToken, Task<(WriteResult Result, string? Commit)>>? replay = null)
 {
+    /// <summary>Where the commits dropped for a replay stay reachable, so a write that cannot be redone is not lost.</summary>
+    public const string ReplayedRef = "refs/tacit/replayed";
+
     private const int Attempts = 3;
+    private static readonly string[] Operations = ["rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"];
     private readonly GitCli _git = new(repoPath, MemoryLanguage.En);
     private readonly SemaphoreSlim _lock = new(1, 1);
     private RepoStatus? _last;
+    private string? _replayNote;
 
     public string Name => name;
 
@@ -113,12 +119,35 @@ internal sealed class RepoSync(
         : _last ?? new RepoStatus(name, repoPath, RepoState.Synced, 0, null);
 
     /// <summary>Commits each changed file the user edited by hand as "manual: &lt;path&gt;".</summary>
-    public async Task CommitHandEditsAsync(CancellationToken cancellationToken)
+    public Task CommitHandEditsAsync(CancellationToken cancellationToken) =>
+        LockedAsync(async () =>
+        {
+            await CommitHandEditsLockedAsync(cancellationToken);
+            return true;
+        }, cancellationToken);
+
+    /// <summary>Pulls and pushes. <paramref name="manual"/> (`tacit sync`) also clears a pause once the user resolved it.</summary>
+    public Task<RepoStatus> SyncAsync(bool manual, CancellationToken cancellationToken) =>
+        LockedAsync(() => CycleAsync(push: true, manual, cancellationToken), cancellationToken);
+
+    /// <summary>
+    /// Runs a write after bringing in the remote, so most writes never conflict. While the remote is unreachable the pull
+    /// is skipped, so writes do not each wait for a timeout; the next sync tries again.
+    /// </summary>
+    public Task<T> WriteAsync<T>(Func<Task<T>> write, CancellationToken cancellationToken) =>
+        LockedAsync(async () =>
+        {
+            if (_last?.State is not RepoState.Offline)
+                await CycleAsync(push: false, manual: false, cancellationToken);
+            return await write();
+        }, cancellationToken);
+
+    private async Task<T> LockedAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken)
     {
         await _lock.WaitAsync(cancellationToken);
         try
         {
-            await CommitHandEditsLockedAsync(cancellationToken);
+            return await work();
         }
         finally
         {
@@ -126,32 +155,24 @@ internal sealed class RepoSync(
         }
     }
 
-    /// <summary>Brings in the remote before a write; does not push.</summary>
-    public Task<RepoStatus> PullAsync(CancellationToken cancellationToken) => CycleAsync(push: false, manual: false, cancellationToken);
-
-    /// <summary>Pulls and pushes. <paramref name="manual"/> (`tacit sync`) also clears a pause once the user resolved it.</summary>
-    public Task<RepoStatus> SyncAsync(bool manual, CancellationToken cancellationToken) => CycleAsync(push: true, manual, cancellationToken);
-
     private async Task<RepoStatus> CycleAsync(bool push, bool manual, CancellationToken cancellationToken)
     {
-        await _lock.WaitAsync(cancellationToken);
+        _replayNote = null;
         try
         {
             _last = await AttemptAsync(push, manual, cancellationToken);
             if (_last.State == RepoState.Paused)
                 logger.LogWarning("Sync of {Repo} is paused: {Message}", name, _last.Message);
-            return _last;
         }
         catch (TacitException exception) when (exception.Error == TacitError.GitFailed)
         {
             logger.LogWarning("Sync of {Repo} failed: {Message}", name, exception.Message);
             _last = new RepoStatus(name, repoPath, RepoState.Offline, _last?.Ahead ?? 0, exception.Message);
-            return _last;
         }
-        finally
-        {
-            _lock.Release();
-        }
+
+        if (_replayNote is not null)
+            _last = _last with { Message = _last.Message is null ? _replayNote : _last.Message + " " + _replayNote };
+        return _last;
     }
 
     private async Task<RepoStatus> AttemptAsync(bool push, bool manual, CancellationToken cancellationToken)
@@ -160,126 +181,192 @@ internal sealed class RepoSync(
         {
             if (!manual)
                 return Status;
-            if (RebaseInProgress)
-                return Paused($"A rebase is still in progress in {repoPath}: finish or abort it with git, then run `tacit sync`.");
+            if (await OperationInProgressAsync(cancellationToken))
+                return Paused($"A git rebase or merge is still in progress in {repoPath}: finish or abort it with git, then run `tacit sync`.");
             File.Delete(PausePath);
         }
-        else if (RebaseInProgress)
+        else if (await OperationInProgressAsync(cancellationToken))
         {
-            return Paused($"A rebase is in progress in {repoPath}: finish or abort it with git, then run `tacit sync`.");
+            return Paused($"A git rebase or merge is in progress in {repoPath}: finish or abort it with git, then run `tacit sync`.");
         }
 
-        await CommitHandEditsLockedAsync(cancellationToken);
-        if ((await _git.TryRunAsync(cancellationToken, "remote", "get-url", "origin")).ExitCode != 0)
-            return new RepoStatus(name, repoPath, RepoState.Local, 0, null);
         if (await BranchAsync(cancellationToken) is not { } branch)
             return Paused($"{repoPath} is not on a branch: check one out with git, then run `tacit sync`.");
+        await CommitHandEditsLockedAsync(cancellationToken);
+        await ReplayDroppedAsync();
+        if ((await _git.TryRunAsync(cancellationToken, "remote", "get-url", "origin")).ExitCode != 0)
+            return new RepoStatus(name, repoPath, RepoState.Local, 0, null);
 
         var pulled = false;
+        var tracking = $"refs/remotes/origin/{branch}";
         for (var attempt = 0; attempt < Attempts; attempt++)
         {
-            var tracking = $"refs/remotes/origin/{branch}";
             try
             {
                 await _git.RunRemoteAsync(cancellationToken, "fetch", "--quiet", "origin");
             }
             catch (TacitException exception) when (exception.Error == TacitError.GitFailed)
             {
-                return new RepoStatus(name, repoPath, RepoState.Offline, await CountAsync(await HasRefAsync(tracking, cancellationToken) ? $"{tracking}..HEAD" : "HEAD", cancellationToken), exception.Message, pulled);
+                return new RepoStatus(name, repoPath, RepoState.Offline, await AheadAsync(tracking, cancellationToken), exception.Message, pulled);
             }
 
-            if (!await HasRefAsync(tracking, cancellationToken))
-            {
-                // An empty remote: this machine's history starts it.
-                if (push)
-                    await _git.RunRemoteAsync(cancellationToken, "push", "--quiet", "origin", $"HEAD:refs/heads/{branch}");
-                return new RepoStatus(name, repoPath, RepoState.Synced, push ? 0 : await CountAsync("HEAD", cancellationToken), null, pulled);
-            }
-
-            if (await CountAsync($"HEAD..{tracking}", cancellationToken) > 0)
+            var empty = !await HasRefAsync(tracking, cancellationToken);
+            if (!empty && await CountAsync($"HEAD..{tracking}", cancellationToken) > 0)
             {
                 if (await RebaseOntoAsync(tracking, cancellationToken) is { } paused)
                     return paused;
                 pulled = true;
             }
 
-            var ahead = await CountAsync($"{tracking}..HEAD", cancellationToken);
+            var ahead = await AheadAsync(tracking, cancellationToken);
+            if (ahead == 0)
+                await ForgetPushedAsync(tracking, cancellationToken);
             if (!push || ahead == 0)
-            {
-                if (ahead == 0)
-                    journal?.Clear();
                 return new RepoStatus(name, repoPath, RepoState.Synced, ahead, null, pulled);
-            }
 
-            var pushed = await _git.TryRunAsync(cancellationToken, "push", "--quiet", "origin", $"HEAD:refs/heads/{branch}");
-            if (pushed.ExitCode == 0)
+            try
             {
-                journal?.Clear();
-                return new RepoStatus(name, repoPath, RepoState.Synced, 0, null, pulled);
+                // An empty remote: this machine's history starts it.
+                await _git.RunRemoteAsync(cancellationToken, "push", "--quiet", "origin", $"HEAD:refs/heads/{branch}");
+            }
+            catch (TacitException exception) when (exception.Error == TacitError.GitFailed && !empty && IsRejected(exception.Message))
+            {
+                logger.LogInformation("Push of {Repo} was refused, retrying: {Error}", name, exception.Message);
+                continue;
+            }
+            catch (TacitException exception) when (exception.Error == TacitError.GitFailed)
+            {
+                return new RepoStatus(name, repoPath, RepoState.Offline, ahead, exception.Message, pulled);
             }
 
-            // Rejected: the remote moved since the fetch; go round again.
-            logger.LogInformation("Push of {Repo} was refused, retrying: {Error}", name, pushed.Error.Trim());
+            await _git.TryRunAsync(cancellationToken, "fetch", "--quiet", "origin", $"refs/heads/{branch}:{tracking}");
+            await ForgetPushedAsync("HEAD", cancellationToken);
+            return new RepoStatus(name, repoPath, RepoState.Synced, 0, null, pulled);
         }
 
-        return new RepoStatus(name, repoPath, RepoState.Offline, await CountAsync($"refs/remotes/origin/{branch}..HEAD", cancellationToken), "The remote kept moving; the push is retried at the next sync.", pulled);
+        return new RepoStatus(name, repoPath, RepoState.Offline, await AheadAsync(tracking, cancellationToken), "The remote kept moving; the push is retried at the next sync.", pulled);
     }
+
+    // A push refused because the remote moved on, as opposed to one that could not reach it or was not allowed.
+    private static bool IsRejected(string message) =>
+        message.Contains("[rejected]", StringComparison.Ordinal) || message.Contains("non-fast-forward", StringComparison.Ordinal)
+        || message.Contains("fetch first", StringComparison.Ordinal);
 
     // Null when the local commits now sit on the remote; a paused status when the user has to resolve a conflict.
     private async Task<RepoStatus?> RebaseOntoAsync(string tracking, CancellationToken cancellationToken)
     {
-        var local = (await _git.RunAsync(cancellationToken, "rev-list", "--reverse", $"{tracking}..HEAD"))
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToList();
+        var local = await CommitsAsync($"{tracking}..HEAD", cancellationToken);
         if (local.Count == 0)
         {
             await _git.RunAsync(cancellationToken, "merge", "--ff-only", "--quiet", tracking);
             return null;
         }
 
-        if ((await _git.TryRunAsync(cancellationToken, "rebase", "--quiet", tracking)).ExitCode == 0)
+        var (code, _, error) = await _git.TryRunAsync(cancellationToken, "-c", "rebase.autoStash=false", "rebase", "--quiet", tracking);
+        if (code == 0)
         {
-            // Rebased commits get new ids, in the same order: the journal follows them.
-            var rebased = (await _git.RunAsync(cancellationToken, "rev-list", "--reverse", $"{tracking}..HEAD"))
-                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (rebased.Length == local.Count)
-                for (var i = 0; i < local.Count; i++)
-                    journal?.Replace(local[i], rebased[i]);
+            // Rebased commits get new ids: the journal follows them, matched by author time and subject, which a rebase
+            // keeps. A commit git dropped as already upstream has no match and leaves the journal.
+            var rebased = await CommitsAsync($"{tracking}..HEAD", CancellationToken.None);
+            foreach (var (old, now) in local.Select(commit => (commit.Id, Match(commit, rebased))))
+                journal?.Replace(old, now);
             return null;
         }
 
-        await _git.TryRunAsync(cancellationToken, "rebase", "--abort");
-        var recorded = journal?.Entries ?? [];
-        if (replay is null || local.Any(commit => recorded.All(entry => entry.Commit != commit)))
-            return Paused($"Pulling {name} conflicts with edits made by hand in {repoPath}. Resolve it with git (pull --rebase), then run `tacit sync`.");
+        if (!await OperationInProgressAsync(cancellationToken))
+            throw new TacitException(TacitError.GitFailed, $"git rebase failed: {error.Trim()}");
+        await _git.RunAsync(cancellationToken, "rebase", "--abort");
+        var conflict = $"Pulling {name} conflicts with edits made by hand in {repoPath}. Resolve it with git (pull --rebase), then run `tacit sync`.";
+        if (replay is null)
+            return Paused(conflict);
 
-        await _git.RunAsync(cancellationToken, "reset", "--hard", "--quiet", tracking);
-        foreach (var entry in recorded.Where(entry => local.Contains(entry.Commit)))
+        // A file saved since the hand edits were committed would be lost by the reset: leave it for the next sync.
+        if ((await _git.RunAsync(cancellationToken, "status", "--porcelain", "--untracked-files=no")).Trim().Length > 0)
+            throw new TacitException(TacitError.GitFailed, $"Files in {repoPath} changed during the sync; it is tried again at the next one.");
+
+        // Hand edits go on top of the remote first, as git would; only when one of them conflicts does the user decide.
+        // Service writes are then done again rather than rebased, so their own conflicts never pause.
+        var recorded = journal?.Entries ?? [];
+        var manual = local.Where(commit => recorded.All(entry => entry.Commit != commit.Id)).ToList();
+        await _git.RunAsync(cancellationToken, "update-ref", ReplayedRef, "HEAD");
+        await _git.RunAsync(CancellationToken.None, "reset", "--hard", "--quiet", tracking);
+        foreach (var commit in manual)
         {
-            var (result, commit) = await replay(entry.Op, cancellationToken);
-            journal!.Replace(entry.Commit, commit);
-            if (commit is null)
-                logger.LogWarning("A {Kind} write was not replayed after a conflict: {Message}", entry.Op.Kind, result.Message);
+            if ((await _git.TryRunAsync(CancellationToken.None, "cherry-pick", "--keep-redundant-commits", commit.Id)).ExitCode == 0)
+                continue;
+            await _git.TryRunAsync(CancellationToken.None, "cherry-pick", "--abort");
+            await _git.RunAsync(CancellationToken.None, "reset", "--hard", "--quiet", ReplayedRef);
+            return Paused(conflict);
         }
 
+        await ReplayDroppedAsync();
         return null;
+    }
+
+    /// <summary>
+    /// Does again each journal write whose commit is not in the history: those a conflict dropped, including any a stop
+    /// interrupted. Not cancelled: once the commits are dropped, the journal is the only copy of the writes.
+    /// </summary>
+    private async Task ReplayDroppedAsync()
+    {
+        if (journal is null || replay is null)
+            return;
+        var failed = new List<string>();
+        foreach (var entry in journal.Entries)
+        {
+            if ((await _git.TryRunAsync(CancellationToken.None, "merge-base", "--is-ancestor", entry.Commit, "HEAD")).ExitCode == 0)
+                continue;
+            var (result, commit) = await replay(entry.Op, CancellationToken.None);
+            journal.Replace(entry.Commit, commit);
+            if (result.Status != WriteStatus.Written)
+            {
+                logger.LogWarning("A {Kind} write was not replayed after a conflict: {Message}", entry.Op.Kind, result.Message);
+                failed.Add($"{entry.Op.Kind} ({result.Message})");
+            }
+        }
+
+        if (failed.Count > 0)
+            _replayNote = $"Not redone on top of the remote: {string.Join("; ", failed)}. The original commits are kept at {ReplayedRef}.";
+    }
+
+    private async Task ForgetPushedAsync(string pushed, CancellationToken cancellationToken)
+    {
+        if (journal is null)
+            return;
+        foreach (var entry in journal.Entries)
+            if ((await _git.TryRunAsync(cancellationToken, "merge-base", "--is-ancestor", entry.Commit, pushed)).ExitCode == 0)
+                journal.Replace(entry.Commit, null);
     }
 
     private async Task CommitHandEditsLockedAsync(CancellationToken cancellationToken)
     {
-        if (RebaseInProgress)
+        if (await OperationInProgressAsync(cancellationToken) || await BranchAsync(cancellationToken) is null)
             return;
-        var status = await _git.RunAsync(cancellationToken, "status", "--porcelain", "-z", "--untracked-files=all");
-        var paths = status.Split('\0', StringSplitOptions.RemoveEmptyEntries)
-            .Where(entry => entry.Length > 3)
-            .Select(entry => entry[3..])
-            .Distinct()
-            .ToList();
-        foreach (var path in paths)
+        var entries = (await _git.RunAsync(cancellationToken, "status", "--porcelain", "-z", "--untracked-files=all"))
+            .Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        var changes = new List<string[]>();
+        for (var i = 0; i < entries.Length; i++)
         {
-            await _git.RunAsync(cancellationToken, "add", "--all", "--", path);
-            if ((await _git.TryRunAsync(cancellationToken, "diff", "--cached", "--quiet", "--", path)).ExitCode != 0)
-                await _git.RunAsync(cancellationToken, "commit", "--quiet", "-m", $"manual: {path}", "--", path);
+            if (entries[i].Length < 4)
+                continue;
+            var path = entries[i][3..];
+            // A rename or copy is followed by its old path; a rename commits both together.
+            if (entries[i][0] is 'R' or 'C' && i + 1 < entries.Length)
+            {
+                var old = entries[++i];
+                changes.Add(entries[i - 1][0] == 'R' ? [path, old] : [path]);
+            }
+            else
+            {
+                changes.Add([path]);
+            }
+        }
+
+        foreach (var paths in changes.DistinctBy(paths => paths[0]))
+        {
+            await _git.RunAsync(cancellationToken, "add", "--all", "--", paths[0]);
+            if ((await _git.TryRunAsync(cancellationToken, ["diff", "--cached", "--quiet", "--", .. paths])).ExitCode != 0)
+                await _git.RunAsync(cancellationToken, ["commit", "--quiet", "-m", $"manual: {paths[0]}", "--", .. paths]);
         }
     }
 
@@ -290,8 +377,16 @@ internal sealed class RepoSync(
         return new RepoStatus(name, repoPath, RepoState.Paused, _last?.Ahead ?? 0, message);
     }
 
-    private bool RebaseInProgress =>
-        Directory.Exists(Path.Combine(repoPath, ".git", "rebase-merge")) || Directory.Exists(Path.Combine(repoPath, ".git", "rebase-apply"));
+    private async Task<bool> OperationInProgressAsync(CancellationToken cancellationToken)
+    {
+        foreach (var operation in Operations)
+        {
+            var path = Path.GetFullPath((await _git.RunAsync(cancellationToken, "rev-parse", "--git-path", operation)).Trim(), repoPath);
+            if (Path.Exists(path))
+                return true;
+        }
+        return false;
+    }
 
     private async Task<string?> BranchAsync(CancellationToken cancellationToken)
     {
@@ -299,8 +394,30 @@ internal sealed class RepoSync(
         return code == 0 ? output.Trim() : null;
     }
 
+    private sealed record Commit(string Id, string Key);
+
+    private async Task<List<Commit>> CommitsAsync(string range, CancellationToken cancellationToken) =>
+        (await _git.RunAsync(cancellationToken, "log", "--reverse", "--format=%H %at %s", range))
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => new Commit(line[..line.IndexOf(' ', StringComparison.Ordinal)], line[(line.IndexOf(' ', StringComparison.Ordinal) + 1)..]))
+            .ToList();
+
+    // The rebased commit of one taken before the rebase, consuming it so equal keys pair in order.
+    private static string? Match(Commit old, List<Commit> rebased)
+    {
+        var at = rebased.FindIndex(commit => commit.Key == old.Key);
+        if (at < 0)
+            return null;
+        var id = rebased[at].Id;
+        rebased.RemoveAt(at);
+        return id;
+    }
+
     private async Task<bool> HasRefAsync(string reference, CancellationToken cancellationToken) =>
         (await _git.TryRunAsync(cancellationToken, "rev-parse", "--verify", "--quiet", reference)).ExitCode == 0;
+
+    private async Task<int> AheadAsync(string tracking, CancellationToken cancellationToken) =>
+        await CountAsync(await HasRefAsync(tracking, cancellationToken) ? $"{tracking}..HEAD" : "HEAD", cancellationToken);
 
     private async Task<int> CountAsync(string range, CancellationToken cancellationToken) =>
         int.TryParse((await _git.TryRunAsync(cancellationToken, "rev-list", "--count", range)).Output.Trim(), out var count) ? count : 0;

@@ -40,12 +40,12 @@ internal sealed record PageInput(
     bool Force = false,
     bool ConfirmNoSecret = false);
 
-/// <summary>A persona rule as a write records it: tags as written, e.g. "{workstation,claude}".</summary>
-internal sealed record RuleOp(string Section, string? Domain, string? Trigger, string? Tags, string Text)
+/// <summary>A persona rule as a write records it; tags are the clauses of its apply tags.</summary>
+internal sealed record RuleOp(string Section, string? Domain, string? Trigger, IReadOnlyList<IReadOnlyList<string>>? Tags, string Text)
 {
-    public static RuleOp Of(RuleInput rule) => new(rule.Section, rule.Domain, rule.Trigger, rule.Tags?.ToString(), rule.Text);
+    public static RuleOp Of(RuleInput rule) => new(rule.Section, rule.Domain, rule.Trigger, rule.Tags?.Clauses, rule.Text);
 
-    public RuleInput Input => new(Section, Domain, Trigger, Tags is null ? null : ApplyTags.Split(Tags + " x").Tags, Text);
+    public RuleInput Input => new(Section, Domain, Trigger, Tags is null ? null : new ApplyTags(Tags), Text);
 }
 
 /// <summary>
@@ -67,7 +67,8 @@ internal sealed record WriteOp(
     bool Force = false,
     bool ConfirmNoSecret = false,
     IReadOnlyList<int>? Numbers = null,
-    IReadOnlyList<string>? Candidates = null)
+    IReadOnlyList<string>? Candidates = null,
+    DateOnly? Date = null)
 {
     public const string PageNew = "page-new";
     public const string PageUpdate = "page-update";
@@ -82,10 +83,11 @@ internal sealed record WriteOp(
 }
 
 /// <summary>
-/// What the service does around each write: <see cref="BeforeAsync"/> commits hand edits and pulls (a failure there must
-/// not stop the write); <see cref="Committed"/> learns the commit of a written op, to queue it for push and replay.
+/// What the service does around each write: <see cref="AroundAsync"/> runs the write under the sync lock of memory/,
+/// after a pull (a failed pull must not stop the write), so no sync or replay interleaves with it;
+/// <see cref="Committed"/> learns the commit of a written op, to queue it for push and replay.
 /// </summary>
-internal sealed record WriteHooks(Func<CancellationToken, Task> BeforeAsync, Action<WriteOp, string> Committed);
+internal sealed record WriteHooks(Func<Func<Task<WriteResult>>, CancellationToken, Task<WriteResult>> AroundAsync, Action<WriteOp, string> Committed);
 
 /// <summary>
 /// The v2 writes of the main session to memory/: pages, workstreams, persona rules and candidates. Each write is checked
@@ -119,14 +121,14 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         RunAsync(new WriteOp(WriteOp.PageSupersede, Page: input, OldSlug: oldSlug), cancellationToken);
 
     /// <summary>Replaces one section of a workstream, creating the workstream from the template when it does not exist.</summary>
-    public Task<WriteResult> SetWorkstreamAsync(string name, string section, string content, bool confirmNoSecret, CancellationToken cancellationToken, string? summary = null) =>
+    public Task<WriteResult> SetWorkstreamAsync(string name, string section, string content, string? summary, bool confirmNoSecret, CancellationToken cancellationToken) =>
         RunAsync(new WriteOp(WriteOp.WorkstreamSet, Name: name, Section: section, Content: content, Summary: summary, ConfirmNoSecret: confirmNoSecret), cancellationToken);
 
     /// <summary>Appends handoff lines to the Log of a workstream, dated and signed by this machine, keeping the latest ten.</summary>
     public Task<WriteResult> LogWorkstreamAsync(string name, string content, bool confirmNoSecret, CancellationToken cancellationToken) =>
         RunAsync(new WriteOp(WriteOp.WorkstreamLog, Name: name, Content: content, ConfirmNoSecret: confirmNoSecret), cancellationToken);
 
-    public Task<WriteResult> SetWorkstreamStatusAsync(string name, string status, CancellationToken cancellationToken, string? summary = null) =>
+    public Task<WriteResult> SetWorkstreamStatusAsync(string name, string status, string? summary, CancellationToken cancellationToken) =>
         RunAsync(new WriteOp(WriteOp.WorkstreamStatus, Name: name, Status: status, Summary: summary), cancellationToken);
 
     /// <summary>
@@ -146,8 +148,8 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
 
     /// <summary>
     /// Does a recorded write again after its commit was dropped, without the gatekeeper (it passed it once) but with the
-    /// secret check. Returns the new commit, or null when the write no longer applies or changed nothing. Only for the
-    /// memory sync, which runs inside <see cref="ExclusiveAsync{T}"/> or a write's own pull, so the lock is already held.
+    /// secret check, and dated as first written. Returns the new commit, or null when the write no longer applies or
+    /// changed nothing. Only for the memory sync, which holds the lock every write runs under.
     /// </summary>
     public async Task<(WriteResult Result, string? Commit)> ReplayAsync(WriteOp op, CancellationToken cancellationToken)
     {
@@ -157,33 +159,26 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         return (result, result.Status == WriteStatus.Written ? _lastCommit : null);
     }
 
-    /// <summary>Runs work that must not interleave with writes, such as a sync of memory/ that may replay them.</summary>
-    public async Task<T> ExclusiveAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken)
-    {
-        await _lock.WaitAsync(cancellationToken);
-        try
-        {
-            return await work();
-        }
-        finally
-        {
-            _lock.Release();
-        }
-    }
-
     private async Task<WriteResult> RunAsync(WriteOp op, CancellationToken cancellationToken)
     {
-        await _lock.WaitAsync(cancellationToken);
-        try
+        op = op with { Date = Today };
+        async Task<WriteResult> Write()
         {
-            if (hooks is not null)
-                await hooks.BeforeAsync(cancellationToken);
             _lastCommit = null;
             _resolved = null;
             var result = await DispatchAsync(op, cancellationToken);
             if (result.Status == WriteStatus.Written && _lastCommit is { } commit)
                 hooks?.Committed(_resolved ?? op, commit);
             return result;
+        }
+
+        if (hooks is not null)
+            return await hooks.AroundAsync(Write, cancellationToken);
+
+        await _lock.WaitAsync(cancellationToken);
+        try
+        {
+            return await Write();
         }
         finally
         {
@@ -243,7 +238,6 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         return WriteResult.Done($"Created page {input.Slug}.{note}");
     }
 
-    /// <summary>Replaces the body (or one section) of a page, or appends to it; tags and sources are added, verified is today.</summary>
     private async Task<WriteResult> DoUpdatePageAsync(PageInput input, CancellationToken cancellationToken)
     {
         if (input.Section is { } heading && Heading(heading) is { } badHeading)
@@ -274,7 +268,6 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         return WriteResult.Done($"Updated page {input.Slug}.{note}");
     }
 
-    /// <summary>Confirms a page still holds: adds sources and sets verified to today, without touching the body.</summary>
     private async Task<WriteResult> DoCorroboratePageAsync(string slug, IReadOnlyList<string> sources, bool confirmNoSecret, CancellationToken cancellationToken)
     {
         if (ReadPage(slug) is not ({ } text, { } page))
@@ -291,10 +284,6 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         return WriteResult.Done($"Corroborated page {slug}.{note}");
     }
 
-    /// <summary>
-    /// Writes the new page (created, or updated when it exists) with supersedes naming the old one, and marks the old page
-    /// deprecated, in one commit. The old page must exist; nothing is deleted.
-    /// </summary>
     private async Task<WriteResult> DoSupersedePageAsync(PageInput input, string oldSlug, CancellationToken cancellationToken)
     {
         if (input.Slug == oldSlug)
@@ -356,7 +345,7 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
 
     private Task<WriteResult> DoLogWorkstreamAsync(WriteOp op, CancellationToken cancellationToken) =>
         EditWorkstreamAsync(op.Name!, op.ConfirmNoSecret ? null : op.Content, $"ws: log {op.Name}",
-            body => WorkstreamEdit.AppendLog(body, op.Content ?? "", Today, machine), null, null, cancellationToken);
+            body => WorkstreamEdit.AppendLog(body, op.Content ?? "", op.Date ?? Today, machine), null, null, cancellationToken);
 
     private Task<WriteResult> DoSetWorkstreamStatusAsync(WriteOp op, CancellationToken cancellationToken) =>
         op.Status is { } status && WorkstreamText.Statuses.Contains(status)
@@ -387,10 +376,6 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         return WriteResult.Done($"Updated workstream {name}.{note}");
     }
 
-    /// <summary>
-    /// Adds a persona rule: to candidates.md for review, or straight to persona.md when the user agreed on the spot
-    /// (<paramref name="confirmed"/>).
-    /// </summary>
     private async Task<WriteResult> DoAddRuleAsync(RuleInput rule, bool confirmed, bool force, bool confirmNoSecret, CancellationToken cancellationToken)
     {
         if (PersonaText.SectionNames.FirstOrDefault(name => string.Equals(name, rule.Section, StringComparison.OrdinalIgnoreCase)) is not { } section)
