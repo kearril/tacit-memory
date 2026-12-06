@@ -67,7 +67,7 @@
   - 解析器按客户端配置中的 `format`（`claude | omp | antigravity`，缺省由标准 `name` 推断）分发。
   - **Claude Code (`claude`)**：扫描 `sessionsDir` 下 `*.jsonl`，默认跳过子代理日志（`*/subagents/agent-*.jsonl`），提取 user/assistant 文本与 `tool_use` 摘要，跳过 `thinking` 与 `tool_result`；`<session>` 取会话 UUID 文件名（跨项目目录若极端重名则附短哈希消歧）。
   - **omp (`omp`)**：扫描 `sessionsDir`（如 `~/.omp/agent/sessions/`）下 `*.jsonl`，提取 `type == "message"` 的 `user`/`assistant` `text` 块与 `toolCall` 摘要，跳过 `thinking` 与 `toolResult`；`<session>` 取会话文件名。
-  - **Antigravity (`antigravity`)**：扫描 `sessionsDir`（如 `~/.gemini/antigravity-cli/brain/`）下 `*/.system_generated/logs/transcript.jsonl`，提取 `USER_INPUT`、`PLANNER_RESPONSE` 可见正文与 `tool_calls` 摘要，跳过 `thinking` 与 `GENERIC` 工具返回体；**`<session>` 必须取 `<conversation-uuid>` 目录名**。
+  - **Antigravity (`antigravity`)**：扫描 `sessionsDir`（如 `~/.gemini/antigravity-cli/brain/`）下 `*/.system_generated/logs/transcript.jsonl`（同目录存在 `transcript_full.jsonl` 时优先读它：`transcript.jsonl` 会截断长字段；待用真实样本核对），提取 `USER_INPUT`、`PLANNER_RESPONSE` 可见正文与 `tool_calls` 摘要，跳过 `thinking` 与 `GENERIC` 工具返回体；**`<session>` 必须取 `<conversation-uuid>` 目录名**。
   - **容错与空会话过滤**：损坏的 JSON 行或未知事件类型跳过并记 warning 日志，不中断整场会话或其他文件采集；可提取的 user/assistant 条目数为 0 的空/纯系统会话跳过，不生成空文件。
 - **采集节奏、跨月稳定性与幂等**：
   - 定时周期默认 **60 分钟**（`raw.scanMinutes`，可配，支持 `tacit raw scan` 随时手动触发）。

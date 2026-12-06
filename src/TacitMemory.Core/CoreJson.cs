@@ -19,6 +19,7 @@ namespace TacitMemory.Core;
 [JsonSerializable(typeof(BindingStore.BindingsFile))]
 [JsonSerializable(typeof(JudgmentPool.CacheKeyContent))]
 [JsonSerializable(typeof(Dictionary<string, double>))]
+[JsonSerializable(typeof(Dictionary<string, Transcripts.TranscriptMark>))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(EmbeddingModel.Request), TypeInfoPropertyName = "EmbeddingRequest")]
 [JsonSerializable(typeof(EmbeddingModel.Response), TypeInfoPropertyName = "EmbeddingResponse")]

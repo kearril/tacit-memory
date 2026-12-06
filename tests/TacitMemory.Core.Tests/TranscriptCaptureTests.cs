@@ -1,0 +1,267 @@
+using Microsoft.Extensions.Logging;
+using TacitMemory.Core.Transcripts;
+
+namespace TacitMemory.Core.Tests;
+
+public sealed class TranscriptCaptureTests : IDisposable
+{
+    private const string Hash = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    private const string ApiKey = "sk-proj-abcdefghijklmnop1234567890";
+    private const string Bearer = "eyAbcdefghijklmnopqrstu.vwxyz0123456789";
+
+    private readonly TestHome _home = new();
+    private readonly CapturingLoggerFactory _logs = new();
+    private readonly FixedTime _clock = new(new DateTimeOffset(2026, 11, 2, 10, 0, 0, TimeSpan.Zero));
+
+    public TranscriptCaptureTests()
+    {
+        Directory.CreateDirectory(Raw);
+        TestHome.Git(Raw, "init", "-q", "-b", "main");
+    }
+
+    public void Dispose() => _home.Dispose();
+
+    private string Raw => _home.PathFor("raw");
+    private string Sessions(string client) => _home.PathFor("sessions-" + client);
+
+    private TranscriptCollector Collector() =>
+        new(Raw, _home.PathFor("state"), "workstation", TimeSpan.FromMinutes(5), _clock, _logs.CreateLogger("capture"));
+
+    private Task<TranscriptScan> ScanAsync(bool dryRun = false, params TranscriptSource[] sources) =>
+        Collector().ScanAsync(sources.Length > 0 ? sources : [Claude], dryRun, CancellationToken.None);
+
+    private TranscriptSource Claude => new("claude", SessionFormats.Claude, Sessions("claude"));
+    private TranscriptSource Omp => new("omp", SessionFormats.Omp, Sessions("omp"));
+    private TranscriptSource Agy => new("agy", SessionFormats.Antigravity, Sessions("agy"));
+
+    private string WriteSession(string root, string relative, params string[] lines)
+    {
+        var path = Path.Combine(root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, string.Join('\n', lines) + "\n");
+        File.SetLastWriteTimeUtc(path, _clock.GetUtcNow().UtcDateTime.AddMinutes(-10));
+        return path;
+    }
+
+    private string Captured(string relative) => File.ReadAllText(Path.Combine(Raw, relative));
+
+    private int Commits() => TestHome.Git(Raw, "rev-list", "--all", "--count") is var count && int.TryParse(count.Trim(), out var n) ? n : 0;
+
+    private string[] RawFiles() =>
+        Directory.EnumerateFiles(Raw, "*", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(Raw, path).Replace('\\', '/'))
+            .Where(path => !path.StartsWith(".git/", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+    private static string ClaudeLine(string type, string content, string ts = "2026-10-30T09:00:00Z") =>
+        $$$"""{"type":"{{{type}}}","timestamp":"{{{ts}}}","message":{"role":"{{{type}}}","content":{{{content}}}}}""";
+
+    private string[] ClaudeSession(string ts = "2026-10-30T09:00:00Z") =>
+    [
+        """{"type":"file-history-snapshot","snapshot":{}}""",
+        ClaudeLine("user", $"\"Why does the build fail? Commit {Hash} broke it.\"", ts),
+        ClaudeLine("assistant", $$$"""[{"type":"thinking","thinking":"secret plan"},{"type":"text","text":"Let me check with Authorization: Bearer {{{Bearer}}}"},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"OPENAI_KEY={{{ApiKey}}} make\n  build","description":"Build"}}]""", ts),
+        ClaudeLine("user", """[{"type":"tool_result","tool_use_id":"t1","content":"diff --git a/x b/x\n+++ huge stdout"}]""", ts),
+        "{not json",
+        """{"type":"brand-new-event","timestamp":"2026-10-30T09:01:00Z"}""",
+        ClaudeLine("assistant", """[{"type":"text","text":"Fixed."}]""", ts),
+    ];
+
+    [Fact]
+    public async Task Claude_session_keeps_dialog_and_tool_summaries_and_masks_credentials()
+    {
+        WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeSession());
+        WriteSession(Sessions("claude"), "my-app/0f3c2a/subagents/agent-1.jsonl", ClaudeSession());
+        WriteSession(Sessions("claude"), "my-app/empty.jsonl", """{"type":"summary","summary":"x"}""", ClaudeLine("user", "\"meta\"").Replace("\"type\":\"user\"", "\"type\":\"user\",\"isMeta\":true"));
+
+        var scan = await ScanAsync();
+
+        Assert.Equal(new TranscriptScan(1, 0, 0, 2), scan);
+        Assert.Equal(["workstation/claude/2026-10/0f3c2a.jsonl"], RawFiles());
+        Assert.Equal(
+            $$"""
+            {"ts":"2026-10-30T09:00:00.000Z","role":"user","text":"Why does the build fail? Commit {{Hash}} broke it."}
+            {"ts":"2026-10-30T09:00:00.000Z","role":"assistant","text":"Let me check with Authorization: Bearer [REDACTED]"}
+            {"ts":"2026-10-30T09:00:00.000Z","role":"tool","summary":"Bash: OPENAI_KEY=[REDACTED] make build"}
+            {"ts":"2026-10-30T09:00:00.000Z","role":"assistant","text":"Fixed."}
+
+            """.ReplaceLineEndings("\n"),
+            Captured("workstation/claude/2026-10/0f3c2a.jsonl"));
+        Assert.Equal(1, Commits());
+        Assert.Contains(_logs.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("broken JSON line 5", StringComparison.Ordinal));
+        Assert.Contains(_logs.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("brand-new-event", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Omp_session_reads_text_and_tool_calls_but_not_thinking_or_results()
+    {
+        WriteSession(Sessions("omp"), "--home-dev-my-app--/2026-10-30T09-00-00_1f9d2a6b9c0d1234.jsonl",
+            """{"type":"session","version":3,"id":"1f9d2a6b9c0d1234","timestamp":"2026-10-30T09:00:00Z"}""",
+            """{"type":"message","id":"a","timestamp":"2026-10-30T09:00:01Z","message":{"role":"user","content":[{"type":"text","text":"Restart the service"}]}}""",
+            """{"type":"message","id":"b","timestamp":"2026-10-30T09:00:02Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hmm"},{"type":"toolCall","id":"c","name":"bash","arguments":{"command":"systemctl restart my-app"}},{"type":"text","text":"Restarted."}]}}""",
+            """{"type":"message","id":"d","timestamp":"2026-10-30T09:00:03Z","message":{"role":"toolResult","content":[{"type":"text","text":"● my-app.service active"}]}}""");
+        WriteSession(Sessions("omp"), "--home-dev-my-app--/2026-10-30T09-00-00_1f9d2a6b9c0d1234/task.jsonl",
+            """{"type":"message","id":"a","timestamp":"2026-10-30T09:00:01Z","message":{"role":"user","content":"subagent"}}""");
+
+        await ScanAsync(sources: Omp);
+
+        Assert.Equal(["workstation/omp/2026-10/2026-10-30T09-00-00_1f9d2a6b9c0d1234.jsonl"], RawFiles());
+        Assert.Equal(
+            """
+            {"ts":"2026-10-30T09:00:01.000Z","role":"user","text":"Restart the service"}
+            {"ts":"2026-10-30T09:00:02.000Z","role":"tool","summary":"bash: systemctl restart my-app"}
+            {"ts":"2026-10-30T09:00:02.000Z","role":"assistant","text":"Restarted."}
+
+            """.ReplaceLineEndings("\n"),
+            Captured(RawFiles()[0]));
+    }
+
+    [Fact]
+    public async Task Antigravity_session_is_named_by_conversation_and_prefers_the_full_transcript()
+    {
+        const string conversation = "6a1f0c3e-2b4d-4e8f-9a7b-1c2d3e4f5a6b";
+        string[] lines =
+        [
+            """{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-10-30T09:00:00Z","content":"<USER_REQUEST>\nSubset the font\n</USER_REQUEST>\n<ADDITIONAL_METADATA>cursor at line 4</ADDITIONAL_METADATA>"}""",
+            """{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-10-30T09:00:05Z","thinking":"plan","content":"Running pyftsubset.","tool_calls":[{"name":"run_command","args":{"CommandLine":"pyftsubset font.ttf --text-file=chars.txt","Cwd":"/tmp"}}]}""",
+            """{"step_index":2,"source":"SYSTEM","type":"RUN_COMMAND","status":"DONE","created_at":"2026-10-30T09:00:09Z","content":"Saved font.subset.ttf"}""",
+            """{"step_index":3,"source":"SYSTEM","type":"GENERIC","status":"DONE","created_at":"2026-10-30T09:00:10Z","content":"tool output"}""",
+        ];
+        WriteSession(Sessions("agy"), $"{conversation}/.system_generated/logs/transcript.jsonl", "{\"type\":\"USER_INPUT\",\"content\":\"cut short\"}");
+        WriteSession(Sessions("agy"), $"{conversation}/.system_generated/logs/transcript_full.jsonl", lines);
+
+        await ScanAsync(sources: Agy);
+
+        Assert.Equal([$"workstation/agy/2026-10/{conversation}.jsonl"], RawFiles());
+        Assert.Equal(
+            """
+            {"ts":"2026-10-30T09:00:00.000Z","role":"user","text":"Subset the font"}
+            {"ts":"2026-10-30T09:00:05.000Z","role":"assistant","text":"Running pyftsubset."}
+            {"ts":"2026-10-30T09:00:05.000Z","role":"tool","summary":"run_command: pyftsubset font.ttf --text-file=chars.txt"}
+
+            """.ReplaceLineEndings("\n"),
+            Captured(RawFiles()[0]));
+    }
+
+    [Fact]
+    public async Task Second_scan_of_unchanged_sessions_writes_and_commits_nothing()
+    {
+        var path = WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeSession());
+        await ScanAsync();
+        var commits = Commits();
+
+        Assert.Equal(new TranscriptScan(0, 0, 0, 0), await ScanAsync());
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddSeconds(-30));
+        Assert.Equal(new TranscriptScan(0, 0, 0, 0), await ScanAsync());
+        Assert.Equal(commits, Commits());
+    }
+
+    [Fact]
+    public async Task Session_resumed_next_month_updates_the_file_of_its_first_month()
+    {
+        var path = WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeSession());
+        await ScanAsync();
+
+        File.AppendAllText(path, ClaudeLine("user", "\"Back again in November\"", "2026-11-01T08:00:00Z") + "\n");
+        File.SetLastWriteTimeUtc(path, _clock.GetUtcNow().UtcDateTime.AddMinutes(-6));
+
+        Assert.Equal(new TranscriptScan(0, 1, 0, 2), await ScanAsync());
+        Assert.Equal(["workstation/claude/2026-10/0f3c2a.jsonl"], RawFiles());
+        Assert.EndsWith("""{"ts":"2026-11-01T08:00:00.000Z","role":"user","text":"Back again in November"}""" + "\n", Captured(RawFiles()[0]), StringComparison.Ordinal);
+        Assert.Equal(2, Commits());
+    }
+
+    [Fact]
+    public async Task Session_changed_within_the_idle_window_waits_for_a_later_scan()
+    {
+        var path = WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeSession());
+        File.SetLastWriteTimeUtc(path, _clock.GetUtcNow().UtcDateTime.AddMinutes(-1));
+
+        Assert.Equal(new TranscriptScan(0, 0, 1, 0), await ScanAsync());
+        Assert.Empty(RawFiles());
+
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(new TranscriptScan(1, 0, 0, 2), await ScanAsync());
+    }
+
+    [Fact]
+    public async Task Dry_run_counts_without_touching_raw_or_its_history()
+    {
+        WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeSession());
+        WriteSession(Sessions("omp"), "proj/s1.jsonl",
+            """{"type":"message","timestamp":"2026-10-30T09:00:01Z","message":{"role":"user","content":"token=abcd1234efgh"}}""");
+
+        var scan = await ScanAsync(dryRun: true, Claude, Omp);
+
+        Assert.Equal(new TranscriptScan(2, 0, 0, 3), scan);
+        Assert.Empty(RawFiles());
+        Assert.Equal(0, Commits());
+        Assert.False(File.Exists(Path.Combine(_home.PathFor("state"), "transcripts.json")));
+        Assert.Equal(scan, await ScanAsync(dryRun: true, Claude, Omp));
+    }
+
+    [Fact]
+    public async Task Capture_under_autocrlf_writes_lf_without_bom_and_stays_idempotent()
+    {
+        TestHome.Git(Raw, "config", "core.autocrlf", "true");
+        WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeSession().Select(line => line + "\r").ToArray());
+
+        await ScanAsync();
+        var bytes = File.ReadAllBytes(Path.Combine(Raw, RawFiles()[0]));
+        var committed = TestHome.Git(Raw, "show", "HEAD:" + RawFiles()[0]);
+
+        Assert.DoesNotContain((byte)'\r', bytes);
+        Assert.NotEqual(0xEF, bytes[0]);
+        Assert.DoesNotContain('\r', committed);
+        Assert.Equal(new TranscriptScan(0, 0, 0, 0), await ScanAsync());
+    }
+
+    [Fact]
+    public async Task Same_session_name_in_two_project_folders_gets_two_files()
+    {
+        WriteSession(Sessions("claude"), "app-a/0f3c2a.jsonl", ClaudeSession());
+        WriteSession(Sessions("claude"), "app-b/0f3c2a.jsonl", ClaudeSession());
+
+        await ScanAsync();
+
+        var files = RawFiles();
+        Assert.Equal(2, files.Length);
+        Assert.Contains("workstation/claude/2026-10/0f3c2a.jsonl", files);
+        Assert.Matches(@"^workstation/claude/2026-10/0f3c2a-[0-9a-f]{8}\.jsonl$", files.Single(file => file != "workstation/claude/2026-10/0f3c2a.jsonl"));
+    }
+
+    [Theory]
+    [InlineData("Authorization: Basic dXNlcjpwYXNzd29yZA==", "Authorization: Basic [REDACTED]")]
+    [InlineData("key ghp_abcdefghijklmnopqrstuvwxyz0123456789", "key [REDACTED]")]
+    [InlineData("github_pat_11ABCDEFG0123456789_abcdefghijklmnop", "[REDACTED]")]
+    [InlineData("AIzaSyA-abcdefghijklmnopqrstuvwxyz012345", "[REDACTED]")]
+    [InlineData("aws AKIAIOSFODNN7EXAMPLE", "aws [REDACTED]")]
+    [InlineData("xoxb-1234567890-abcdefghij", "[REDACTED]")]
+    [InlineData("glpat-abcdefghij0123456789", "[REDACTED]")]
+    [InlineData("git clone https://deploy:s3cr3t@git.example.com/repo.git", "git clone https://[REDACTED]@git.example.com/repo.git")]
+    [InlineData("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U", "jwt [REDACTED]")]
+    [InlineData("DB_PASSWORD=hunter2!", "DB_PASSWORD=[REDACTED]")]
+    [InlineData("\"api_key\": \"abc123def456\"", "\"api_key\": \"[REDACTED]\"")]
+    [InlineData("-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----", "[REDACTED]")]
+    public void Credentials_are_masked(string text, string expected)
+    {
+        var count = 0;
+
+        Assert.Equal(expected, Redaction.Apply(text, ref count));
+        Assert.Equal(1, count);
+    }
+
+    [Theory]
+    [InlineData("commit 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08")]
+    [InlineData("max_tokens=4096 and token_count: 12")]
+    [InlineData("C:/Users/dev/src/my-app/node_modules/.pnpm/some-very-long-package-name@1.2.3/dist/index.js")]
+    [InlineData("the password is weak, rotate the secret soon")]
+    public void Ordinary_text_is_left_alone(string text)
+    {
+        var count = 0;
+
+        Assert.Equal(text, Redaction.Apply(text, ref count));
+        Assert.Equal(0, count);
+    }
+}
