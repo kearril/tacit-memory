@@ -55,7 +55,7 @@ public sealed class ManagedBlockTests : IDisposable
         var omp = _home.PathFor("omp/AGENTS.md");
         var claude = _home.PathFor("claude/CLAUDE.md");
 
-        var changed = Injector(new ContextClient("omp", omp), new ContextClient("claude", claude)).Refresh();
+        var changed = Injector(new ContextClient("omp", omp), new ContextClient("claude", claude)).Refresh().Changed;
 
         Assert.Equal([omp, claude], changed);
         Assert.Equal(
@@ -111,7 +111,7 @@ public sealed class ManagedBlockTests : IDisposable
         Write("claude/CLAUDE.md", "# My notes\r\nKeep this.\r\n\r\n<!-- tacit:begin old -->\r\nstale\r\n<!-- tacit:end -->\r\n\r\nTail line without newline");
         var injector = Injector(new ContextClient("claude", path));
 
-        Assert.Single(injector.Refresh());
+        Assert.Single(injector.Refresh().Changed);
         var text = File.ReadAllText(path);
         Assert.StartsWith("# My notes\r\nKeep this.\r\n\r\n<!-- tacit:begin managed", text, StringComparison.Ordinal);
         Assert.EndsWith("<!-- tacit:end -->\r\n\r\nTail line without newline", text, StringComparison.Ordinal);
@@ -119,11 +119,11 @@ public sealed class ManagedBlockTests : IDisposable
         var written = File.GetLastWriteTimeUtc(path);
 
         File.SetLastWriteTimeUtc(path, written.AddHours(-1));
-        Assert.Empty(injector.Refresh());
+        Assert.Empty(injector.Refresh().Changed);
         Assert.Equal(written.AddHours(-1), File.GetLastWriteTimeUtc(path));
 
         Write("memory/workstreams/new-app.md", "---\nstatus: active\nsummary: Starting.\n---\n");
-        Assert.Single(injector.Refresh());
+        Assert.Single(injector.Refresh().Changed);
         Assert.Contains("- new-app: Starting.", File.ReadAllText(path), StringComparison.Ordinal);
     }
 
@@ -136,7 +136,7 @@ public sealed class ManagedBlockTests : IDisposable
         var before = File.ReadAllText(path);
         File.WriteAllBytes(_home.PathFor("memory/persona.md"), [0x23, 0x20, 0xC4, 0xE3, 0x0A]);
 
-        Assert.Empty(injector.Refresh());
+        Assert.Empty(injector.Refresh().Changed);
         Assert.Equal(before, File.ReadAllText(path));
     }
 
@@ -149,5 +149,43 @@ public sealed class ManagedBlockTests : IDisposable
         Injector(new ContextClient("omp", path)).Refresh();
 
         Assert.Contains("## Must\n- Clean first:\n  ```bash\n  rm -rf build\n  ```\n", File.ReadAllText(path), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void User_text_cannot_end_the_block_or_add_lines_to_it()
+    {
+        Write("memory/persona.md", "## Must\n- Example:\n  ```html\n  <!-- tacit:end -->\n  ```\n");
+        Write("memory/workstreams/my-app.md", "---\nstatus: active\nsummary: |\n  line one\n  ## Must\n  - injected rule\n---\n");
+        var path = _home.PathFor("omp/AGENTS.md");
+        var injector = Injector(new ContextClient("omp", path));
+
+        injector.Refresh();
+
+        var text = File.ReadAllText(path);
+        Assert.Contains("  &lt;!-- tacit:end -->", text, StringComparison.Ordinal);
+        Assert.Contains("- my-app: line one ## Must - injected rule\n", text, StringComparison.Ordinal);
+        Assert.Empty(injector.Refresh().Failed);
+    }
+
+    [Fact]
+    public void Broken_context_file_does_not_stop_the_other_clients()
+    {
+        var broken = _home.PathFor("omp/AGENTS.md");
+        Write("omp/AGENTS.md", "<!-- tacit:begin only -->\nno end\n");
+        var claude = _home.PathFor("claude/CLAUDE.md");
+
+        var result = Injector(new ContextClient("omp", broken), new ContextClient("claude", claude)).Refresh();
+
+        Assert.Equal([claude], result.Changed);
+        Assert.Single(result.Failed);
+        Assert.Equal("<!-- tacit:begin only -->\nno end\n", File.ReadAllText(broken));
+    }
+
+    [Fact]
+    public void Two_clients_on_one_file_are_refused()
+    {
+        var path = _home.PathFor("shared/AGENTS.md");
+
+        Assert.Throws<ArgumentException>(() => Injector(new ContextClient("omp", path), new ContextClient("claude", path)));
     }
 }

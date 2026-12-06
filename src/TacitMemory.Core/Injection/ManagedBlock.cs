@@ -13,17 +13,15 @@ internal sealed record ContextClient(string Name, string ContextFile);
 /// </summary>
 internal static class ManagedBlock
 {
-    private const string BeginMarker = "<!-- tacit:begin managed by TacitMemory; edit memory via tacit, not here -->";
-
     public static string Render(string machine, string? description, string client, PersonaText persona, IEnumerable<(string Slug, WorkstreamText Text)> workstreams)
     {
         bool Applies(PersonaRule rule) => rule.Tags is null || rule.Tags.Matches(machine, client);
 
         var block = new StringBuilder();
-        block.Append(BeginMarker).Append('\n');
+        block.Append(ResidentBlock.BeginMarker).Append('\n');
         block.Append("Machine: ").Append(machine);
         if (!string.IsNullOrWhiteSpace(description))
-            block.Append(" — ").Append(description.Trim());
+            block.Append(" — ").Append(Inline(description));
         block.Append('\n');
 
         foreach (var name in PersonaText.SectionNames)
@@ -35,7 +33,7 @@ internal static class ManagedBlock
 
         var domains = persona.Domains
             .Where(domain => domain.Trigger is not null && domain.Sections.Any(section => section.Rules.Any(Applies)))
-            .Select(domain => $"- {domain.Slug}: {domain.Trigger}")
+            .Select(domain => $"- {domain.Slug}: {Inline(domain.Trigger ?? "")}")
             .ToList();
         if (domains.Count > 0)
             Section(block, "Domains", $"When one applies, run `tacit rules show <domain> --client {client}` and follow its rules.", domains);
@@ -43,7 +41,7 @@ internal static class ManagedBlock
         var active = workstreams
             .Where(workstream => workstream.Text.Status == "active")
             .OrderBy(workstream => workstream.Slug, StringComparer.Ordinal)
-            .Select(workstream => $"- {workstream.Slug}: {workstream.Text.Summary}")
+            .Select(workstream => $"- {workstream.Slug}: {Inline(workstream.Text.Summary)}")
             .ToList();
         if (active.Count > 0)
             Section(block, "Workstreams", "When the work enters one, run `tacit ws show <name>` first.", active);
@@ -58,7 +56,13 @@ internal static class ManagedBlock
     }
 
     // A rule that spans lines (an indented code block) keeps its lines under the bullet.
-    private static string Item(string text) => "- " + text.Replace("\n", "\n  ", StringComparison.Ordinal);
+    private static string Item(string text) => "- " + Defused(text).Replace("\n", "\n  ", StringComparison.Ordinal);
+
+    // One line of user text: a multi-line summary or trigger must not add headings or lines to the block.
+    private static string Inline(string text) => Defused(string.Join(' ', text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)));
+
+    // User text that reads as a block marker would end the block early and break the file for every later render.
+    private static string Defused(string text) => text.Replace("<!-- tacit:", "&lt;!-- tacit:", StringComparison.Ordinal);
 
     private static void Section(StringBuilder block, string title, string? guidance, IEnumerable<string> lines)
     {
@@ -70,22 +74,43 @@ internal static class ManagedBlock
     }
 }
 
+/// <summary>The context files written, and why the others could not be.</summary>
+internal sealed record InjectionResult(IReadOnlyList<string> Changed, IReadOnlyList<string> Failed);
+
 /// <summary>
 /// Renders the managed block into each client's context file from memory/persona.md and memory/workstreams/. A file is
 /// written only when its block changes; text outside the block is kept byte for byte, and a missing file is created.
 /// </summary>
-internal sealed class ContextInjector(string memoryPath, string machine, string? description, IReadOnlyList<ContextClient> clients)
+internal sealed class ContextInjector
 {
+    private readonly string _memoryPath;
+    private readonly string _machine;
+    private readonly string? _description;
+    private readonly IReadOnlyList<ContextClient> _clients;
+
+    public ContextInjector(string memoryPath, string machine, string? description, IReadOnlyList<ContextClient> clients)
+    {
+        _memoryPath = memoryPath;
+        _machine = machine;
+        _description = description;
+        _clients = clients.Select(client => client with { ContextFile = Path.GetFullPath(client.ContextFile) }).ToList();
+        // Two clients on one file would overwrite each other's block on every refresh.
+        if (_clients.GroupBy(client => client.ContextFile, PathComparer).FirstOrDefault(group => group.Count() > 1) is { } shared)
+            throw new ArgumentException($"Clients {string.Join(", ", shared.Select(client => client.Name))} share the context file {shared.Key}.", nameof(clients));
+    }
+
+    private static StringComparer PathComparer => OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+
     /// <summary>
     /// Renders every client's block; returns the context files that changed. While persona.md or a workstream is not
     /// valid UTF-8, the blocks are left as they are rather than rendered without it.
     /// </summary>
-    public IReadOnlyList<string> Refresh()
+    public InjectionResult Refresh()
     {
-        if (Read(Path.Combine(memoryPath, "persona.md")) is not { } personaText)
-            return [];
+        if (Read(Path.Combine(_memoryPath, "persona.md")) is not { } personaText)
+            return new InjectionResult([], []);
         var persona = PersonaText.Parse(personaText);
-        var directory = Path.Combine(memoryPath, "workstreams");
+        var directory = Path.Combine(_memoryPath, "workstreams");
         var workstreams = new List<(string Slug, WorkstreamText Text)>();
         foreach (var path in Directory.Exists(directory) ? Directory.EnumerateFiles(directory, "*.md") : [])
         {
@@ -93,27 +118,30 @@ internal sealed class ContextInjector(string memoryPath, string machine, string?
             if (!Markdown.IsSlug(slug))
                 continue;
             if (Read(path) is not { } text)
-                return [];
+                return new InjectionResult([], []);
             workstreams.Add((slug, WorkstreamText.Parse(text)));
         }
 
         var changed = new List<string>();
-        foreach (var client in clients)
+        var failed = new List<string>();
+        foreach (var client in _clients)
         {
-            var block = ManagedBlock.Render(machine, description, client.Name, persona, workstreams);
-            if (!File.Exists(client.ContextFile))
+            var block = ManagedBlock.Render(_machine, _description, client.Name, persona, workstreams);
+            try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(client.ContextFile))!);
-                TextFile.Write(client.ContextFile, "", hasBom: false);
+                if (ContextFile.Put(client.ContextFile, block, MemoryLanguage.En))
+                    changed.Add(client.ContextFile);
             }
-
-            if (ContextFile.Put(client.ContextFile, block, MemoryLanguage.En))
-                changed.Add(client.ContextFile);
+            catch (TacitException exception) when (exception.Error is TacitError.MarkersBroken or TacitError.FileNotUtf8)
+            {
+                // One broken context file must not keep the other clients stale.
+                failed.Add(exception.Message);
+            }
         }
 
-        return changed;
+        return new InjectionResult(changed, failed);
     }
 
     // "" for a file not written yet, null for one that is not valid UTF-8.
-    private static string? Read(string path) => !File.Exists(path) ? "" : TextFile.Read(path)?.Text;
+    private static string? Read(string path) => TextFile.Read(path)?.Text;
 }
