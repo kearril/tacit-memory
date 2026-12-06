@@ -45,6 +45,19 @@ internal static class SettingsLoader
             : throw new TacitException(TacitError.ConfigInvalid, $"{path} has problems:\n" + string.Join('\n', reader.Problems.Select(problem => "- " + problem)));
     }
 
+    /// <summary>The memory folder alone, so `tacit check` also works beside a config v2 does not accept yet, such as v1's.</summary>
+    public static string MemoryPath(TacitOptions options)
+    {
+        var path = Path.Combine(options.TacitHome, "config.yaml");
+        if (!File.Exists(path))
+            throw new TacitException(TacitError.NotInitialized, $"No config at {path}. Run `tacit init` first.");
+        var reader = new Reader();
+        var memory = reader.Mapping(Parse(File.ReadAllText(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)), path), "", "memory");
+        var configured = reader.Text(memory, "memory", "path");
+        return reader.Problems.Count == 0 ? Expand(configured, options, "memory")
+            : throw new TacitException(TacitError.ConfigInvalid, $"{path} has problems:\n" + string.Join('\n', reader.Problems.Select(problem => "- " + problem)));
+    }
+
     public static TacitSettings Read(TacitOptions options, string path, string text)
     {
         var reader = new Reader();

@@ -13,10 +13,12 @@ public sealed class MemoryCheckTests : IDisposable
     [Fact]
     public void A_clean_v2_repository_has_no_problems()
     {
-        Write("persona.md", "## Must\n- Answer briefly.\n");
+        Write("persona.md", "## Must\n- Answer briefly.\n- {\"foo\": \"bar\"} starts the config example.\n- {workstation,claude|omp} Use pwsh.\n");
         Write("workstreams/my-app.md", "---\nstatus: active\n---\n\n## Background\nA web app.\n");
         Write("pages/cache-choice.md", Page("reference", "See [[old-cache]]."));
         Write("pages/old-cache.md", Page("decision", "Superseded."));
+        Write("pages/.obsidian/workspace.md", "editor state");
+        Write("pages/.DS_Store", "finder");
 
         Assert.Empty(MemoryCheck.Run(Memory));
     }
@@ -39,6 +41,8 @@ public sealed class MemoryCheckTests : IDisposable
         Write("pages/notes.md", Page("reference", "See [[missing-page]] and [[missing-page]]."));
         Write("pages/broken.md", "no front matter\n");
         File.WriteAllBytes(Path.Combine(Memory, "candidates.md"), [0x2D, 0x20, 0xFF, 0xFE, 0x0A]);
+        Write("persona.md", "## Must\n- {dev_box} Use tmux.\n  <!-- 2026-10-25 quote「用 tmux」 -->\n\n## Domain: network\nTrigger: Editing proxies\n### Working rules\n- Verify TLS.\n");
+        Write("pages/old.md", "---\ntitle: Old\ntype: decision\n---\n\n## Overturned\nNo longer true.\n");
 
         var problems = MemoryCheck.Run(Memory);
 
@@ -46,19 +50,28 @@ public sealed class MemoryCheckTests : IDisposable
             [
                 "candidates.md: not UTF-8.",
                 "pages/notes.md: links to [[missing-page]], which is not a page.",
+                "pages/old.md: has an Overturned section but no deprecated: true; v2 reads only the header.",
+                "pages/old.md: no verified date.",
                 "pages/work/deploy.md: not read; a page is pages/<slug>.md, flat, with a lowercase slug name.",
+                "persona.md: line 2: the {...} prefix is not a tag list (a-z, 0-9, '-', joined by ',' or '|'), so the rule would apply everywhere.",
+                "persona.md: line 3: a v1 source comment; v2 would read it as part of the rule above.",
+                "persona.md: line 7: \"### Working rules\" is a v1 section name; use Must, Defaults, About me or Capabilities.",
                 "recent: v1 only; v2 keeps work in workstreams/<name>.md and does not read this.",
                 "workstreams.md: v1 only; v2 keeps work in workstreams/<name>.md and does not read this.",
-                "workstreams/My App.md: not read; a workstream is workstreams/<name>.md with a lowercase slug name.",
+                "workstreams/My App.md: not read; a workstream is workstreams/<name>.md, flat, with a lowercase slug name.",
             ],
             problems.Where(problem => !problem.StartsWith("pages/broken.md:", StringComparison.Ordinal)));
         Assert.Contains(problems, problem => problem.StartsWith("pages/broken.md:", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void A_missing_folder_is_one_problem()
+    public void A_missing_folder_or_a_file_is_one_problem()
     {
+        var file = _home.PathFor("memory.txt");
+        File.WriteAllText(file, "");
+
         Assert.Equal([$"{Memory}: the folder does not exist."], MemoryCheck.Run(Memory));
+        Assert.Equal([$"{file}: a file, not a folder."], MemoryCheck.Run(file));
     }
 
     private static string Page(string type, string body) => $"---\ntitle: A page\ntype: {type}\nverified: 2026-11-01\n---\n\n{body}\n";

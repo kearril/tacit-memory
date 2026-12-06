@@ -5,7 +5,7 @@
 ## 0. 开始前
 
 1. **向用户确认记忆库路径与迁移分支名**（默认建议 `v2-migration`），得到明确答复后再动手。
-2. 不改原分支，不停也不碰正在运行的 v1 服务与它的配置文件，不推送迁移分支，除非用户要求。
+2. 不改原分支，不停也不碰正在运行的 v1 服务（默认端口 18888）与它的配置文件，不推送迁移分支，除非用户要求。
 3. 在记忆库中确认工作区干净，然后 `git switch -c <迁移分支>`。
 4. 准备 v2 版 `tacit`（本仓库 v2 分支构建或发布包），只用它的离线命令 `tacit check --memory <记忆库路径>`；迁移期间不运行 v2 的 `tacit serve`。
 5. 先运行一次 `tacit check`，保存输出作为待办清单。
@@ -27,7 +27,7 @@ v2 只有四节与领域块：`## Must`、`## Defaults`、`## About me`、`## Ca
 | `## Domain: <slug>` 块 | 保留，块内三级标题按上表改名 |
 | `## Workstream: <name>` 块 | 移到 `workstreams/<name>.md` 的 `## Conventions`，persona 中删除 |
 
-- 只对某台机器或某个客户端成立的条目，在 `- ` 之后加前缀，如 `- {workstation} …`、`- {claude|omp} …`、`- {workstation,claude} …`（逗号为且，竖线为或）。机器名取各机器配置里的 `machine.name`。
+- 只对某台机器或某个客户端成立的条目，在 `- ` 之后加前缀（标签只用 `a-z`、`0-9`、`-`），如 `- {workstation} …`、`- {claude|omp} …`、`- {workstation,claude} …`（逗号为且，竖线为或）。机器名取各机器配置里的 `machine.name`。
 - 删除条目下的来源注释（`<!-- 2026-10-25 quote「…」 -->`）：v2 不再记录原话。
 
 ### candidates.md
@@ -59,6 +59,7 @@ summary: 一句话概述（可选）
 - 2026-10-31 (dev-box): <近期活动，一行一条，最多 10 行，新的在后>
 ```
 
+- 文件名取主线名；v1 允许的 `.` 与 `_` 换成 `-`（如 `my_app.v2` → `my-app-v2`），并同步改写页面 `tags` 与 persona 前缀中对它的引用。
 - `status`：近期仍有活动为 `active`，搁置为 `paused`，已完成为 `done`。
 - `Log` 行的机器名取活动的 `on <机器名>` 注释，缺失时省略括号。超出 10 行的旧活动不写入（留在 Git 历史），其中仍有价值的结论写进 `State` 或对应页面。
 - 不属于任何主线的活动：有长期价值的写成页面，其余丢弃，在报告中列出数量。
@@ -71,7 +72,7 @@ summary: 一句话概述（可选）
 - `related: [a/b, c/d]` 删除，改为正文中的 `[[b]]`、`[[d]]`：写进最相关的段落，没有合适位置时在正文末尾加一行 `Related: [[b]], [[d]]`。
 - `supersedes`：改为平铺后的 slug。
 - 含 `## Overturned` 的页加 `deprecated: true`；该小节保留为普通正文。
-- 删除 `aliases`；`dates` 删除，`verified` 取原 `dates.last`。
+- 删除 `aliases`；`dates` 删除，`verified` 取原 `dates.last`，没有时取该文件最后一次提交的日期（`git log -1 --format=%cs -- <文件>`）。
 - 页面原有的来源说明保留；不必补 `## Sources`。
 
 ### 删除
@@ -80,7 +81,7 @@ summary: 一句话概述（可选）
 
 ## 2. 验收与交付
 
-1. `tacit check --memory <记忆库路径>` 输出 `no problems`、退出码 `0`。有问题就改到零为止，不要为了通过检查删除内容。
+1. `tacit check --memory <记忆库路径>` 输出 `no problems`、退出码 `0`。它也会指出常见的 v1 残留：来源注释、`###` 下的 v1 节名、不合法的 `{...}` 前缀、含 `## Overturned` 却没有 `deprecated: true` 的页、缺 `verified` 的页。有问题就改到零为止，不要为了通过检查删除内容。
 2. 按文件类型分成几次提交（persona/candidates、workstreams、pages、删除 v1 文件），提交信息用 `migrate: …`。
 3. 停下来交给用户审查 `git diff <原分支>...<迁移分支>`，同时附上报告：每类文件的数量变化、重命名与消歧的页面、归属拿不准的条目、未迁移的内容（拒绝列表、过期活动）及原因。
 4. 合并时机与两台机器切换到 v2 由用户决定。

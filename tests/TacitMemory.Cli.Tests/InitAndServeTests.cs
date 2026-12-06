@@ -72,6 +72,8 @@ public sealed class InitAndServeTests : IAsyncLifetime
         File.WriteAllText(Path.Combine(_cli.Memory, "workstreams.md"), "# Workstreams\n");
         var leftover = await _cli.RunAsync("check");
         var elsewhere = await _cli.RunAsync("check", "--memory", _cli.Home.PathFor("nowhere"));
+        File.AppendAllText(Path.Combine(Home, "config.yaml"), "language: zh\nbackup: { enabled: true }\n");
+        var v1Config = await _cli.RunAsync("check");
 
         Assert.Equal(0, clean.ExitCode);
         Assert.Contains("no problems", clean.Stdout, StringComparison.Ordinal);
@@ -79,6 +81,7 @@ public sealed class InitAndServeTests : IAsyncLifetime
         Assert.Contains("workstreams.md: v1 only", leftover.Stdout, StringComparison.Ordinal);
         Assert.Equal(1, elsewhere.ExitCode);
         Assert.Contains("the folder does not exist", elsewhere.Stdout, StringComparison.Ordinal);
+        Assert.Contains("workstreams.md: v1 only", v1Config.Stdout, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -63,7 +63,7 @@ internal sealed class Commands(CommandRunner run)
     [Command("check")]
     public Task<int> Check(string? memory = null) => run.Execute(() =>
     {
-        var path = memory is null ? SettingsLoader.Load(run.Options).MemoryPath : Path.GetFullPath(memory);
+        var path = memory is null ? SettingsLoader.MemoryPath(run.Options) : Path.GetFullPath(memory);
         var problems = MemoryCheck.Run(path);
         foreach (var problem in problems)
             Console.Out.WriteLine(problem);
