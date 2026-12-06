@@ -24,26 +24,29 @@ internal sealed partial record WorkstreamText(string? Status, string Summary, IR
 
         var status = header.Scalar("status")?.Trim();
         if (header.Root is not null && string.IsNullOrEmpty(status))
-            problems.Add(new FormatIssue("", "YAML header", "status", $"The workstream has no status; it must be one of: {string.Join(", ", Statuses)}."));
+            problems.Add(HeaderProblems.Issue("status", $"The workstream has no status; it must be one of: {string.Join(", ", Statuses)}."));
         else if (header.Root is not null && !Statuses.Contains(status))
-            problems.Add(new FormatIssue("", "YAML header", "status", $"Status \"{status}\" is not one of: {string.Join(", ", Statuses)}."));
+            problems.Add(HeaderProblems.Issue("status", $"Status \"{status}\" is not one of: {string.Join(", ", Statuses)}."));
 
         var summary = header.Scalar("summary")?.Trim();
         if (summary is not null && summary.Contains('\n'))
-            problems.Add(new FormatIssue("", "YAML header", "summary", "The summary must be a single line."));
+            problems.Add(HeaderProblems.Issue("summary", "The summary must be a single line."));
 
         var result = new WorkstreamText(status, "", sections, problems);
-        return result with { Summary = string.IsNullOrEmpty(summary) ? result.FallbackSummary() : summary };
+        return result with { Summary = string.IsNullOrEmpty(summary) ? result.FallbackSummary(lines) : summary };
     }
 
-    private string FallbackSummary()
+    private string FallbackSummary(string[] lines)
     {
         var source = Section("State") is { Body.Length: > 0 } state ? state
             : Section("Now") is { Body.Length: > 0 } now ? now
             : Sections.FirstOrDefault(section => section.Body.Length > 0);
         if (source is null)
             return "";
-        var line = ListMarker().Replace(source.Body.Split('\n').First(line => line.Trim().Length > 0).Trim(), "");
+        var first = Markdown.OutsideFences(lines, source.From, source.To).Select(i => lines[i].Trim()).FirstOrDefault(line => line.Length > 0);
+        if (first is null)
+            return "";
+        var line = ListMarker().Replace(first, "");
         return FirstSentence().Match(line) is { Success: true } sentence ? sentence.Value : line;
     }
 

@@ -55,24 +55,28 @@ internal static partial class Markdown
         }
     }
 
-    public static IEnumerable<int> OutsideFences(IReadOnlyList<string> lines, int from, int to)
+    public static IEnumerable<int> OutsideFences(IReadOnlyList<string> lines, int from, int to) =>
+        CodeFlags(lines, from, to).Where(line => !line.InCode).Select(line => line.Index);
+
+    /// <summary>Each line with whether it belongs to fenced code; the fence lines themselves count as code.</summary>
+    public static IEnumerable<(int Index, bool InCode)> CodeFlags(IReadOnlyList<string> lines, int from, int to)
     {
         string? fence = null;
         for (var i = from; i < to; i++)
         {
             var match = FenceLine().Match(lines[i]);
-            if (match.Success)
+            if (!match.Success)
             {
-                var marker = match.Groups[1].Value;
-                if (fence is null)
-                    fence = marker;
-                else if (marker[0] == fence[0] && marker.Length >= fence.Length)
-                    fence = null;
+                yield return (i, fence is not null);
                 continue;
             }
 
+            var marker = match.Groups[1].Value;
             if (fence is null)
-                yield return i;
+                fence = marker;
+            else if (marker[0] == fence[0] && marker.Length >= fence.Length)
+                fence = null;
+            yield return (i, true);
         }
     }
 

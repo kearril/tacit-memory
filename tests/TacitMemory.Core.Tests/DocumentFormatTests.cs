@@ -95,6 +95,25 @@ public sealed class DocumentFormatTests
     }
 
     [Fact]
+    public void Persona_rule_keeps_its_indented_code_block()
+    {
+        var persona = PersonaText.Parse("## Must\n- Clean before a release build:\n  ```bash\n  rm -rf build\n\n    echo done\n  ```\n  then rebuild.\n- Next rule.\n");
+
+        Assert.Empty(persona.Problems);
+        Assert.Equal(
+            ["Clean before a release build:\n```bash\nrm -rf build\n\n  echo done\n```\nthen rebuild.", "Next rule."],
+            persona.Section("Must")!.Rules.Select(rule => rule.Text));
+    }
+
+    [Fact]
+    public void Persona_reports_text_before_the_first_section()
+    {
+        var persona = PersonaText.Parse("# Persona\n\n- A loose rule\n\n## Must\n- rule\n");
+
+        Assert.Equal([("outside sections", (int?)3)], persona.Problems.Select(problem => (problem.Kind, problem.Line)));
+    }
+
+    [Fact]
     public void Candidates_read_section_domain_trigger_tags_and_text()
     {
         var list = CandidateList.Parse(
@@ -180,6 +199,7 @@ public sealed class DocumentFormatTests
     [InlineData("## Background\nWhy.\n\n## State\n- Schema migrated. Next: switch reads.\n", "Schema migrated.")]
     [InlineData("## Now\n迁移完成。下一步切换读流量。\n", "迁移完成。")]
     [InlineData("## Background\n\n## Where\nRepository at ~/src/my-app\n", "Repository at ~/src/my-app")]
+    [InlineData("## State\n```bash\nmake test\n```\nTests pass. Next: release.\n", "Tests pass.")]
     public void Workstream_summary_falls_back_to_the_first_sentence(string body, string summary)
     {
         var workstream = WorkstreamText.Parse("---\nstatus: paused\n---\n" + body);

@@ -31,7 +31,14 @@ internal sealed record PersonaText(IReadOnlyList<RuleSection> Sections, IReadOnl
         var domains = new List<RuleDomain>();
         var problems = new List<FormatIssue>();
 
-        foreach (var top in Markdown.Sections(lines, 0, lines.Length, level: 2))
+        var tops = Markdown.Sections(lines, 0, lines.Length, level: 2);
+        var preamble = Enumerable.Range(0, tops.Count > 0 ? tops[0].Line : lines.Length)
+            .FirstOrDefault(i => lines[i].Trim().Length > 0 && !lines[i].StartsWith("# ", StringComparison.Ordinal), -1);
+        if (preamble >= 0)
+            problems.Add(FormatIssue.AtLine(preamble + 1, "outside sections",
+                "Text before the first \"## \" heading belongs to no section and is never used; move it into one."));
+
+        foreach (var top in tops)
         {
             if (top.Name.StartsWith(DomainPrefix, StringComparison.OrdinalIgnoreCase))
             {
@@ -83,7 +90,8 @@ internal sealed record PersonaText(IReadOnlyList<RuleSection> Sections, IReadOnl
         return new RuleDomain(slug, top.Line, trigger, sections);
     }
 
-    // A rule is a "- " item at the start of a line; indented lines below it continue it, anything else ends it.
+    // A rule is a "- " item at the start of a line. Indented lines below it continue it, fenced code included, and keep
+    // their indentation past the item's two columns so code survives; anything else ends it.
     private static List<PersonaRule> Rules(string[] lines, int from, int to, int? skip)
     {
         var rules = new List<PersonaRule>();
@@ -95,25 +103,26 @@ internal sealed record PersonaText(IReadOnlyList<RuleSection> Sections, IReadOnl
             if (at >= 0)
             {
                 var (tags, first) = ApplyTags.Split(text[0]);
-                rules.Add(new PersonaRule(string.Join('\n', [first, .. text.Skip(1)]), tags, at));
+                rules.Add(new PersonaRule(string.Join('\n', [first, .. text.Skip(1)]).TrimEnd('\n'), tags, at));
             }
 
             at = -1;
             text = [];
         }
 
-        foreach (var i in Markdown.OutsideFences(lines, from, to))
+        foreach (var (i, inCode) in Markdown.CodeFlags(lines, from, to))
         {
             var line = lines[i].TrimEnd();
-            if (i != skip && line.StartsWith("- ", StringComparison.Ordinal))
+            var indented = line.Length > 0 && char.IsWhiteSpace(line[0]);
+            if (at >= 0 && (indented || (inCode && line.Length == 0)))
+            {
+                text.Add(line.StartsWith("  ", StringComparison.Ordinal) ? line[2..] : line.TrimStart());
+            }
+            else if (!inCode && i != skip && line.StartsWith("- ", StringComparison.Ordinal))
             {
                 End();
                 at = i;
                 text.Add(line[2..].Trim());
-            }
-            else if (at >= 0 && line.Length > 0 && char.IsWhiteSpace(line[0]))
-            {
-                text.Add(line.Trim());
             }
             else
             {

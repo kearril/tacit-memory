@@ -31,13 +31,13 @@ internal sealed record PageText(
 
         var title = header.Scalar("title")?.Trim();
         if (known && string.IsNullOrEmpty(title))
-            problems.Add(Issue("title", "The page has no title."));
+            problems.Add(HeaderProblems.Issue("title", "The page has no title."));
 
         var type = header.Scalar("type")?.Trim();
         if (known && string.IsNullOrEmpty(type))
-            problems.Add(Issue("type", $"The page has no type; it must be one of: {string.Join(", ", Types)}."));
+            problems.Add(HeaderProblems.Issue("type", $"The page has no type; it must be one of: {string.Join(", ", Types)}."));
         else if (known && !Types.Contains(type))
-            problems.Add(Issue("type", $"Type \"{type}\" is not one of: {string.Join(", ", Types)}."));
+            problems.Add(HeaderProblems.Issue("type", $"Type \"{type}\" is not one of: {string.Join(", ", Types)}."));
 
         DateOnly? verified = null;
         if (header.Scalar("verified") is { } day)
@@ -45,16 +45,16 @@ internal sealed record PageText(
             if (DateOnly.TryParseExact(day.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
                 verified = parsed;
             else
-                problems.Add(Issue("verified", $"Verified date \"{day}\" must be YYYY-MM-DD."));
+                problems.Add(HeaderProblems.Issue("verified", $"Verified date \"{day}\" must be YYYY-MM-DD."));
         }
 
         var supersedes = header.List("supersedes");
         foreach (var slug in supersedes.Where(slug => !Markdown.IsSlug(slug)))
-            problems.Add(Issue("supersedes", $"\"{slug}\" in supersedes is not a page slug."));
+            problems.Add(HeaderProblems.Issue("supersedes", $"\"{slug}\" in supersedes is not a page slug."));
 
         var deprecated = false;
         if (header.Scalar("deprecated") is { } flag && !bool.TryParse(flag.Trim(), out deprecated))
-            problems.Add(Issue("deprecated", $"Deprecated must be true or false, not \"{flag}\"."));
+            problems.Add(HeaderProblems.Issue("deprecated", $"Deprecated must be true or false, not \"{flag}\"."));
 
         var sections = Markdown.Sections(lines, header.BodyStart, lines.Length, level: 2);
         var sources = sections.FirstOrDefault(section => string.Equals(section.Name, "Sources", StringComparison.OrdinalIgnoreCase)) is { } listed
@@ -68,6 +68,4 @@ internal sealed record PageText(
         return new PageText(title, type, header.List("tags"), verified, supersedes, deprecated, sections,
             Markdown.WikilinkTargets(lines, header.BodyStart, lines.Length), sources, problems);
     }
-
-    private static FormatIssue Issue(string key, string description) => new("", "YAML header", key, description);
 }
