@@ -1,6 +1,6 @@
 # TacitMemory 运维指南
 
-本文档涵盖日常运维操作：文件布局、备份恢复、多机 Git 同步、日志、索引重建、排障与发布升级。命令选项见 `tacit <命令> --help`，配置项见 [`configuration.md`](configuration.md)。
+本文档涵盖日常运维操作：数据布局、双仓 Git 同步、原始对话采集、日志与索引维护、排障以及发布打包。CLI 用法见 `tacit --help` 与 `tacit guide`，配置项见 [`configuration.md`](configuration.md)。
 
 ## 1. 数据布局
 
@@ -8,75 +8,71 @@
 
 ```text
 ~/.tacit/
-├── config.yaml      # 配置文件
-├── prompts/         # 自定义提示词文档
-├── skills/          # 服务生成的 skill（请勿手改）
-├── bindings.json    # 客户端绑定记录
-├── access.json      # 访问密码哈希与会话密钥（运行状态，不进备份）
-├── clients.json     # 客户端能力记录（运行状态，不进备份）
-├── sync.json        # 同步结果与暂停状态（运行状态，不进备份）
-├── backups/         # 本地备份 zip 与 remote.json
-├── logs/            # 按天滚动的服务日志（保留 14 天）
-└── memory/          # 独立 Git 记忆仓库（.cache/ 为可重建的派生索引）
+├── config.yaml                 # 配置文件（修改后需重启 tacit serve）
+├── logs/                       # 按天滚动的服务日志（tacit-YYYYMMDD.log，保留 14 天）
+├── state/                      # 本机运行状态（不进 Git 仓库）
+│   ├── transcripts.json        # 原始会话采集水位线（输出路径、SHA-256、mtime）
+│   ├── journal-memory.json     # 待推送的服务写入日志（用于冲突自动重放）
+│   └── sync-*-paused.txt       # 冲突暂停提示（存在时该仓库暂停自动同步）
+├── cache/
+│   └── index.db                # 可随时删除重建的本地派生检索索引（SQLite + FTS5 + 向量）
+├── memory/                     # 独立私有 Git 仓库：长期提炼记忆
+└── raw/                        # 独立私有 Git 仓库：原始对话归档
 ```
 
-## 2. 备份与恢复
+`memory/` 与 `raw/` 各自依托私有 Git 仓库完成版本历史与多机容灾，不再提供内置 zip 备份或 WebDAV 备份。
 
-| 类型 | 触发时机 | 文件位置 | 清理策略 |
-| :--- | :--- | :--- | :--- |
-| 自动备份 | 每天首次写入后 | `backups/auto-YYYY-MM-DD.zip` | 保留最近 `backup.keep` 份（默认 7，`0` 关闭） |
-| 手动备份 | `tacit backup` | `backups/manual-*.zip`（或 `--to` 指定目录） | 永不自动清理 |
-| 保险备份 | 每次恢复前自动生成 | `backups/pre-restore-*.zip` | 永不自动清理 |
-| 云端备份 | `tacit backup --remote` | WebDAV `backup.webdav.file`（默认 `tacit-backup.zip`） | 远端只留一份，原子替换 |
+## 2. 双仓多机 Git 同步
 
-所有备份均包含记忆仓库（含 `.git`，不含 `.cache`）、`config.yaml`、`prompts/`、`bindings.json` 与 `manifest.json`，不含 `skills/` 与运行状态文件（`access.json`、`clients.json`、`sync.json`）。
+多台机器共享记忆时，各自作为独立常驻节点运行并配置不同的 `machine.name`，共享 `memory/` 与 `raw/` 两个私有 Git 远端：
 
-- **云端备份**：支持任意提供 `PUT`、`MOVE`、`MKCOL`、`GET`、`DELETE` 的 WebDAV 服务。先上传 `.part` 再 `MOVE` 覆盖，服务不支持 `MOVE` 时直接报错，不会退回直接覆盖。
-- **恢复**：运行 `tacit restore --from <zip>` 或 `tacit restore --remote`，先预览再确认，执行前自动创建保险备份。默认仅恢复记忆仓库，加 `--include-config` 一并恢复配置与提示词，永不恢复 `bindings.json`。恢复结束后自动重建索引。
+1. **准备两个空私有远端**：在自建服务器/NAS 建裸仓库（如 `git init --bare ~/tacit-memory.git` 与 `~/tacit-raw.git`），或在托管平台建两个**空**私有仓库（不勾选生成 README）。
+2. **首台机器**：运行 `tacit init --memory-remote <地址> --raw-remote <地址>`（或在既有仓库内自行 `git remote add origin <地址>`），补齐 `config.yaml` 中的两个模型后启动 `tacit serve` 或运行 `tacit sync`。
+3. **新增机器**：同样运行 `tacit init --memory-remote <地址> --raw-remote <地址>` 克隆两个仓库，填入本机 `clients` 与 `models` 配置后启动 `tacit serve`。
 
-## 3. 多机 Git 同步
-
-多台机器共享同一份记忆时，配置私有 Git 远端（`sync.remote`）。只同步记忆仓库，配置、提示词、绑定与备份留在各自机器，每台机器应配置不同的 `machine.name`。
-
-1. **准备私有远端**：在自建服务器/NAS 建空裸仓库（`git init --bare ~/tacit-memory.git`），或在托管平台建**空**的私有仓库（不要勾选生成 README）。
-2. **第一台机器**：配置 `sync.remote` 后执行 `tacit sync`，推送初始历史。之后服务会在写入前后与定时自动同步。
-3. **第二台机器**：执行 `tacit init --remote <地址>` 克隆记忆仓库并生成配置，随后照常 `tacit connect` 与 `tacit serve`。
-
-**非交互认证**：后台同步禁用终端提示（SSH 启用 `BatchMode=yes`，单命令超时 60 秒）。建议：
-- SSH：先在终端 `ssh <主机>` 接受主机指纹，并在 `~/.ssh/config` 中为该主机显式指定 `IdentityFile`（比依赖 `ssh-agent` 更适合 `launchd` / `systemd` / Windows 服务）。
+**非交互认证**：后台同步禁用终端交互（SSH 启用 `BatchMode=yes`，单次 Git 远端命令受超时保护），并统一附加 `-c core.autocrlf=false` 与 `-c core.quotepath=off`。
+- SSH：提前在终端完成一次主机指纹确认，并在 `~/.ssh/config` 显式配置 `IdentityFile`（适合 `launchd` / `systemd` / Windows 计划任务常驻运行）。
 - HTTPS：先在终端完成一次 `git fetch` 缓存凭据。
-- 配置后执行 `tacit sync` 验证常驻服务能否实际完成认证。
+- 配置完成后运行 `tacit sync` 验证常驻服务能否正常拉取与推送。
 
-**冲突与选边**：
-- 发生 rebase 冲突时自动同步暂停，按 `tacit status` 或整理报告给出的步骤在记忆仓库中 `pull --rebase`、解决冲突、继续 rebase，然后运行 `tacit sync` 恢复。
-- 远端历史不相关或刚恢复备份后同步暂停，需运行 `tacit sync --use-local`（以本机为准覆盖远端）或 `tacit sync --use-remote`（先自动做手动备份，再重置到远端并重建索引），均需先预览确认。
+**离线、手改与冲突处理**：
+- **离线容错**：远端不可达时 `memory/` 标为 `offline`，写入照常本地提交并记入 `state/journal-memory.json`，网络恢复后的下次同步自动推送。
+- **手改提交**：文件监听在 `memory/` 静默 5 秒后将手工编辑按文件逐个提交为 `manual: <path>` 并推送。
+- **自动重放与暂停**：拉取发生 rebase 冲突时，若可先干净重放手改提交，服务会把未推送的服务写入在远端之上重新执行（旧提交保留在 `refs/tacit/replayed` 以防意外丢失）；若手工编辑本身与远端冲突或仓库处于未完成 rebase/merge/游离 HEAD 状态，自动同步暂停并写入 `state/sync-<repo>-paused.txt`。此时在对应仓库中用原生 `git`（如 `git pull --rebase`）解决冲突后，运行 `tacit sync` 即可清除暂停并恢复同步。
 
-## 4. 日志、索引与定时提醒
+## 3. 原始对话采集
 
-- **服务日志**：写入 `TACIT_HOME/logs/tacit-YYYYMMDD.log`，仅 `tacit serve` 写入，按天一份保留 14 天。记录启动、工具调用（含 `recall` 查询词与耗时）、管理 API 变更请求、备份/恢复/同步结果与异常；不记录记忆正文、原话、提示词内容与密钥。
-- **重建索引**：派生索引损坏、更换嵌入模型或更换决策模型（清空整理判断缓存）后，执行 `tacit reindex`。
-- **定时提醒整理**：可通过 `tacit consolidation` 或本机 `GET /api/consolidation` 查询是否该整理。在 Web 仪表盘「索引与整理」卡片可一键复制给本机 Agent 的定时任务配置指令。
+- 服务启动后（当 `raw.scanMinutes > 0`）会立即触发一次后台采集，随后按 `raw.scanMinutes`（默认 60 分钟）定期扫描。
+- 手动验证与触发：
+  - `tacit raw scan --dry-run`：仅统计新增/更新会话数、活跃等待数与脱敏命中数，不改写 `raw/` 与 `state/transcripts.json`。
+  - `tacit raw scan`：立即执行采集、脱敏、单次 Git 提交、触发增量索引与后台推送。
+- `state/transcripts.json` 若损坏或被删除，下次扫描会自动全量重读，依托文件 SHA-256 校验保证内容未变的会话不会重复写盘或产生空提交。
+
+## 4. 日志、索引与仓库校验
+
+- **服务日志**：仅 `tacit serve` 写入 `TACIT_HOME/logs/tacit-YYYYMMDD.log`，保留 14 天，可通过 `GET /api/logs` 与 `GET /api/logs/{date}` 查看；绝不记录记忆正文、对话原文或模型密钥。
+- **重建索引**：派生索引 `cache/index.db` 损坏或更换嵌入模型导致向量维度变化时，执行 `tacit reindex`（后台自动补算全部向量）。
+- **离线格式检查**：运行 `tacit check [路径]` 可不启动服务直接检查 `memory/` 的页头、主线、`persona.md`、`candidates.md`、`[[slug]]` 死链、`supersedes` 目标及旧版遗留文件。
 
 ## 5. 排障速查
 
-通用退出码：`0` 成功，`1` 运行失败，`2` 用法错误，`3` 配置无效，`4` 服务未运行。
+CLI 退出码：`0` 成功，`1` 运行/服务端失败（含配置无效、服务未运行、写入拦截），`2` 命令行用法错误（如缺少参数或在交互终端漏传正文）。
 
-- **定位入口**：任何异常先跑 `tacit status`。
-- **配置报未知键**：检查 `config.yaml` 中的键名拼写，或移除已废弃的键后重启服务。
-- **忘记访问密码 / `serve` 因缺少密码拒绝启动**：先从 `config.yaml` 移除 `server.host` 并重启服务；本机调用 `DELETE /api/access-password` 或停服删除 `TACIT_HOME/access.json` 清除密码，重设后再恢复 `server.host`。
-- **辅助模型连不上**：执行 `tacit probe` 检查 `url`（完整请求地址）、`model`、`provider` 与密钥。修改环境变量后须重启终端与服务。
-- **客户端调用工具失败**：确认 `tacit serve` 正在运行，且在绑定后开启了新会话。
-- **提示词超限**：按报错指出的文件与超出字符数精简后重启。
+- **首要定位入口**：运行 `tacit status`，集中查看服务版本、双仓同步状态（含暂停原因）、待审候选数、模型配置、已采集会话数、客户端托管区块状态与额外监听告警。
+- **启动失败或配置报错**：检查 `config.yaml` 中是否遗漏必填的 `models.embedding` / `models.decision`、存在未知键，或多个客户端指向了同一 `contextFile`。修改配置后需重启 `tacit serve`。
+- **模型连通性排查**：执行 `tacit probe`（或 `tacit probe embedding` / `tacit probe decision`）验证 `url`、`model`、`provider` 与密钥。修改环境变量后须重启终端与服务。
+- **他机访问被拒（HTTP 403）**：确认已配置 `server.host`，且浏览器/客户端访问的 `Host` 为该监听 IP 或已加入 `server.allowedHosts`；注意 `PUT /api/config` 仅允许从本机回环发起。
+- **托管区块未更新**：检查目标上下文文件是否为合法 UTF-8，且 `<!-- tacit:begin ... -->` / `<!-- tacit:end -->` 成对未被破坏（服务日志会记录具体失败文件）。
 
 ## 6. 升级与发布
 
 ### 升级与校验
 
-升级不会影响 `~/.tacit` 数据目录。升级前请先停止当前运行的 `tacit serve`，完成后重新启动并执行 `tacit status` 核对版本。
+升级不会触碰 `~/.tacit` 数据目录。升级前请先停止当前运行的 `tacit serve`，替换完成后重启并执行 `tacit status` 核对版本。
 
 - **Homebrew（macOS / Linux）**：`brew upgrade kearril/tap/tacit`
 - **Scoop（Windows）**：`scoop update tacit`
-- **手动下载发行包**：先校验下载文件（另可用 `gh attestation verify <发行包> --repo kearril/tacit-memory` 验证构建来源），再**清空安装目录**（避免残留旧版文件）并解压新版发行包：
+- **手动下载发行包**：先校验 SHA-256（另可用 `gh attestation verify <发行包> --repo kearril/tacit-memory` 验证构建来源），再**清空安装目录**后解压新版：
 
 ```bash
 sha256sum -c tacit-<版本>-<平台>.<扩展名>.sha256        # Linux / Git Bash
@@ -85,17 +81,17 @@ shasum -a 256 -c tacit-<版本>-osx-arm64.tar.gz.sha256   # macOS
 
 ### 本地打包与源码构建
 
-版本号由带 `v` 前缀的 Git tag 推导（需完整 Git 历史）。本机打包自包含发行包需要 .NET 11 SDK、Bun、`jq` 与 bash，并在目标平台本机执行（macOS 仅在原生构建时生成 ad-hoc 签名）：
+版本号由带 `v` 前缀的 Git tag 推导（需完整 Git 历史）。打包自包含裁剪发行包需 .NET 11 SDK、`jq` 与 bash，并在目标平台本机执行：
 
 ```bash
 build/package.sh <win-x64|osx-arm64|linux-x64> <输出目录>
 build/smoke.sh <输出目录>/tacit
 ```
 
-若仅从源码发布依赖框架版本（需预装 ASP.NET Core 11 运行时）：
+仅从源码发布依赖框架版本（需预装 ASP.NET Core 11 运行时）：
 
 ```bash
 dotnet publish src/TacitMemory.Cli -c Release -o <输出目录>
 ```
 
-不需要 Web 界面时可加 `/p:TacitSkipWebBuild=true`（跳过 Bun 构建，访问 `/ui` 将提示未构建）。推送 `v*` tag 至 GitHub 时，发布工作流会自动在三平台完成测试、打包、冒烟、来源证明并截取 `CHANGELOG.md` 对应章节创建 Release；正式版 tag（不含 `-` 预发布后缀）还会自动更新 Homebrew tap 与 Scoop bucket。
+不需要构建 Web 资源时可加 `/p:TacitSkipWebBuild=true`。推送 `v*` tag 至 GitHub 时，发布工作流会在三平台自动完成测试、打包、冒烟、来源证明并截取 `CHANGELOG.md` 对应章节创建 Release；正式版 tag（不含 `-` 预发布后缀）还会自动更新 Homebrew tap 与 Scoop bucket。
