@@ -34,22 +34,17 @@ internal sealed class ModelProbe
         return results;
     }
 
-    /// <summary>Probes the v2 models: the embedding model and the decision model, as config.yaml names them.</summary>
-    public static async Task<IReadOnlyList<ProbeResult>> RunAsync(
-        Settings.TacitSettings settings, IReadOnlyList<ModelRole> roles, TimeProvider time, CancellationToken cancellationToken)
+    /// <summary>Probes the v2 models: the embedding model, then the decision model.</summary>
+    public static async Task<IReadOnlyList<ProbeResult>> RunAsync(Settings.TacitSettings settings, TimeProvider time, CancellationToken cancellationToken)
     {
         using var httpClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         var probe = new ModelProbe(httpClient, time,
             new[] { settings.Embedding.ApiKey, settings.Decision.ApiKey }.OfType<SecretValue>().Select(secret => secret.Value).ToList());
-        var results = new List<ProbeResult>(roles.Count);
-        foreach (var role in roles)
-            results.Add(role switch
-            {
-                ModelRole.Embedding => await EmbeddingModel.ProbeAsync(probe, settings.Embedding, cancellationToken),
-                ModelRole.Decision => await SystemOneDecisionModel.ProbeAsync(probe, settings.Decision, cancellationToken),
-                _ => new ProbeResult(role, ProbeOutcome.Unconfigured, null, null, null, TimeSpan.Zero),
-            });
-        return results;
+        return
+        [
+            await EmbeddingModel.ProbeAsync(probe, settings.Embedding, cancellationToken),
+            await SystemOneDecisionModel.ProbeAsync(probe, settings.Decision, cancellationToken),
+        ];
     }
 
     public async Task<ProbeResult> SendAsync<T>(

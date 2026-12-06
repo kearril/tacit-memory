@@ -66,7 +66,7 @@ internal sealed class TacitService : IAsyncDisposable
         Writes = new MemoryWrites(settings.MemoryPath, settings.Machine.Name, time, Index, new Gatekeeper(Index, embed, decide),
             new WriteHooks((write, ct) => Memory.WriteAsync(write, ct), OnCommitted));
         Search = new MemorySearch(Index, embed, decide, settings.AbstainThreshold);
-        Reads = new MemoryReads(settings.MemoryPath, settings.RawPath, settings.Machine.Name);
+        Reads = new MemoryReads(settings.MemoryPath, settings.RawPath, settings.Machine.Name, settings.Clients.Select(client => client.Name).ToList());
 
         _vectors = new Background("Embedding", logger, () => Index.FillVectorsAsync(embed.Invoke, _stopping.Token));
         _memoryChanged = new Background("Refreshing after a change to memory/", logger, OnMemoryChangedAsync);
@@ -91,6 +91,9 @@ internal sealed class TacitService : IAsyncDisposable
 
     public MemoryReads Reads { get; }
 
+    /// <summary>Why the extra address config.yaml names is not listened on, when it is not; the host sets it.</summary>
+    public string? ListenerProblem { get; set; }
+
     /// <summary>How many results a search returns when it does not say.</summary>
     public int TopK => _settings.TopK;
 
@@ -107,7 +110,8 @@ internal sealed class TacitService : IAsyncDisposable
             new ModelStatus(_settings.Decision.Url.ToString(), _settings.Decision.Model, _settings.Decision.ApiKey?.Source),
             Directory.Exists(transcripts) ? Directory.EnumerateFiles(transcripts, "*.jsonl", SearchOption.AllDirectories).Count() : 0,
             _settings.Clients.Select(client => new ClientStatus(
-                client.Name, client.ContextFile, HasBlock(client.ContextFile), client is { SessionsDir: not null, Format: not null })).ToList());
+                client.Name, client.ContextFile, HasBlock(client.ContextFile), client is { SessionsDir: not null, Format: not null })).ToList(),
+            ListenerProblem);
     }
 
     /// <summary>Indexes everything again from the files, then fills missing vectors in the background.</summary>

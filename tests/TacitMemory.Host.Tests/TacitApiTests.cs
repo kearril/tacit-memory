@@ -14,9 +14,8 @@ using TacitMemory.Host.Api;
 
 namespace TacitMemory.Host.Tests;
 
-public sealed class TacitApiTests : IAsyncLifetime
+public abstract class TacitApiTestBase : IAsyncLifetime
 {
-    private const string UpdateVariable = "TACIT_UPDATE_OPENAPI";
     private const string Config = """
         machine:
           name: workstation
@@ -31,15 +30,18 @@ public sealed class TacitApiTests : IAsyncLifetime
         clients:
           - name: claude
             contextFile: ~/CLAUDE.md
+          - name: agy
+            contextFile: ~/GEMINI.md
         """;
 
-    private readonly TestHome _home = new();
-    private readonly HttpClient _local = PeerClients.Local();
-    private readonly HttpClient _remote = PeerClients.Remote();
-    private TacitService _service = null!;
-    private TacitHost _host = null!;
+    private protected readonly TestHome _home = new();
+    private protected readonly HttpClient _local = PeerClients.Local();
+    private protected readonly HttpClient _remote = PeerClients.Remote();
+    private protected readonly ReleaseDouble _releases = new();
+    private protected TacitService _service = null!;
+    private protected TacitHost _host = null!;
 
-    private TacitOptions Options => new() { TacitHome = _home.TacitHome, UserHome = _home.UserHome, HostName = "workstation" };
+    private protected TacitOptions Options => new() { TacitHome = _home.TacitHome, UserHome = _home.UserHome, HostName = "workstation", LatestReleaseAddress = _releases.Address };
 
     private string Memory => Path.Combine(_home.TacitHome, "memory");
 
@@ -52,7 +54,7 @@ public sealed class TacitApiTests : IAsyncLifetime
             Directory.CreateDirectory(repo);
             TestHome.Git(repo, "init", "-q", "-b", "main");
         }
-        File.WriteAllText(Path.Combine(Memory, "persona.md"), "## Must\n- Answer in English.\n\n## Domain: linux\nTrigger: when working on Linux boxes\n\n### Must\n- {workstation} Use apt.\n- {server-box} Use dnf.\n- {omp} Keep output short.\n");
+        File.WriteAllText(Path.Combine(Memory, "persona.md"), "## Must\n- Answer in English.\n\n## Domain: linux\nTrigger: when working on Linux boxes\n\n### Must\n- {workstation} Use apt.\n- {server-box} Use dnf.\n- {omp} Keep output short.\n- {agy} Use the browser.\n");
         var session = Path.Combine(Raw, "workstation", "claude", "2026-10", "s1.jsonl");
         Directory.CreateDirectory(Path.GetDirectoryName(session)!);
         File.WriteAllText(session, string.Join('\n', Enumerable.Range(1, 60).Select(n => $$"""{"ts":"2026-10-30T09:{{n % 60:00}}:00Z","role":"user","text":"line {{n}}"}""")) + "\n");
@@ -77,30 +79,34 @@ public sealed class TacitApiTests : IAsyncLifetime
         await _service.DisposeAsync();
         _local.Dispose();
         _remote.Dispose();
+        _releases.Dispose();
         _home.Dispose();
     }
 
-    private Uri Url(string path) => new(_host.Endpoint, path);
+    private protected Uri Url(string path) => new(_host.Endpoint, path);
 
-    private static StringContent Json(object body) =>
+    private protected static StringContent Json(object body) =>
         new(JsonSerializer.Serialize(body, new JsonSerializerOptions(JsonSerializerDefaults.Web)), Encoding.UTF8, "application/json");
 
-    private static async Task<JsonNode> Node(HttpResponseMessage response) => JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+    private protected static async Task<JsonNode> Node(HttpResponseMessage response) => JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
 
-    private async Task<JsonNode> GetAsync(string path)
+    private protected async Task<JsonNode> GetAsync(string path)
     {
         using var response = await _local.GetAsync(Url(path));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return await Node(response);
     }
 
-    private async Task<(HttpStatusCode Status, JsonNode Body)> SendAsync(HttpMethod method, string path, object body, HttpClient? client = null)
+    private protected async Task<(HttpStatusCode Status, JsonNode Body)> SendAsync(HttpMethod method, string path, object body, HttpClient? client = null)
     {
         using var request = new HttpRequestMessage(method, Url(path)) { Content = Json(body) };
         using var response = await (client ?? _local).SendAsync(request);
         return (response.StatusCode, await Node(response));
     }
+}
 
+public sealed class TacitApiTests : TacitApiTestBase
+{
     [Fact]
     public async Task Status_answers_without_a_login_from_another_device()
     {
@@ -190,10 +196,10 @@ public sealed class TacitApiTests : IAsyncLifetime
         Assert.Contains("always use X", (await GetAsync("/api/persona"))["text"]!.GetValue<string>(), StringComparison.Ordinal);
 
         static string[] Rules(JsonNode view) => view["sections"]![0]!["rules"]!.AsArray().Select(rule => rule!.GetValue<string>()).ToArray();
-        Assert.Equal(["Use apt.", "{omp} Keep output short."], Rules(await GetAsync("/api/rules/linux")));
+        Assert.Equal(["Use apt.", "{omp} Keep output short.", "{agy} Use the browser."], Rules(await GetAsync("/api/rules/linux")));
         Assert.Equal(["Use apt.", "Keep output short."], Rules(await GetAsync("/api/rules/linux?client=omp")));
         Assert.Equal(["Use apt."], Rules(await GetAsync("/api/rules/linux?client=claude")));
-        Assert.Equal(3, Rules(await GetAsync("/api/rules/linux?all=true")).Length);
+        Assert.Equal(4, Rules(await GetAsync("/api/rules/linux?all=true")).Length);
         Assert.Equal("linux", (await GetAsync("/api/rules"))["domains"]![0]!["domain"]!.GetValue<string>());
     }
 
@@ -260,6 +266,78 @@ public sealed class TacitApiTests : IAsyncLifetime
         var reindex = await SendAsync(HttpMethod.Post, "/api/reindex", new { });
         Assert.Equal(1, reindex.Body["transcripts"]!.GetValue<int>());
     }
+
+
+    [Fact]
+    public async Task A_page_rebinding_its_name_to_this_address_is_refused_from_another_device()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url("/api/status"));
+        request.Headers.Host = "evil.example:" + _host.Endpoint.Port;
+        request.Headers.TryAddWithoutValidation("Origin", "http://evil.example:" + _host.Endpoint.Port);
+        using var response = await _remote.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_body_without_a_required_field_is_a_bad_request()
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(HttpMethod.Post, "/api/search", new { })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(HttpMethod.Post, "/api/workstreams/app/log", new { })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(HttpMethod.Post, "/api/candidates/approve", new { })).Status);
+    }
+
+    [Fact]
+    public async Task Supersede_deprecates_the_old_page_and_reject_drops_a_candidate()
+    {
+        await SendAsync(HttpMethod.Post, "/api/pages", new { slug = "old", type = "decision", title = "Old", body = "Use Redis.", force = true });
+
+        var superseded = await SendAsync(HttpMethod.Post, "/api/pages/old/supersede", new { slug = "new", type = "decision", title = "New", body = "Use Valkey." });
+
+        Assert.Equal(HttpStatusCode.OK, superseded.Status);
+        Assert.Equal(["new"], (await GetAsync("/api/pages"))["pages"]!.AsArray().Select(page => page!["slug"]!.GetValue<string>()));
+        Assert.Equal(2, (await GetAsync("/api/pages?deprecated=true"))["pages"]!.AsArray().Count);
+
+        await SendAsync(HttpMethod.Post, "/api/rules", new { section = "must", body = "never push to main", force = true });
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/candidates/reject", new { numbers = new[] { 1 } })).Status);
+        Assert.Empty((await GetAsync("/api/candidates"))["candidates"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task Update_check_answers_with_the_latest_release()
+    {
+        _releases.Latest("v9.1.0");
+
+        Assert.Equal("9.1.0", (await GetAsync("/api/update-check"))["latestVersion"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("../../etc/x/y")]
+    [InlineData("a/b/c/..")]
+    [InlineData("a\\..\\../b/c/d")]
+    [InlineData("C:\\Users/u/.claude/s")]
+    public async Task Transcript_ids_cannot_leave_raw(string id)
+    {
+        using var response = await _local.GetAsync(Url("/api/raw/lines?id=" + Uri.EscapeDataString(id)));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_extra_address_that_cannot_be_listened_on_leaves_loopback_serving()
+    {
+        await using var host = await TacitHost.TryStartAsync(_service, Options, 0, IPAddress.Parse("192.0.2.123"), NullLoggerProvider.Instance, PeerClients.OnlyLoopbackIsLocal);
+
+        Assert.NotNull(host);
+        using var response = await _local.GetAsync(new Uri(host.Endpoint, "/api/status"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("192.0.2.123", (await Node(response))["listener"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+}
+
+public sealed class OpenApiTests : TacitApiTestBase
+{
+    private const string UpdateVariable = "TACIT_UPDATE_OPENAPI";
 
     [Fact]
     public async Task The_document_matches_the_snapshot_and_has_no_v1_routes()

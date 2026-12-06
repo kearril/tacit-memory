@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Hosting;
@@ -19,11 +20,13 @@ internal sealed class TacitHost : IAsyncDisposable
 {
     private readonly WebApplication _app;
     private readonly ReleaseCheck _releases;
+    private readonly ILogger _logger;
 
-    private TacitHost(WebApplication app, ReleaseCheck releases, Uri endpoint)
+    private TacitHost(WebApplication app, ReleaseCheck releases, ILogger logger, Uri endpoint)
     {
         _app = app;
         _releases = releases;
+        _logger = logger;
         Endpoint = endpoint;
     }
 
@@ -39,13 +42,53 @@ internal sealed class TacitHost : IAsyncDisposable
         TacitService service, TacitOptions options, int port, IPAddress? extra, ILoggerProvider logs, Func<IPAddress?, bool> isLocal,
         CancellationToken cancellationToken = default)
     {
+        // Both listeners share one port, so a port 0 is picked here, before either is bound.
+        if (extra is not null && port == 0)
+            port = FreePort();
+        // Loopback is always listened on: a port taken there means another service runs.
+        if (port != 0 && Bind(IPAddress.Loopback, port) is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse })
+            return null;
+
+        // Elsewhere 0.0.0.0 covers loopback and cannot share its port with 127.0.0.1, so it stands alone. Windows allows both.
+        var loopback = !(extra is not null && extra.Equals(IPAddress.Any) && !OperatingSystem.IsWindows());
+        try
+        {
+            return await StartOnAsync(service, options, port, loopback, extra, logs, isLocal, cancellationToken);
+        }
+        catch (Exception e) when (extra is not null && e is IOException or SocketException)
+        {
+            // The extra address is down (Tailscale not up yet) or taken: the service still runs on loopback, and says why.
+            service.ListenerProblem = $"Could not listen on {extra}:{port} ({(e.InnerException ?? e).Message}); serving on 127.0.0.1 only.";
+        }
+        catch (IOException e) when (e.InnerException is AddressInUseException)
+        {
+            return null;
+        }
+
+        try
+        {
+            var host = await StartOnAsync(service, options, port, loopback: true, extra: null, logs, isLocal, cancellationToken);
+            host._logger.LogWarning("{Problem}", service.ListenerProblem);
+            return host;
+        }
+        catch (IOException e) when (e.InnerException is AddressInUseException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task<TacitHost> StartOnAsync(
+        TacitService service, TacitOptions options, int port, bool loopback, IPAddress? extra, ILoggerProvider logs, Func<IPAddress?, bool> isLocal,
+        CancellationToken cancellationToken)
+    {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         builder.Logging.AddProvider(logs);
         builder.Logging.AddFilter("Microsoft.Extensions.Hosting", LogLevel.None);
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
-            kestrel.Listen(IPAddress.Loopback, port);
+            if (loopback)
+                kestrel.Listen(IPAddress.Loopback, port);
             if (extra is not null)
                 kestrel.Listen(extra, port);
         });
@@ -58,19 +101,48 @@ internal sealed class TacitHost : IAsyncDisposable
         {
             await app.StartAsync(cancellationToken);
         }
-        catch (Exception e)
+        catch
         {
             releases.Dispose();
             await app.DisposeAsync();
-            if (e is IOException { InnerException: AddressInUseException })
-                return null;
             throw;
         }
 
         if (extra is not null)
             logger.LogWarning("Also listening on {Address}:{Port}, without a login: anyone who can reach that address can read and write this memory.", extra, port);
         var bound = new Uri(app.Urls.First()).Port;
-        return new TacitHost(app, releases, new Uri($"http://127.0.0.1:{bound}/"));
+        return new TacitHost(app, releases, logger, new Uri($"http://127.0.0.1:{bound}/"));
+    }
+
+    private static SocketException? Bind(IPAddress address, int port)
+    {
+        try
+        {
+            using var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+            // Off Windows a port left in TIME_WAIT by an earlier run is bound again, not reported as taken.
+            if (!OperatingSystem.IsWindows())
+                socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+            socket.Bind(new IPEndPoint(address, port));
+            return null;
+        }
+        catch (SocketException e)
+        {
+            return e;
+        }
+    }
+
+    private static int FreePort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            return ((IPEndPoint)listener.LocalEndpoint).Port;
+        }
+        finally
+        {
+            listener.Stop();
+        }
     }
 
     internal static bool IsLoopback(IPAddress? peer) =>

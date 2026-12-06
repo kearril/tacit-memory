@@ -83,13 +83,14 @@ internal sealed class SearchIndex : IDisposable
     }
 
     /// <summary>
-    /// Indexes every page and transcript from scratch; vectors are kept, since they belong to chunk text, not to a
-    /// source. Returns how many pages and transcripts are indexed.
+    /// Indexes every page and transcript again from its file, one source at a time, so a search meanwhile sees each
+    /// source whole, old or new. Vectors are kept, since they belong to chunk text. Returns how many pages and
+    /// transcripts are indexed.
     /// </summary>
     public (int Pages, int Transcripts) Rebuild()
     {
         lock (_gate)
-            _connection.Execute("DELETE FROM sources; DELETE FROM chunks; DELETE FROM chunks_fts; DELETE FROM links;");
+            _connection.Execute("UPDATE sources SET hash = ''");
         SyncAll();
         lock (_gate)
             return (

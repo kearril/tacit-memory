@@ -495,6 +495,16 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal Server Error",
             "content": {
@@ -930,6 +940,16 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -3457,7 +3477,8 @@
           "embedding",
           "decision",
           "transcripts",
-          "clients"
+          "clients",
+          "listener"
         ],
         "type": "object",
         "properties": {
@@ -3501,6 +3522,12 @@
             "items": {
               "$ref": "#/components/schemas/ClientStatus"
             }
+          },
+          "listener": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

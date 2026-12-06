@@ -29,7 +29,7 @@ internal sealed record RawLines(string Id, int From, int To, int Total, IReadOnl
 /// What the CLI and the API read from memory/ and raw/: straight from the files, which are the source of truth, so a
 /// read never waits for a write.
 /// </summary>
-internal sealed class MemoryReads(string memoryPath, string rawPath, string machine)
+internal sealed partial class MemoryReads(string memoryPath, string rawPath, string machine, IReadOnlyCollection<string> clients)
 {
     public const int DefaultRawLimit = 50;
 
@@ -40,8 +40,8 @@ internal sealed class MemoryReads(string memoryPath, string rawPath, string mach
             return [];
         return Directory.EnumerateFiles(folder, "*.md")
             .Select(path => (Slug: Path.GetFileNameWithoutExtension(path), Text: Load(path)))
-            .Where(file => Markdown.IsSlug(file.Slug) && file.Text is not null)
-            .Select(file => (file.Slug, Page: PageText.Parse(file.Text ?? "")))
+            .Where(file => Markdown.IsSlug(file.Slug))
+            .SelectMany(file => file.Text is { } text ? [(file.Slug, Page: PageText.Parse(text))] : Array.Empty<(string Slug, PageText Page)>())
             .Where(file => (deprecated || !file.Page.Deprecated)
                 && (tag is null || file.Page.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase))
                 && (type is null || file.Page.Type == type))
@@ -70,8 +70,8 @@ internal sealed class MemoryReads(string memoryPath, string rawPath, string mach
             return [];
         return Directory.EnumerateFiles(folder, "*.md")
             .Select(path => (Name: Path.GetFileNameWithoutExtension(path), Text: Load(path)))
-            .Where(file => Markdown.IsSlug(file.Name) && file.Text is not null)
-            .Select(file => (file.Name, Workstream: WorkstreamText.Parse(file.Text ?? "")))
+            .Where(file => Markdown.IsSlug(file.Name))
+            .SelectMany(file => file.Text is { } text ? [(file.Name, Workstream: WorkstreamText.Parse(text))] : Array.Empty<(string Name, WorkstreamText Workstream)>())
             .Select(file => new WorkstreamItem(file.Name, file.Workstream.Status ?? "active", file.Workstream.Summary))
             .Where(item => status is null || item.Status == status)
             .OrderBy(item => item.Name, StringComparer.Ordinal)
@@ -106,7 +106,7 @@ internal sealed class MemoryReads(string memoryPath, string rawPath, string mach
             bool Here(string tag) => tag.Equals(machine, StringComparison.OrdinalIgnoreCase);
             if (rule.Tags.Clauses.All(clause => clause.Any(Here)))
                 return rule.Text;
-            return rule.Tags.Clauses.All(clause => clause.Any(tag => Here(tag) || ClientTags.Contains(tag))) ? $"{rule.Tags} {rule.Text}" : null;
+            return rule.Tags.Clauses.All(clause => clause.Any(tag => Here(tag) || IsClient(tag))) ? $"{rule.Tags} {rule.Text}" : null;
         }
 
         var sections = found.Sections
@@ -121,7 +121,7 @@ internal sealed class MemoryReads(string memoryPath, string rawPath, string mach
         var path = Path.Combine(memoryPath, "candidates.md");
         if (!File.Exists(path))
             return [];
-        return Load(path) is { } text
+        return TextFile.Read(path)?.Text is { } text
             ? CandidateList.Parse(text).Items.Select(item => new CandidateItem(item.Number, item.Section, item.Domain, item.Trigger, item.Tags?.ToString(), item.Text)).ToList()
             : null;
     }
@@ -135,11 +135,7 @@ internal sealed class MemoryReads(string memoryPath, string rawPath, string mach
             .Where(relative => !relative.StartsWith(".git/", StringComparison.Ordinal) && relative.Count(c => c == '/') == 3)
             .Select(relative => (Id: relative[..^".jsonl".Length], Parts: relative.Split('/')))
             .Where(file => (machineName is null || file.Parts[0] == machineName) && (client is null || file.Parts[1] == client) && (month is null || file.Parts[2] == month))
-            .Select(file =>
-            {
-                var lines = ReadLines(file.Id) ?? [];
-                return new RawItem(file.Id, lines.Length > 0 ? Started(lines[0]) : null, lines.Length);
-            })
+            .Select(file => Summary(file.Id))
             .OrderBy(item => item.Id, StringComparer.Ordinal)
             .ToList();
     }
@@ -163,7 +159,8 @@ internal sealed class MemoryReads(string memoryPath, string rawPath, string mach
             }
         }
 
-        if (bare.Count(c => c == '/') != 3 || bare.Split('/').Any(part => part.Length == 0 || part is "." or ".."))
+        // Four plain names: no drive, separator or dot segment can lead outside raw/.
+        if (bare.Split('/') is not { Length: 4 } parts || !parts.All(part => RawName().IsMatch(part)))
             return null;
         if (ReadLines(bare) is not { } lines)
             return null;
@@ -173,7 +170,29 @@ internal sealed class MemoryReads(string memoryPath, string rawPath, string mach
         return new RawLines(bare, first, first + shown.Count - 1, lines.Length, shown);
     }
 
-    private static readonly string[] ClientTags = [Transcripts.SessionFormats.Claude, Transcripts.SessionFormats.Omp, Transcripts.SessionFormats.Antigravity];
+    private static readonly string[] KnownClients = [Transcripts.SessionFormats.Claude, Transcripts.SessionFormats.Omp, Transcripts.SessionFormats.Antigravity, "agy"];
+
+    private bool IsClient(string tag) =>
+        KnownClients.Contains(tag, StringComparer.OrdinalIgnoreCase) || clients.Contains(tag, StringComparer.OrdinalIgnoreCase);
+
+    // Counted as the file streams by, so a list of long transcripts does not hold them in memory.
+    private RawItem Summary(string id)
+    {
+        using var reader = new StreamReader(new FileStream(Path.Combine(rawPath, id + ".jsonl"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        string? first = null;
+        var count = 0;
+        while (reader.ReadLine() is { } line)
+        {
+            if (line.Length == 0)
+                continue;
+            first ??= line;
+            count++;
+        }
+        return new RawItem(id, first is null ? null : Started(first), count);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9_][A-Za-z0-9._-]*$")]
+    private static partial System.Text.RegularExpressions.Regex RawName();
 
     // Null when the file is missing or not valid UTF-8: a read shows what it can.
     private static string? Load(string path) => File.Exists(path) ? TextFile.Read(path)?.Text : null;

@@ -96,6 +96,9 @@ internal static class TacitApi
         options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
         options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
         options.NumberHandling = JsonNumberHandling.Strict;
+        // A body without a required field, or with null where the contract has none, is a bad request, not a null.
+        options.RespectRequiredConstructorParameters = true;
+        options.RespectNullableAnnotations = true;
     }
 
     private static JsonSerializerOptions CreateJson()
@@ -169,7 +172,7 @@ internal static class TacitApi
 
         api.MapGet("/status", () => Reply(service.Status())).Produces<TacitStatus>().Errors();
         api.MapPost("/probe", async Task<IResult> (HttpContext context) =>
-            Reply(new ProbeReply(await ModelProbe.RunAsync(SettingsLoader.Load(options), [ModelRole.Embedding, ModelRole.Decision], options.Time, context.RequestAborted))))
+            Reply(new ProbeReply(await ModelProbe.RunAsync(SettingsLoader.Load(options), options.Time, context.RequestAborted))))
             .Produces<ProbeReply>().Errors(StatusCodes.Status409Conflict, StatusCodes.Status415UnsupportedMediaType);
         api.MapPost("/reindex", () =>
         {
@@ -204,7 +207,7 @@ internal static class TacitApi
         {
             context.Response.Headers.CacheControl = "no-store";
             return Reply(ConfigText.Read(options));
-        }).Produces<ConfigDocument>().Errors();
+        }).Produces<ConfigDocument>().Errors(StatusCodes.Status409Conflict);
         api.MapPut("/config", async Task<IResult> (HttpContext context) =>
         {
             if (!isLocal(context.Connection.RemoteIpAddress))
@@ -240,7 +243,7 @@ internal static class TacitApi
             return Written(await writes.AddRuleAsync(rule, body.Confirmed, body.Force, body.ConfirmNoSecret, context.RequestAborted));
         }).Accepts<RuleBody>("application/json").WritesProduce();
         api.MapGet("/candidates", () => Reply(new CandidatesReply(reads.Candidates() ?? throw new TacitException(TacitError.FileNotUtf8, "candidates.md is not valid UTF-8."))))
-            .Produces<CandidatesReply>().Errors();
+            .Produces<CandidatesReply>().Errors(StatusCodes.Status409Conflict);
         api.MapPost("/candidates/approve", async Task<IResult> (HttpContext context) =>
             Written(await writes.ApproveAsync((await Body<NumbersBody>(context)).Numbers, context.RequestAborted)))
             .Accepts<NumbersBody>("application/json").WritesProduce();
@@ -364,13 +367,28 @@ internal static class TacitApi
         if (context.Request.Headers.TryGetValue("Origin", out var origin)
             && !string.Equals(origin.ToString(), $"{context.Request.Scheme}://{context.Request.Headers.Host}", StringComparison.OrdinalIgnoreCase))
             return (TacitError.ApiOriginRefused, "Requests from another origin are refused.", StatusCodes.Status403Forbidden);
-        if (local && !LoopbackHost.IsMatch(context.Request.Headers.Host.ToString()))
+        var host = context.Request.Headers.Host.ToString();
+        if (local && !LoopbackHost.IsMatch(host))
             return (TacitError.ApiHostRefused, "A local request must name 127.0.0.1, localhost or [::1] as its host.", StatusCodes.Status403Forbidden);
+        // From another device, a page that rebinds its own name to this address would pass the origin check: the host
+        // must be the address the request came in on.
+        if (!local && !NamesAddress(host, context.Connection.LocalIpAddress))
+            return (TacitError.ApiHostRefused, "A request from another device must name this service's IP address as its host.", StatusCodes.Status403Forbidden);
         var method = context.Request.Method;
         if ((HttpMethods.IsPost(method) || HttpMethods.IsPut(method))
             && context.Request.ContentType?.Split(';')[0].Trim().Equals("application/json", StringComparison.OrdinalIgnoreCase) != true)
             return (TacitError.ApiContentTypeRefused, "Writes must send application/json.", StatusCodes.Status415UnsupportedMediaType);
         return null;
+    }
+
+    private static bool NamesAddress(string host, IPAddress? local)
+    {
+        if (local is null)
+            return false;
+        var name = !host.StartsWith('[') ? host.Split(':')[0]
+            : host.IndexOf(']', StringComparison.Ordinal) is > 0 and var end ? host[1..end] : "";
+        var bound = local.IsIPv4MappedToIPv6 ? local.MapToIPv4() : local;
+        return IPAddress.TryParse(name, out var named) && named.Equals(bound);
     }
 
     private static int StatusOf(TacitError error) => error switch

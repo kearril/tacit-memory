@@ -17,4 +17,5 @@ internal sealed record TacitStatus(
     ModelStatus Embedding,
     ModelStatus Decision,
     int Transcripts,
-    IReadOnlyList<ClientStatus> Clients);
+    IReadOnlyList<ClientStatus> Clients,
+    string? Listener);
