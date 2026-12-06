@@ -60,7 +60,7 @@ internal sealed class TranscriptCollector(
                         .Select(entry => Masked(entry, ref hits))
                         .ToList();
                 }
-                catch (IOException exception)
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
                     logger.LogWarning(exception, "Skipped session {Source}: it could not be read.", session.Path);
                     continue;
@@ -95,7 +95,7 @@ internal sealed class TranscriptCollector(
             return new TranscriptScan(added, updated, waiting, redactions);
 
         // Committing first means a failed commit leaves the marks behind, so the next run reads the sessions again.
-        await CommitAsync(added, updated, cancellationToken);
+        await CommitAsync(cancellationToken);
         SaveMarks(marks);
         return new TranscriptScan(added, updated, waiting, redactions);
     }
@@ -124,19 +124,19 @@ internal sealed class TranscriptCollector(
     }
 
     // Stages the machine's whole folder, so files left uncommitted by a failed run are committed by the next one.
-    private async Task CommitAsync(int added, int updated, CancellationToken cancellationToken)
+    private async Task CommitAsync(CancellationToken cancellationToken)
     {
         var git = new GitCli(rawPath, MemoryLanguage.En);
         if (!git.IsRepositoryRoot() || !Directory.Exists(Path.Combine(rawPath, machine)))
             return;
         await git.RunAsync(cancellationToken, "add", "-A", "--", machine);
-        if ((await git.TryRunAsync(cancellationToken, "diff", "--cached", "--quiet")).ExitCode == 0)
+        if ((await git.TryRunAsync(cancellationToken, "diff", "--cached", "--quiet", "--", machine)).ExitCode == 0)
             return;
-        await git.RunAsync(cancellationToken, "commit", "--quiet", "-m", $"raw: {machine} +{added} ~{updated} sessions");
+        await git.RunAsync(cancellationToken, "commit", "--quiet", "-m", $"raw: capture sessions on {machine}", "--", machine);
     }
 
     // Shared read access, so a client still writing its session file is not blocked.
-    private static string[] Lines(string path) => Encoding.UTF8.GetString(TextFile.ReadSharedBytes(path)).Split('\n');
+    private static string[] Lines(string path) => Encoding.UTF8.GetString(TextFile.ReadSharedBytes(path)).TrimStart('\uFEFF').Split('\n');
 
     private static string Sha256(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
@@ -171,7 +171,7 @@ internal sealed class TranscriptCollector(
         }
         catch (JsonException exception)
         {
-            // Losing the marks costs one full re-read; content hashes keep it from writing or committing anything twice.
+            // Losing the marks costs one full re-read; content hashes keep unchanged sessions from being written again.
             logger.LogWarning(exception, "The capture state {Path} is unreadable; every session is read again.", StatePath);
             return new Dictionary<string, TranscriptMark>(StringComparer.Ordinal);
         }

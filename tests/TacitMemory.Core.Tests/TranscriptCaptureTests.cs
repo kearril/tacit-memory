@@ -287,6 +287,32 @@ public sealed class TranscriptCaptureTests : IDisposable
     }
 
     [Fact]
+    public async Task Capture_commits_only_its_own_folder()
+    {
+        File.WriteAllText(Path.Combine(Raw, "notes.md"), "mine\n");
+        TestHome.Git(Raw, "add", "notes.md");
+        WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeSession());
+
+        await ScanAsync();
+
+        Assert.Equal("workstation/claude/2026-10/0f3c2a.jsonl", TestHome.Git(Raw, "show", "--name-only", "--format=", "HEAD").Trim());
+        Assert.Equal("A  notes.md", TestHome.Git(Raw, "status", "--porcelain").Trim());
+    }
+
+    [Fact]
+    public async Task Session_file_with_a_bom_keeps_its_first_line()
+    {
+        var path = Path.Combine(Sessions("claude"), "my-app", "0f3c2a.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, ClaudeLine("user", "\"First\"") + "\n", new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        File.SetLastWriteTimeUtc(path, _clock.GetUtcNow().UtcDateTime.AddMinutes(-10));
+
+        await ScanAsync();
+
+        Assert.Contains("First", Captured(RawFiles()[0]), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Unreadable_state_reads_every_session_again_without_new_commits()
     {
         WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeSession());
@@ -320,6 +346,15 @@ public sealed class TranscriptCaptureTests : IDisposable
     [InlineData("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U", "jwt [REDACTED]")]
     [InlineData("DB_PASSWORD=hunter2!", "DB_PASSWORD=[REDACTED]")]
     [InlineData("\"api_key\": \"abc123def456\"", "\"api_key\": \"[REDACTED]\"")]
+    [InlineData("DB_PASSWORD=supersecret", "DB_PASSWORD=[REDACTED]")]
+    [InlineData("password: letmein", "password: [REDACTED]")]
+    [InlineData("password=my.secret.pass", "password=[REDACTED]")]
+    [InlineData("PASSWORD=Pa(ss)w0rd!", "PASSWORD=[REDACTED]")]
+    [InlineData("connect(password=abc123)", "connect(password=[REDACTED])")]
+    [InlineData("secret_key = 'abcd1234'", "secret_key = '[REDACTED]'")]
+    [InlineData("Authorization: Basic dXNlcjpwYXNz", "Authorization: Basic [REDACTED]")]
+    [InlineData("authorization: bearer abcdefabcdefabcdefabcdef", "authorization: bearer [REDACTED]")]
+    [InlineData("curl -H \"Authorization: Bearer abcdefghijklmnopqrstuvwxyzabcdef\"", "curl -H \"Authorization: Bearer [REDACTED]\"")]
     [InlineData("export AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY", "export AWS_SECRET_ACCESS_KEY=[REDACTED]")]
     [InlineData("curl -H 'x-api-key: 0a1b2c3d4e5f'", "curl -H 'x-api-key: [REDACTED]'")]
     [InlineData("stripe sk_live_abcdefghijklmnop1234", "stripe [REDACTED]")]
@@ -344,6 +379,8 @@ public sealed class TranscriptCaptureTests : IDisposable
     [InlineData("def f(token=None, secret=None):")]
     [InlineData("apiKey: process.env.API_KEY")]
     [InlineData("npm i @acme/ui-sk-components-library-v2")]
+    [InlineData("token_count: 12345, token_limit=8192, TOKEN_EXPIRY_SECONDS=3600")]
+    [InlineData("password_min_length: 1234 and secret_version: v1234 and api_key_id = 20241101")]
     public void Ordinary_text_is_left_alone(string text)
     {
         var count = 0;
