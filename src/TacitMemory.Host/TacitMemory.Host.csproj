@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="TacitMemory.Host.Tests" />
+    <InternalsVisibleTo Include="tacit" />
+    <InternalsVisibleTo Include="TacitMemory.Cli.Tests" />
   </ItemGroup>
 
 </Project>

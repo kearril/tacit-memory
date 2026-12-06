@@ -172,7 +172,7 @@ internal static class TacitApi
 
         api.MapGet("/status", () => Reply(service.Status())).Produces<TacitStatus>().Errors();
         api.MapPost("/probe", async Task<IResult> (HttpContext context) =>
-            Reply(new ProbeReply(await ModelProbe.RunAsync(SettingsLoader.Load(options), options.Time, context.RequestAborted))))
+            Reply(new ProbeReply(await ModelProbe.RunAsync(SettingsLoader.Load(options), null, options.Time, context.RequestAborted))))
             .Produces<ProbeReply>().Errors(StatusCodes.Status409Conflict, StatusCodes.Status415UnsupportedMediaType);
         api.MapPost("/reindex", () =>
         {

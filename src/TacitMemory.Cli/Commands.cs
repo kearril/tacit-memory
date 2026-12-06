@@ -1,610 +1,217 @@
-using System.Diagnostics;
+using System.Globalization;
+using System.Text;
 using ConsoleAppFramework;
 using Microsoft.Extensions.Logging;
 using TacitMemory.Core;
-using TacitMemory.Core.Show;
+using TacitMemory.Core.Models;
+using TacitMemory.Core.Service;
+using TacitMemory.Core.Settings;
+using TacitMemory.Core.Sync;
+using TacitMemory.Core.Transcripts;
 using TacitMemory.Host;
 using TacitMemory.Host.Api;
-using TacitMemory.Host.Localization;
-using TacitMemory.Host.Mcp;
 
 namespace TacitMemory.Cli;
 
-// String options use non-nullable string with default null! so ConsoleAppFramework omits the '?' suffix in --help while keeping them optional.
-internal sealed class Commands(TacitOptions options, CliConsole console)
+/// <summary>Setting up, running and looking after the service.</summary>
+internal sealed class Commands(CommandRunner run)
 {
-    private readonly Tacit _tacit = new(options);
+    private CliConsole Console => run.Console;
 
-    /// <summary>TacitMemory's command line. Exit codes: 0 success, 1 failed, 2 usage error, 3 config invalid, 4 service not running.</summary>
+    /// <summary>TacitMemory's command line. Exit codes: 0 success, 1 failed, 2 usage error.</summary>
     [Command("")]
-    public Task<int> Unknown(ConsoleAppContext context) => Execute(() =>
+    public Task<int> Unknown(ConsoleAppContext context) => run.Execute(() =>
     {
-        var command = FirstArgument(context);
-        throw new UsageException(command is null
-            ? "No command given. Run tacit --help to list the commands."
-            : $"Unknown command '{command}'. Run tacit --help to list the commands.");
+        throw new UsageException(context.CommandArguments is { Length: > 0 } rest
+            ? $"Unknown command '{rest[0]}'. Run tacit --help to list the commands."
+            : "No command given. Run tacit --help to list the commands.");
     });
 
-    /// <summary>Create the config and the memory repository, or join a synced memory with --remote.</summary>
-    /// <param name="language">Memory language, zh or en.</param>
-    /// <param name="memory">Memory repository location.</param>
-    /// <param name="remote">Git address of a synced memory to clone instead of creating one; written to sync.remote.</param>
+    /// <summary>Print the agent's manual: the four layers, the write rules and every command. Needs no running service.</summary>
+    [Command("guide")]
+    public Task<int> Guide() => run.Execute(() =>
+    {
+        Console.Out.Write(AgentGuide.Text);
+        return Task.FromResult(0);
+    });
+
+    /// <summary>
+    /// Create ~/.tacit: config.yaml to fill in, and the memory and raw git repositories. A folder that already is a
+    /// repository is used as it is; with a remote, an empty folder is cloned from it.
+    /// </summary>
+    /// <param name="memory">Memory repository folder (default ~/.tacit/memory).</param>
+    /// <param name="raw">Transcript repository folder (default ~/.tacit/raw).</param>
+    /// <param name="memoryRemote">Git address to clone the memory repository from, or to set as its origin when empty.</param>
+    /// <param name="rawRemote">Git address to clone the transcript repository from, or to set as its origin when empty.</param>
     [Command("init")]
-    public Task<int> Init(
-        [HideDefaultValue] string language = null!, [HideDefaultValue] string memory = null!, [HideDefaultValue] string remote = null!,
-        CancellationToken cancellationToken = default) => Execute(async () =>
-    {
-        if (memory is not null)
-            RequirePath("--memory", memory);
-        if (remote is not null && string.IsNullOrWhiteSpace(remote))
-            throw new UsageException("--remote needs a git address, but the value is empty.");
-        var parsed = language is null ? (MemoryLanguage?)null : ParseChoice<MemoryLanguage>("--language", language);
-        var result = await _tacit.InitAsync(
-            new InitRequest { Language = parsed, MemoryPath = memory, Remote = remote, AskLanguage = AskLanguage }, cancellationToken);
-        console.Out.WriteLine(result.Report);
-        return 0;
-    });
-
-    private MemoryLanguage AskLanguage()
-    {
-        if (!console.InIsTerminal)
-            throw new UsageException("init needs the memory language, and standard input is not a terminal: add --language zh or --language en.");
-
-        var names = Enum.GetNames<MemoryLanguage>();
-        var valid = string.Join(" or ", names.Select(name => name.ToLowerInvariant()));
-        while (true)
+    public Task<int> Init(string? memory = null, string? raw = null, string? memoryRemote = null, string? rawRemote = null, CancellationToken cancellationToken = default) =>
+        run.Execute(async () =>
         {
-            console.Error.Write($"Memory language ({valid}): ");
-            var answer = console.In.ReadLine()?.Trim() ?? throw new EndOfStreamException("No memory language was given: the input ended.");
-            if (names.FirstOrDefault(name => string.Equals(name, answer, StringComparison.OrdinalIgnoreCase)) is { } match)
-                return Enum.Parse<MemoryLanguage>(match);
-        }
-    }
+            Console.Out.WriteLine(await TacitInit.RunAsync(run.Options, new InitTargets(memory, raw, Remote(memoryRemote), Remote(rawRemote)), cancellationToken));
+            return 0;
+        });
 
-    /// <summary>Run the memory service on 127.0.0.1 until Ctrl+C.</summary>
+    private static string? Remote(string? remote) =>
+        remote is not null && string.IsNullOrWhiteSpace(remote) ? throw new UsageException("A remote needs a git address, but the value is empty.") : remote?.Trim();
+
+    /// <summary>Run the service until Ctrl+C: the HTTP API, file watching, managed blocks, sync and transcript capture.</summary>
     [Command("serve")]
-    public Task<int> Serve(ConsoleAppContext context, CancellationToken cancellationToken = default) => Execute(async () =>
+    public Task<int> Serve(CancellationToken cancellationToken = default) => run.Execute(async () =>
     {
-        RejectArguments(context);
-
-        // Everything this command prints is written to the day's log file as well; see ServeLog.
-        using var log = new ServeLog(options.TacitHome);
-        MemoryService service;
+        // What this command prints also goes to the day's log file.
+        using var log = new ServeLog(run.Options.TacitHome);
+        TacitSettings settings;
         try
         {
-            service = _tacit.OpenService(line => console.Out.WriteLine(line), log.Factory);
+            settings = SettingsLoader.Load(run.Options);
         }
-        catch (Exception e) when (e is TacitException or IOException or UnauthorizedAccessException)
+        catch (TacitException e)
         {
             log.Output.LogError("{Text}", e.Message);
             throw;
         }
 
-        using (service)
+        using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        var logger = log.Factory.CreateLogger("TacitMemory.Service");
+        var (embed, decide) = TacitService.Models(settings, http, run.Options.Time, logger);
+        await using var service = new TacitService(settings, run.Options.Time, logger, embed, decide);
+        // The port first: a second serve must not start capturing and committing beside the first.
+        await using var host = await TacitHost.TryStartAsync(service, run.Options, settings.Port, settings.ExtraAddress, log.Provider, cancellationToken);
+        if (host is null)
         {
-            foreach (var render in service.StartupRender)
-                console.Out.WriteLine(render.Message);
-
-            await using var host = await ServiceHost.TryStartAsync(service, service.Config.Port, log.Provider, cancellationToken);
-            if (host is null)
-            {
-                var busy = HostMessages.PortInUse.Format(service.Language, service.Config.Port, Path.Combine(options.TacitHome, "config.yaml"));
-                log.Output.LogWarning("{Text}", busy);
-                console.Error.WriteLine(busy);
-                return 1;
-            }
-
-            var listening = HostMessages.ServiceListening.Format(service.Language, host.Endpoint);
-            log.Output.LogInformation("{Text}", listening);
-            console.Out.WriteLine(listening);
-            if (service.ExtraListener is { FailureReason: null } extra)
-            {
-                var extraLine = extra.Line(service.Language);
-                log.Output.LogInformation("{Text}", extraLine);
-                console.Out.WriteLine(extraLine);
-            }
-            // Ctrl+C stops the host and leaves; so does a reload that could open the service with neither config, which the
-            // service has logged, and then the exit says the run failed.
-            var stopped = Task.Delay(Timeout.Infinite, cancellationToken);
-            if (await Task.WhenAny(stopped, service.Failed) == stopped)
-                return 0;
-            console.Error.WriteLine((await service.Failed).Message);
+            var busy = $"Port {settings.Port} is in use: tacit serve may already be running. Otherwise change server.port in {ConfigText.PathOf(run.Options)}.";
+            log.Output.LogWarning("{Text}", busy);
+            Console.Error.WriteLine(busy);
             return 1;
         }
+
+        service.Start();
+        var listening = $"tacit serve is listening on {host.Endpoint}" + (settings.ExtraAddress is { } extra && service.ListenerProblem is null ? $" and {extra}:{settings.Port} (no login)." : ".");
+        log.Output.LogInformation("{Text}", listening);
+        Console.Out.WriteLine(listening);
+        if (service.ListenerProblem is { } problem)
+            Console.Error.WriteLine(problem);
+        try
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        return 0;
     });
 
-    /// <summary>Bind a client: write the resident block into its context file and link the skills into its skills folder.</summary>
-    /// <param name="client">Client name: letters, digits and hyphens, up to 32 characters.</param>
-    /// <param name="context">Context file the resident block goes into; created when missing.</param>
-    /// <param name="skills">Skills folder the client scans; it must already exist.</param>
-    [Command("connect")]
-    public Task<int> Connect([HideDefaultValue] string client = null!, [HideDefaultValue] string context = null!, [HideDefaultValue] string skills = null!) => Execute(() =>
+    /// <summary>Show the service: repositories, candidates waiting for review, models, transcripts and clients.</summary>
+    /// <param name="json">Print the service's JSON.</param>
+    [Command("status")]
+    public Task<int> Status(bool json = false, CancellationToken cancellationToken = default) => run.WithService(async api =>
+        run.Print<TacitStatus>(await api.GetAsync("status", cancellationToken), json, StatusText));
+
+    private static string StatusText(TacitStatus status)
     {
-        RequireOptions(("--client", client), ("--context", context), ("--skills", skills));
-        RequirePath("--context", context);
-        RequirePath("--skills", skills);
-        var result = _tacit.Connect(new ConnectRequest(client, context, skills));
-        if (console.StylesOut)
-            StyledOutput.Endpoint(console.Out, result);
-        else
-            console.Out.WriteLine(result.Report);
-        return Task.FromResult(0);
-    });
+        var text = new StringBuilder();
+        text.AppendLine($"tacit {status.Version} on {status.Machine}" + (status.Description is null ? "" : $" ({status.Description})"));
+        if (status.Listener is not null)
+            text.AppendLine(status.Listener);
+        foreach (var repo in status.Repos)
+            text.AppendLine(RepoLine(repo));
+        text.AppendLine(status.Candidates switch
+        {
+            null => "Candidates: candidates.md is not valid UTF-8.",
+            0 => "Candidates: none waiting.",
+            var count => $"Candidates: {count} waiting; see `tacit review`.",
+        });
+        text.AppendLine($"Embedding model: {ModelLine(status.Embedding)}");
+        text.AppendLine($"Decision model: {ModelLine(status.Decision)}");
+        text.AppendLine($"Transcripts of this machine: {status.Transcripts}");
+        foreach (var client in status.Clients)
+            text.AppendLine($"Client {client.Name}: {client.ContextFile} {(client.Injected ? "has" : "lacks")} the managed block; sessions {(client.Captured ? "captured" : "not captured")}.");
+        return text.ToString();
+    }
 
-    /// <summary>Unbind a client: remove its resident block and skill links. The paths come from the binding.</summary>
-    /// <param name="client">Name of the client to unbind.</param>
-    [Command("disconnect")]
-    public Task<int> Disconnect([HideDefaultValue] string client = null!) => Execute(() =>
+    private static string ModelLine(Core.Service.ModelStatus model) => $"{model.Model} at {model.Url}, " + model.Key switch
     {
-        RequireOptions(("--client", client));
-        console.Out.WriteLine(_tacit.Disconnect(client).Report);
-        return Task.FromResult(0);
-    });
+        null => "no API key",
+        SecretSource.Environment => "API key from the environment",
+        _ => "API key from config.yaml",
+    };
 
-    /// <summary>Show what the agent receives, with each part's source. Needs no running service.</summary>
-    [Command("show")]
-    public Task<int> Show(ConsoleAppContext context) => Execute(() =>
+    private static string RepoLine(RepoStatus repo)
     {
-        var subcommand = FirstArgument(context);
-        throw new UsageException(subcommand is null
-            ? "Missing show subcommand. Valid subcommands: instructions, rules, resident, skill, tools, remember, consolidate."
-            : $"Unknown show subcommand '{subcommand}'. Valid subcommands: instructions, rules, resident, skill, tools, remember, consolidate.");
-    });
-
-    /// <summary>Show the server instructions a session receives.</summary>
-    /// <param name="default">Print only the built-in text, ready to save as the file that replaces it.</param>
-    [Command("show instructions")]
-    public Task<int> ShowInstructions(bool @default = false) => ShowPart(ShowTarget.Instructions, @default);
-
-    /// <summary>Show the recording criteria: what is worth recording and what is not.</summary>
-    /// <param name="default">Print only the built-in text, ready to save as the file that replaces it.</param>
-    [Command("show rules")]
-    public Task<int> ShowRules(bool @default = false) => ShowPart(ShowTarget.Rules, @default);
-
-    /// <summary>Show the resident block that is written into the context file.</summary>
-    /// <param name="default">Print only the built-in text, ready to save as the file that replaces it.</param>
-    [Command("show resident")]
-    public Task<int> ShowResident(bool @default = false) => ShowPart(ShowTarget.Resident, @default);
-
-    /// <summary>Show the memory skill.</summary>
-    /// <param name="default">Print only the built-in text of the skill's system part.</param>
-    [Command("show skill")]
-    public Task<int> ShowSkill(bool @default = false) => ShowPart(ShowTarget.Skill, @default);
+        var line = $"{repo.Repo} ({repo.Path}): {repo.State.ToString().ToLowerInvariant()}";
+        if (repo.Ahead > 0)
+            line += $", {repo.Ahead} commit{(repo.Ahead == 1 ? "" : "s")} to push";
+        return repo.Message is null ? line : $"{line}. {repo.Message}";
+    }
 
     /// <summary>
-    /// Sends one real request to each model in config.yaml and says whether it works. The request is a fixed English text;
-    /// nothing from memory is read or sent. Needs no running service and no initialized memory repository.
+    /// Sync now: pull, then push. A paused repository says where its conflict is; resolve it with git, then sync again.
+    /// Exit code 1 when a repository stays offline or paused.
     /// </summary>
-    /// <remarks>
-    /// Exit codes: 0 when every model probed works, or none is configured and none was named; 1 when a model fails, or a model
-    /// named on the command line is not configured; 2 for an unknown target or an extra argument; 3 when config.yaml does not
-    /// load. Without a target, models that are not configured are skipped.
-    /// </remarks>
-    [Command("probe")]
-    public Task<int> ProbeAll(ConsoleAppContext context) => Execute(() =>
+    /// <param name="repo">memory, raw or all.</param>
+    /// <param name="json">Print the service's JSON.</param>
+    [Command("sync")]
+    public Task<int> Sync(string repo = "all", bool json = false, CancellationToken cancellationToken = default) => run.WithService(async api =>
     {
-        var target = FirstArgument(context);
-        if (target is not null)
-            throw new UsageException($"Unknown probe target '{target}'. Valid targets: {string.Join(", ", ModelRoles.All.Select(ModelRoles.Name))}.");
-        return RunProbeAsync(AllModels, explicitTargets: false);
+        var target = Enum.TryParse<SyncTarget>(repo, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
+            ? parsed
+            : throw new UsageException($"Invalid --repo '{repo}'. Valid values: memory, raw, all.");
+        var reply = await api.SendAsync(HttpMethod.Post, "sync", new SyncBody(target), cancellationToken);
+        run.Print<SyncReply>(reply, json, synced => string.Join('\n', synced.Repos.Select(RepoLine)));
+        return reply.Read<SyncReply>().Repos.Any(status => status.State is RepoState.Offline or RepoState.Paused) ? 1 : 0;
     });
+
+    /// <summary>Capture the clients' sessions into raw/ now.</summary>
+    /// <param name="dryRun">Count what a scan would capture, and write nothing.</param>
+    /// <param name="json">Print the service's JSON.</param>
+    [Command("raw scan")]
+    public Task<int> Scan(bool dryRun = false, bool json = false, CancellationToken cancellationToken = default) => run.WithService(async api =>
+        run.Print<TranscriptScan>(await api.SendAsync(HttpMethod.Post, "raw/scan", new ScanBody(dryRun), cancellationToken), json, scan =>
+            $"{(dryRun ? "Would add" : "Added")} {scan.Added} and {(dryRun ? "update" : "updated")} {scan.Updated} transcripts; "
+            + $"{scan.Waiting} sessions still active; {scan.Redactions} secrets redacted."));
+
+    /// <summary>Rebuild this machine's index, cache/index.db, from memory/ and raw/.</summary>
+    [Command("reindex")]
+    public Task<int> Reindex(CancellationToken cancellationToken = default) => run.WithService(async api =>
+        run.Print<ReindexReply>(await api.PostAsync("reindex", cancellationToken), json: false,
+            counts => $"Indexed {counts.Pages} pages and {counts.Transcripts} transcripts; vectors follow in the background."));
+
+    /// <summary>
+    /// Send one fixed request to each model in config.yaml and report its latency. Needs no running service. Exit code
+    /// 1 when a model fails or config.yaml does not load.
+    /// </summary>
+    [Command("probe")]
+    public Task<int> Probe(CancellationToken cancellationToken = default) => ProbeAsync(null, cancellationToken);
 
     /// <summary>Probe the embedding model in config.yaml.</summary>
     [Command("probe embedding")]
-    public Task<int> ProbeEmbedding(ConsoleAppContext context) => ProbeOne(context, ModelRole.Embedding);
-
-    /// <summary>Probe the reranker in config.yaml.</summary>
-    [Command("probe reranker")]
-    public Task<int> ProbeReranker(ConsoleAppContext context) => ProbeOne(context, ModelRole.Reranker);
+    public Task<int> ProbeEmbedding(CancellationToken cancellationToken = default) => ProbeAsync(ModelRole.Embedding, cancellationToken);
 
     /// <summary>Probe the decision model in config.yaml.</summary>
     [Command("probe decision")]
-    public Task<int> ProbeDecision(ConsoleAppContext context) => ProbeOne(context, ModelRole.Decision);
+    public Task<int> ProbeDecision(CancellationToken cancellationToken = default) => ProbeAsync(ModelRole.Decision, cancellationToken);
 
-    private static readonly ModelRole[] AllModels = [.. ModelRoles.All];
-
-    private Task<int> ProbeOne(ConsoleAppContext context, ModelRole role) => Execute(() =>
+    private Task<int> ProbeAsync(ModelRole? only, CancellationToken cancellationToken) => run.Execute(async () =>
     {
-        RejectArguments(context);
-        return RunProbeAsync([role], explicitTargets: true);
+        var results = await ModelProbe.RunAsync(SettingsLoader.Load(run.Options), only, run.Options.ModelClock, cancellationToken);
+        foreach (var result in results)
+            Console.Out.WriteLine(ProbeLine(result));
+        return results.All(result => result.Outcome == ProbeOutcome.Succeeded) ? 0 : 1;
     });
 
-    private async Task<int> RunProbeAsync(IReadOnlyList<ModelRole> roles, bool explicitTargets)
+    private static string ProbeLine(ProbeResult result)
     {
-        var config = _tacit.LoadConfigFile();
-        var report = await _tacit.ProbeAsync(config, roles, explicitTargets);
-        if (console.StylesOut)
-            StyledOutput.Probe(console.Out, report.Lines);
-        else
-            foreach (var line in report.Lines)
-                console.Out.WriteLine(line.Text);
-        return ProbeExitCode(report.Results, explicitTargets);
-    }
-
-    private static int ProbeExitCode(IReadOnlyList<ProbeResult> results, bool explicitTargets) =>
-        results.Any(result => result.Outcome == ProbeOutcome.Failed || (explicitTargets && result.Outcome == ProbeOutcome.Unconfigured)) ? 1 : 0;
-
-    /// <summary>Show the memory tools the agent can call.</summary>
-    [Command("show tools")]
-    public Task<int> ShowTools(ConsoleAppContext context) => Execute(() =>
-    {
-        RejectArguments(context);
-        var config = _tacit.LoadConfig();
-        console.Out.WriteLine(_tacit.ShowTools(config, ToolCatalog.Describe(config.Limits)).Report);
-        return Task.FromResult(0);
-    });
-
-    /// <summary>Show the remember skill.</summary>
-    [Command("show remember")]
-    public Task<int> ShowRemember(ConsoleAppContext context) => ShowPart(ShowTarget.Remember, useDefault: false, context);
-
-    /// <summary>Show the consolidation skill.</summary>
-    [Command("show consolidate")]
-    public Task<int> ShowConsolidate(ConsoleAppContext context) => ShowPart(ShowTarget.Consolidation, useDefault: false, context);
-
-    private Task<int> ShowPart(ShowTarget target, bool useDefault, ConsoleAppContext? context = null) => Execute(async () =>
-    {
-        if (context is not null)
-            RejectArguments(context);
-        var result = await _tacit.ShowAsync(target, useDefault);
-        console.Out.WriteLine(result.Report);
-        return 0;
-    });
-
-    /// <summary>Show the service's state, models, bindings, consolidation, pending items, backups, logs and secrets.</summary>
-    /// <remarks>
-    /// The exit code is 3 whenever config.yaml does not load. Otherwise it is 0 while a service answers with its report,
-    /// 1 when the service refuses the report or the offline report cannot be read (an IO or permission error; the reason
-    /// goes to stderr), and 4 when nothing answers or another program holds the port. A cooling model or an open problem
-    /// changes no code.
-    /// </remarks>
-    [Command("status")]
-    public Task<int> Status(ConsoleAppContext context, CancellationToken cancellationToken = default) => Execute(async () =>
-    {
-        RejectArguments(context);
-
-        TacitConfig config;
-        try
+        var name = ModelRoles.Name(result.Role);
+        var elapsed = result.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture);
+        if (result.Outcome == ProbeOutcome.Succeeded)
+            return $"{name}: ok in {elapsed} ms";
+        var reason = result.Failure switch
         {
-            config = _tacit.LoadConfig();
-        }
-        catch (TacitException e) when (IsConfigRefusal(e))
-        {
-            return await StatusWithInvalidConfigAsync(e, cancellationToken);
-        }
-
-        using var api = new ManagementApiClient(config.Port, config.Language, _tacit);
-        switch (await ProbeAsync(api, cancellationToken))
-        {
-            case Probe.Answered answered:
-                PrintStatus(answered.Report);
-                return 0;
-            case Probe.Refused refused:
-                console.Error.WriteLine(refused.Message);
-                return 1;
-            case Probe.NotAnswered notAnswered:
-                return await PrintOfflineAsync(config, notAnswered.OtherProgram, cancellationToken);
-            default:
-                throw new UnreachableException();
-        }
-    });
-
-    private async Task<int> StatusWithInvalidConfigAsync(TacitException error, CancellationToken cancellationToken)
-    {
-        var settings = _tacit.ReadLooseSettings();
-        using var api = new ManagementApiClient(settings.Port, settings.Language, _tacit);
-        switch (await ProbeAsync(api, cancellationToken))
-        {
-            case Probe.Answered answered:
-                // The service runs on the config it loaded at start; this report keeps only the config column from the file now.
-                PrintStatus(answered.Report with { Config = _tacit.InvalidConfigStatus(error, settings).Config });
-                break;
-            case Probe.Refused refused:
-                // The config still decides the exit code: the config errors are shown, and the refusal is named on stderr.
-                PrintStatus(_tacit.InvalidConfigStatus(error, settings) with { Service = null });
-                console.Error.WriteLine(refused.Message);
-                break;
-            case Probe.NotAnswered notAnswered:
-                PrintStatus(_tacit.InvalidConfigStatus(error, settings, portAnsweredByOther: notAnswered.OtherProgram));
-                break;
-            default:
-                throw new UnreachableException();
-        }
-
-        return 3;
-    }
-
-    // 10s bounds a foreign process that accepts connections without replying; a closed port fails immediately.
-    private static async Task<Probe> ProbeAsync(ManagementApiClient api, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var report = await api.GetAsync<StatusReport>("status", TimeSpan.FromSeconds(10), cancellationToken);
-            return report.Service is null ? new Probe.NotAnswered(OtherProgram: true) : new Probe.Answered(report);
-        }
-        catch (ServiceNotRunningException)
-        {
-            return new Probe.NotAnswered(OtherProgram: false);
-        }
-        catch (ForeignServiceException)
-        {
-            return new Probe.NotAnswered(OtherProgram: true);
-        }
-        catch (ServiceRefusedException refused)
-        {
-            return new Probe.Refused(refused.Message);
-        }
-    }
-
-    /// <summary>Rebuild the derived index from the memory files. Needs the running service.</summary>
-    [Command("reindex")]
-    public Task<int> Reindex(ConsoleAppContext context, CancellationToken cancellationToken = default) => Execute(() =>
-    {
-        RejectArguments(context);
-        return WithServiceAsync(async api =>
-        {
-            var result = await WaitingAsync(() => api.PostAsync<ReindexResult>("reindex", cancellationToken: cancellationToken));
-            console.Out.WriteLine(result.Report);
-            return 0;
-        });
-    });
-
-    /// <summary>Say whether a consolidation is due, by the rule of the consolidation reminder. Needs the running service.</summary>
-    /// <remarks>The exit code is 0 whether or not one is due; the answer is the printed line.</remarks>
-    [Command("consolidation")]
-    public Task<int> Consolidation(ConsoleAppContext context, CancellationToken cancellationToken = default) => Execute(async () =>
-    {
-        RejectArguments(context);
-        var config = _tacit.LoadConfig();
-        using var api = new ManagementApiClient(config.Port, config.Language, _tacit);
-        var answer = await api.GetAsync<ConsolidationDue>("consolidation", cancellationToken: cancellationToken);
-        console.Out.WriteLine((answer.Due ? HostMessages.ConsolidationDueLine : HostMessages.ConsolidationNotDueLine).In(config.Language));
-        return 0;
-    });
-
-    /// <summary>Back up the memory repository, config, prompts and bindings. Needs the running service.</summary>
-    /// <param name="to">Directory to write the backup into.</param>
-    /// <param name="remote">Upload the backup to the cloud (backup.webdav) instead.</param>
-    [Command("backup")]
-    public Task<int> Backup([HideDefaultValue] string to = null!, bool remote = false, CancellationToken cancellationToken = default) => Execute(() =>
-    {
-        if (remote && to is not null)
-            throw new UsageException("--to and --remote cannot be combined: a backup goes to one place.");
-        if (to is not null)
-            RequirePath("--to", to);
-
-        var body = new BackupBody { Target = remote ? BackupTarget.Cloud : BackupTarget.Local, To = to is null ? null : Path.GetFullPath(to) };
-        return WithServiceAsync(async api =>
-        {
-            var result = await WaitingAsync(() => api.PostAsync<BackupResult>("backup", body, cancellationToken), show: remote);
-            console.Out.WriteLine(result.Report);
-            if (result.Notice is not null)
-                console.Out.WriteLine(result.Notice);
-            return 0;
-        });
-    });
-
-    /// <summary>Restore the memory repository from a backup zip or from the cloud backup. Needs the running service.</summary>
-    /// <remarks>
-    /// Shows what the backup holds and what the restore replaces, then waits for a line that is exactly <c>y</c> before it changes
-    /// anything; <c>--yes</c> skips the wait. Without <c>--yes</c>, standard input must be a terminal to answer.
-    /// A cloud restore downloads the cloud backup to TACIT_HOME/backups/.download/ first,
-    /// and the confirmed restore takes that same file.
-    /// </remarks>
-    /// <param name="from">The backup zip to restore from; cannot be combined with <c>--remote</c>.</param>
-    /// <param name="remote">Restore from the cloud backup (backup.webdav) instead.</param>
-    /// <param name="includeConfig">Also restore config.yaml and prompts/ from the backup.</param>
-    /// <param name="yes">-y, Restore without asking, after the preview is shown.</param>
-    [Command("restore")]
-    public Task<int> Restore([HideDefaultValue] string from = null!, bool remote = false, bool includeConfig = false, bool yes = false, CancellationToken cancellationToken = default) => Execute(() =>
-    {
-        if (from is null && !remote)
-            throw new UsageException("Give a backup zip with --from, or --remote for the cloud backup.");
-        if (from is not null && remote)
-            throw new UsageException("--from and --remote cannot be combined: restore from one place.");
-        if (from is not null)
-            RequirePath("--from", from);
-
-        var path = from is null ? null : Path.GetFullPath(from);
-        return WithServiceAsync(async api =>
-        {
-            var preview = await api.PostAsync<RestorePreview>("restore", new RestoreBody { Path = path, Remote = remote, Config = includeConfig, Preview = true }, cancellationToken);
-            if (console.StylesOut)
-                StyledOutput.Preview(console.Out, preview);
-            else
-                console.Out.WriteLine(preview.Report);
-            if (!yes)
-            {
-                if (!console.InIsTerminal)
-                    throw new UsageException("restore asks for confirmation, but standard input is not a terminal: add --yes to restore without asking.");
-
-                console.Error.Write(preview.Prompt + " ");
-                var answer = console.In.ReadLine();
-                if (!string.Equals(answer?.Trim(), "y", StringComparison.Ordinal))
-                {
-                    console.Error.WriteLine(preview.Cancelled);
-                    return 1;
-                }
-            }
-
-            // The confirmed file is the one the preview named, so a cloud restore takes the file that was shown.
-            var result = await WaitingAsync(() => api.PostAsync<RestoreResult>("restore", new RestoreBody { Path = preview.Path, Config = includeConfig, Preview = false }, cancellationToken));
-            console.Out.WriteLine(result.Report);
-            return 0;
-        });
-    });
-
-    /// <summary>Sync the memory repository with sync.remote now. Needs the running service.</summary>
-    /// <remarks>
-    /// The exit code is 0 when the repository and the remote end up the same, or when the sync is off; 1 when the sync failed,
-    /// was held back or paused. --use-local and --use-remote show what they replace, then wait for a line that is exactly
-    /// <c>y</c> before they change anything; <c>--yes</c> skips the wait. Without <c>--yes</c>, standard input must be a
-    /// terminal to answer.
-    /// </remarks>
-    /// <param name="useLocal">Take this machine's memory as the truth: the remote's branch is replaced with it.</param>
-    /// <param name="useRemote">Take the remote's memory as the truth: this machine is reset to it, after a safety backup.</param>
-    /// <param name="yes">-y, Choose the side without asking, after the preview is shown.</param>
-    [Command("sync")]
-    public Task<int> Sync(bool useLocal = false, bool useRemote = false, bool yes = false, CancellationToken cancellationToken = default) => Execute(() =>
-    {
-        if (useLocal && useRemote)
-            throw new UsageException("--use-local and --use-remote cannot be combined: choose one side.");
-        if (yes && !useLocal && !useRemote)
-            throw new UsageException("--yes confirms a side: add --use-local or --use-remote.");
-        SyncSide? side = useLocal ? SyncSide.Local : useRemote ? SyncSide.Remote : null;
-
-        return WithServiceAsync(async api =>
-        {
-            SyncResult result;
-            if (side is { } chosen)
-            {
-                var preview = await WaitingAsync(() => api.PostAsync<SyncSidePreview>("sync/preview", new SyncPreviewBody { Side = chosen }, cancellationToken));
-                console.Out.WriteLine(preview.Report);
-                if (!yes)
-                {
-                    if (!console.InIsTerminal)
-                        throw new UsageException("Choosing a side asks for confirmation, but standard input is not a terminal: add --yes to choose without asking.");
-
-                    console.Error.Write(preview.Prompt + " ");
-                    var answer = console.In.ReadLine();
-                    if (!string.Equals(answer?.Trim(), "y", StringComparison.Ordinal))
-                    {
-                        console.Error.WriteLine(preview.Cancelled);
-                        return 1;
-                    }
-                }
-
-                result = await WaitingAsync(() => api.PostAsync<SyncResult>("sync/side", new SyncSideChoice(chosen, preview.RemoteHead), cancellationToken));
-            }
-            else
-                result = await WaitingAsync(() => api.PostAsync<SyncResult>("sync", cancellationToken: cancellationToken));
-
-            console.Out.WriteLine(result.Report);
-            return result.Record is null or { Outcome: SyncOutcome.Synced } ? 0 : 1;
-        });
-    });
-
-    private async Task<int> Execute(Func<Task<int>> body)
-    {
-        try
-        {
-            return await body();
-        }
-        catch (UsageException e)
-        {
-            return Fail(2, e.Message);
-        }
-        catch (TacitException e) when (e.Error == TacitError.ClientNameInvalid)
-        {
-            return Fail(2, e.Message);
-        }
-        catch (TacitException e) when (IsConfigRefusal(e))
-        {
-            return Fail(3, e.Message);
-        }
-        catch (Exception e) when (e is ServiceNotRunningException or ForeignServiceException)
-        {
-            return Fail(4, e.Message);
-        }
-        catch (Exception e) when (e is ServiceRefusedException or TacitException or IOException or UnauthorizedAccessException)
-        {
-            return Fail(1, e.Message);
-        }
-    }
-
-    private async Task<int> WithServiceAsync(Func<ManagementApiClient, Task<int>> call)
-    {
-        var config = _tacit.LoadConfig();
-        using var api = new ManagementApiClient(config.Port, config.Language, _tacit);
-        return await call(api);
-    }
-
-    private Task<T> WaitingAsync<T>(Func<Task<T>> call, bool show = true) =>
-        show && console.StylesError ? StyledOutput.WithIndicatorAsync(console.Error, call) : call();
-
-    private async Task<int> PrintOfflineAsync(TacitConfig config, bool portAnsweredByOther, CancellationToken cancellationToken)
-    {
-        try
-        {
-            PrintStatus(await _tacit.OfflineStatus(config, portAnsweredByOther, cancellationToken));
-            return 4;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            console.Error.WriteLine(e.Message);
-            return 1;
-        }
-    }
-
-    private void PrintStatus(StatusReport report)
-    {
-        if (console.StylesOut)
-        {
-            StyledOutput.Status(console.Out, report);
-            return;
-        }
-
-        foreach (var column in report.Columns)
-        {
-            console.Out.WriteLine(column.Title);
-            foreach (var line in column.Lines)
-                console.Out.WriteLine($"  {line}");
-        }
-    }
-
-    private static void RequireOptions(params (string Option, string? Value)[] options)
-    {
-        var missing = options.Where(option => string.IsNullOrWhiteSpace(option.Value)).Select(option => option.Option).ToList();
-        if (missing.Count > 0)
-            throw new UsageException($"Missing required option{(missing.Count > 1 ? "s" : "")} {string.Join(", ", missing)}.");
-    }
-
-    private static void RequirePath(string option, string value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            throw new UsageException($"{option} needs a path, but the value is empty.");
-        try
-        {
-            Path.GetFullPath(value);
-        }
-        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            throw new UsageException($"{option} is not a valid path: '{value}'.");
-        }
-    }
-
-    private static void RejectArguments(ConsoleAppContext context)
-    {
-        if (context.CommandArguments is { Length: > 0 } rest)
-            throw new UsageException($"Argument '{rest[0]}' is not recognized.");
-    }
-
-    private static string? FirstArgument(ConsoleAppContext context) => context.CommandArguments is { Length: > 0 } rest ? rest[0] : null;
-
-    private int Fail(int exitCode, string message)
-    {
-        console.Error.WriteLine(message);
-        return exitCode;
-    }
-
-    private static bool IsConfigRefusal(TacitException e) =>
-        e.Error is TacitError.NotInitialized or TacitError.ConfigInvalid or TacitError.PromptInvalid;
-
-    private static T ParseChoice<T>(string what, string value) where T : struct, Enum
-    {
-        var names = Enum.GetNames<T>();
-        var valid = string.Join(", ", names.Select(name => name.ToLowerInvariant()));
-        var match = names.FirstOrDefault(name => string.Equals(name, value, StringComparison.OrdinalIgnoreCase))
-            ?? throw new UsageException($"Invalid {what} '{value}'. Valid values: {valid}.");
-        return Enum.Parse<T>(match);
-    }
-
-    private abstract record Probe
-    {
-        public sealed record Answered(StatusReport Report) : Probe;
-
-        public sealed record Refused(string Message) : Probe;
-
-        public sealed record NotAnswered(bool OtherProgram) : Probe;
+            ProbeFailure.HttpStatus => $"HTTP {result.StatusCode}",
+            ProbeFailure.WrongFormat => "the answer is not in the expected format",
+            ProbeFailure.Timeout => "no answer in time",
+            _ => "could not connect",
+        };
+        return $"{name}: failed after {elapsed} ms ({reason})" + (string.IsNullOrWhiteSpace(result.ResponseBody) ? "" : $": {result.ResponseBody.Trim()}");
     }
 }

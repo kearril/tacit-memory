@@ -4,19 +4,8 @@ using TacitMemory.Core;
 
 namespace TacitMemory.Cli;
 
-public sealed record CliConsole(
-    TextWriter Out,
-    TextWriter Error,
-    TextReader In,
-    bool OutIsTerminal,
-    bool ErrorIsTerminal,
-    bool InIsTerminal,
-    bool NoColor)
-{
-    public bool StylesOut => OutIsTerminal && !NoColor;
-
-    public bool StylesError => ErrorIsTerminal && !NoColor;
-}
+/// <summary>The process's streams; <see cref="InIsTerminal"/> says whether standard input could ever end without the user.</summary>
+public sealed record CliConsole(TextWriter Out, TextWriter Error, TextReader In, bool InIsTerminal);
 
 public static class CommandLine
 {
@@ -25,6 +14,12 @@ public static class CommandLine
         if (args.Length == 0)
             args = ["-h"];
         args = WithCanonicalWords(args);
+        // The framework shows the help, and exits 0, for a command given nothing at all; a missing argument is a usage error.
+        if (NeedArguments.Contains(string.Join(' ', args)))
+        {
+            console.Error.WriteLine($"tacit {string.Join(' ', args)} needs arguments. Run tacit {string.Join(' ', args)} --help.");
+            return 2;
+        }
 
         // The framework reports through the exit code property; keep the caller's value and restore it afterwards.
         var previous = Environment.ExitCode;
@@ -38,11 +33,11 @@ public static class CommandLine
             var app = ConsoleApp.Create()
                 .ConfigureServices(services =>
                 {
-                    services.AddSingleton(options);
-                    services.AddSingleton(console);
+                    services.AddSingleton(new CommandRunner(options, console));
                 });
             app.UseFilter<UsageFilter>();
             app.Add<Commands>();
+            app.Add<MemoryCommands>();
             await app.RunAsync(args, cancellationToken);
             return Environment.ExitCode;
         }
@@ -52,24 +47,33 @@ public static class CommandLine
         }
     }
 
-    private static readonly string[] CommandNames = ["init", "serve", "connect", "disconnect", "show", "probe", "status", "consolidation", "reindex", "backup", "restore"];
+    // Each command word, with the words that may follow it.
+    private static readonly Dictionary<string, string[]> Words = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["guide"] = [], ["init"] = [], ["serve"] = [], ["status"] = [], ["sync"] = [], ["reindex"] = [], ["search"] = [],
+        ["probe"] = ["embedding", "decision"],
+        ["page"] = ["get", "new", "update", "corroborate", "supersede", "list", "history"],
+        ["ws"] = ["list", "show", "set", "log", "status"],
+        ["rules"] = ["list", "show", "add"],
+        ["raw"] = ["list", "show", "scan"],
+        ["review"] = ["list", "approve", "reject"],
+    };
 
-    private static readonly string[] ShowNames = ["instructions", "rules", "resident", "skill", "tools", "remember", "consolidate"];
+    private static readonly HashSet<string> NeedArguments =
+    [
+        "search", "page get", "page new", "page update", "page corroborate", "page supersede", "page history",
+        "ws show", "ws set", "ws log", "ws status", "rules show", "raw show",
+    ];
 
-    private static readonly string[] ProbeNames = [.. ModelRoles.All.Select(ModelRoles.Name)];
-
-    // ConsoleAppFramework matches command names case-sensitively; canonicalize only the command/subcommand words.
+    // ConsoleAppFramework matches command names case-sensitively; canonicalize only the command words.
     private static string[] WithCanonicalWords(string[] args)
     {
         var words = (string[])args.Clone();
-        if (words.Length == 0)
+        if (words.Length == 0 || !Words.TryGetValue(words[0], out var verbs))
             return words;
-
-        words[0] = Canonical(words[0], CommandNames);
-        if (words[0] == "show" && words.Length > 1)
-            words[1] = Canonical(words[1], ShowNames);
-        if (words[0] == "probe" && words.Length > 1)
-            words[1] = Canonical(words[1], ProbeNames);
+        words[0] = Canonical(words[0], [.. Words.Keys]);
+        if (words.Length > 1)
+            words[1] = Canonical(words[1], verbs);
         return words;
     }
 
@@ -77,9 +81,7 @@ public static class CommandLine
         names.FirstOrDefault(name => string.Equals(name, word, StringComparison.OrdinalIgnoreCase)) ?? word;
 }
 
-internal sealed class UsageException(string message) : Exception(message);
-
-internal sealed class UsageFilter(CliConsole console, ConsoleAppFilter next) : ConsoleAppFilter(next)
+internal sealed class UsageFilter(CommandRunner run, ConsoleAppFilter next) : ConsoleAppFilter(next)
 {
     public override async Task InvokeAsync(ConsoleAppContext context, CancellationToken cancellationToken)
     {
@@ -90,7 +92,7 @@ internal sealed class UsageFilter(CliConsole console, ConsoleAppFilter next) : C
         catch (ArgumentParseFailedException e)
         {
             Environment.ExitCode = 2;
-            console.Error.WriteLine(e.Message);
+            run.Console.Error.WriteLine(e.Message);
         }
     }
 }

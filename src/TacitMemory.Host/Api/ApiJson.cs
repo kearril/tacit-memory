@@ -43,4 +43,8 @@ namespace TacitMemory.Host.Api;
 [JsonSerializable(typeof(RawSessionsReply))]
 [JsonSerializable(typeof(RawLines))]
 [JsonSerializable(typeof(WriteResult))]
+// Query parameters: the OpenAPI document reads their schemas from this context too, and a trimmed release has no other.
+[JsonSerializable(typeof(bool?))]
+[JsonSerializable(typeof(int?))]
+[JsonSerializable(typeof(string))]
 internal sealed partial class ApiJson : JsonSerializerContext;

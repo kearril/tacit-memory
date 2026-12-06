@@ -1,113 +1,106 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging;
-using TacitMemory.Core;
+using TacitMemory.Core.Service;
+using TacitMemory.Core.Settings;
 using TacitMemory.Core.Tests;
 using TacitMemory.Host;
-using TacitMemory.Host.Api;
 
 namespace TacitMemory.Cli.Tests;
 
-internal sealed class CliHarness : IDisposable
+/// <summary>
+/// A throwaway home with both repositories, a config whose models are a <see cref="ModelDouble"/>, and the service
+/// running in-process on a free port, as `tacit serve` runs it.
+/// </summary>
+internal sealed class CliHarness : IAsyncDisposable
 {
-    private const string BrokenConfig = "models:\n  embedding: { endpoint: 'http://127.0.0.1:38417/v1' }\n";
-    private const string Language = "language: zh\n";
-
     private readonly CapturedText _stdout = new();
     private readonly CapturedText _stderr = new();
-    private ServiceHost? _host;
-    private MemoryService? _service;
-    private WebApplication? _foreign;
+    private TacitService? _service;
+    private TacitHost? _host;
+    private HttpClient? _http;
 
-    public TestHome Home { get; } = new();
+    public TestHome Home { get; } = new() { HostName = "workstation" };
+
+    public ModelDouble Models { get; } = new();
+
     public int Port { get; } = FreePort();
-    public string Stdout => _stdout.Text;
-    public string Stderr => _stderr.Text;
-    public string ConfigPath => Path.Combine(Home.TacitHome, "config.yaml");
 
-    private string ServerSection => $"server:\n  port: {Port}\n";
+    public string Memory => Path.Combine(Home.TacitHome, "memory");
 
-    public void InitReady(ModelDouble? models = null) => Home.InitReady(extraConfig: ServerSection, models: models);
+    public string Raw => Path.Combine(Home.TacitHome, "raw");
 
-    public void SetAccessPassword(string password = "correct horse") =>
-        Home.Tacit().OpenAccess(NullLoggerFactory.Instance).SetPassword(password, current: null, local: true, IPAddress.Loopback);
+    public string ContextFile => Path.Combine(Home.UserHome, "CLAUDE.md");
 
-    public string[] OmpConnectArgs()
+    public string Config => $"""
+        server:
+          port: {Port}
+        machine:
+          name: workstation
+        clients:
+          - name: claude
+            contextFile: ~/CLAUDE.md
+        models:
+          embedding: {"{"} url: '{Models.EmbeddingUrl}', model: double-embedding {"}"}
+          decision: {"{"} url: '{Models.DecisionUrl}', model: double-decision, apiKey: test-key {"}"}
+
+        """;
+
+    /// <summary>Runs `tacit init`'s work and writes <see cref="Config"/>.</summary>
+    public async Task InitAsync()
     {
-        Directory.CreateDirectory(Path.Combine(Home.UserHome, ".omp", "agent", "skills"));
-        return ["connect", "--client", "omp", "--context", Path.Combine(Home.UserHome, ".omp", "agent", "AGENTS.md"), "--skills", Path.Combine(Home.UserHome, ".omp", "agent", "skills")];
+        await TacitInit.RunAsync(Home.Options(), new InitTargets(), CancellationToken.None);
+        File.WriteAllText(Path.Combine(Home.TacitHome, "config.yaml"), Config.ReplaceLineEndings("\n"));
     }
 
-    public void BreakConfig() => File.WriteAllText(ConfigPath, Language + BrokenConfig + ServerSection);
-
-    public void RemoveDecisionKey() =>
-        File.WriteAllText(ConfigPath, (Language + ModelDouble.Quiet.ModelsYaml(decisionKey: string.Empty) + ServerSection).ReplaceLineEndings("\n"));
-
-    public void RemoveModels() => File.WriteAllText(ConfigPath, Language + ServerSection);
-
-    public async Task<CliResult> RunAsync(
-        string[] args,
-        string stdin = "",
-        bool stdinIsTerminal = false,
-        bool stdoutIsTerminal = false,
-        bool stderrIsTerminal = false,
-        bool noColor = false,
-        CancellationToken cancellationToken = default)
+    /// <summary>Writes a file into a repository and commits it, as a user would.</summary>
+    public static void Commit(string repository, string relativePath, string text)
     {
-        _stdout.Clear();
-        _stderr.Clear();
-        var console = new CliConsole(_stdout, _stderr, new StringReader(stdin), stdoutIsTerminal, stderrIsTerminal, stdinIsTerminal, noColor);
-        var exitCode = await CommandLine.RunAsync(args, Home.Options(), console, cancellationToken);
-        return new CliResult(exitCode, _stdout.Text, _stderr.Text);
+        var path = Path.Combine(repository, relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+        TestHome.Git(repository, "add", "--", relativePath);
+        TestHome.Git(repository, "commit", "-q", "-m", "test: " + relativePath);
     }
 
     public async Task StartServiceAsync()
     {
-        _service = Home.Tacit().OpenService(_ => { }, NullLoggerFactory.Instance);
-        _host = await ServiceHost.TryStartAsync(_service, Port, NullLoggerProvider.Instance)
-            ?? throw new InvalidOperationException($"Port {Port} is already in use.");
+        var settings = SettingsLoader.Load(Home.Options());
+        _http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        var (embed, decide) = TacitService.Models(settings, _http, Home.Clock, NullLogger.Instance);
+        _service = new TacitService(settings, Home.Clock, NullLogger.Instance, embed, decide);
+        _host = await TacitHost.TryStartAsync(_service, Home.Options(), Port, null, NullLoggerProvider.Instance)
+            ?? throw new InvalidOperationException($"Port {Port} is in use.");
+        // The watcher is left off: the tests change memory only through the service.
+        _service.Start(watch: false);
     }
 
-    public Task StartForeignListenerAsync() => ListenAsync(() => Results.Text("hello from another program"));
+    public Task<CliResult> RunAsync(params string[] args) => RunAsync(args, stdin: "");
 
-    public Task StartRefusingServiceAsync(TacitError error, string message) =>
-        ListenAsync(() => Results.Json(new ApiError(error, message), statusCode: StatusCodes.Status503ServiceUnavailable));
-
-    private async Task ListenAsync(Func<IResult> reply)
+    public async Task<CliResult> RunAsync(string[] args, string stdin = "", bool stdinIsTerminal = false, CancellationToken cancellationToken = default)
     {
-        var builder = WebApplication.CreateSlimBuilder();
-        builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, Port));
-        _foreign = builder.Build();
-        _foreign.MapFallback(reply);
-        await _foreign.StartAsync();
-    }
-
-    public static TcpListener Occupy(int port)
-    {
-        var listener = new TcpListener(IPAddress.Loopback, port);
-        listener.Start();
-        return listener;
+        _stdout.Clear();
+        _stderr.Clear();
+        var console = new CliConsole(_stdout, _stderr, new StringReader(stdin), stdinIsTerminal);
+        var exitCode = await CommandLine.RunAsync(args, Home.Options(), console, cancellationToken);
+        return new CliResult(exitCode, _stdout.Text, _stderr.Text);
     }
 
     public static int FreePort()
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
-        _host?.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        _service?.Dispose();
-        _foreign?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        if (_host is not null)
+            await _host.DisposeAsync();
+        if (_service is not null)
+            await _service.DisposeAsync();
+        _http?.Dispose();
+        Models.Dispose();
         Home.Dispose();
     }
 }
@@ -129,7 +122,7 @@ internal sealed class CapturedText : TextWriter
     public void Clear() { lock (_text) _text.Clear(); }
 }
 
-// ConsoleAppFramework stores help/error writers in static state, so all CLI tests must run serially in this collection.
+// ConsoleAppFramework keeps its output writers and the exit code in static state, so CLI tests run one at a time.
 [CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class CliCollection
 {

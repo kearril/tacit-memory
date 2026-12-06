@@ -34,17 +34,19 @@ internal sealed class ModelProbe
         return results;
     }
 
-    /// <summary>Probes the v2 models: the embedding model, then the decision model.</summary>
-    public static async Task<IReadOnlyList<ProbeResult>> RunAsync(Settings.TacitSettings settings, TimeProvider time, CancellationToken cancellationToken)
+    /// <summary>Probes the v2 models: the embedding model, then the decision model, or only the one named.</summary>
+    public static async Task<IReadOnlyList<ProbeResult>> RunAsync(
+        Settings.TacitSettings settings, ModelRole? only, TimeProvider time, CancellationToken cancellationToken)
     {
         using var httpClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         var probe = new ModelProbe(httpClient, time,
             new[] { settings.Embedding.ApiKey, settings.Decision.ApiKey }.OfType<SecretValue>().Select(secret => secret.Value).ToList());
-        return
-        [
-            await EmbeddingModel.ProbeAsync(probe, settings.Embedding, cancellationToken),
-            await SystemOneDecisionModel.ProbeAsync(probe, settings.Decision, cancellationToken),
-        ];
+        var results = new List<ProbeResult>();
+        if (only is null or ModelRole.Embedding)
+            results.Add(await EmbeddingModel.ProbeAsync(probe, settings.Embedding, cancellationToken));
+        if (only is null or ModelRole.Decision)
+            results.Add(await SystemOneDecisionModel.ProbeAsync(probe, settings.Decision, cancellationToken));
+        return results;
     }
 
     public async Task<ProbeResult> SendAsync<T>(
