@@ -51,6 +51,7 @@ internal static class AgentGuide
           tacit review [list] | review approve <n...> | review reject <n...>
           tacit init [--memory <path>] [--raw <path>] [--memory-remote <url>] [--raw-remote <url>]
           tacit serve | status | sync [--repo memory|raw|all] | raw scan [--dry-run] | reindex | probe [embedding|decision]
+          tacit check [--memory <path>]
 
         Text comes from --body, --file <path> or standard input, in that order. On Windows, pass non-English text with
         --file: PowerShell's pipe may not send UTF-8. Reads print plain text; add --json for the service's JSON.

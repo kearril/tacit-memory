@@ -65,6 +65,23 @@ public sealed class InitAndServeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Check_reads_the_configured_memory_offline_and_fails_on_problems()
+    {
+        await _cli.InitAsync();
+        var clean = await _cli.RunAsync("check");
+        File.WriteAllText(Path.Combine(_cli.Memory, "workstreams.md"), "# Workstreams\n");
+        var leftover = await _cli.RunAsync("check");
+        var elsewhere = await _cli.RunAsync("check", "--memory", _cli.Home.PathFor("nowhere"));
+
+        Assert.Equal(0, clean.ExitCode);
+        Assert.Contains("no problems", clean.Stdout, StringComparison.Ordinal);
+        Assert.Equal(1, leftover.ExitCode);
+        Assert.Contains("workstreams.md: v1 only", leftover.Stdout, StringComparison.Ordinal);
+        Assert.Equal(1, elsewhere.ExitCode);
+        Assert.Contains("the folder does not exist", elsewhere.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Init_refuses_a_folder_with_files_that_is_not_a_repository()
     {
         Directory.CreateDirectory(_cli.Memory);

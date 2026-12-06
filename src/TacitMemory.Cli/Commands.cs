@@ -3,6 +3,7 @@ using System.Text;
 using ConsoleAppFramework;
 using Microsoft.Extensions.Logging;
 using TacitMemory.Core;
+using TacitMemory.Core.Documents;
 using TacitMemory.Core.Models;
 using TacitMemory.Core.Service;
 using TacitMemory.Core.Settings;
@@ -53,6 +54,22 @@ internal sealed class Commands(CommandRunner run)
 
     private static string? Remote(string? remote) =>
         remote is not null && string.IsNullOrWhiteSpace(remote) ? throw new UsageException("A remote needs a git address, but the value is empty.") : remote?.Trim();
+
+    /// <summary>
+    /// Check a memory repository against the v2 formats without the service: format problems, links to missing pages
+    /// and v1 leftovers, one per line. Exits 0 when there are none, 1 otherwise. Only reads.
+    /// </summary>
+    /// <param name="memory">Memory repository folder (default: memory.path in config.yaml).</param>
+    [Command("check")]
+    public Task<int> Check(string? memory = null) => run.Execute(() =>
+    {
+        var path = memory is null ? SettingsLoader.Load(run.Options).MemoryPath : Path.GetFullPath(memory);
+        var problems = MemoryCheck.Run(path);
+        foreach (var problem in problems)
+            Console.Out.WriteLine(problem);
+        Console.Out.WriteLine(problems.Count == 0 ? $"{path}: no problems." : $"{path}: {problems.Count} problem(s).");
+        return Task.FromResult(problems.Count == 0 ? 0 : 1);
+    });
 
     /// <summary>Run the service until Ctrl+C: the HTTP API, file watching, managed blocks, sync and transcript capture.</summary>
     [Command("serve")]
