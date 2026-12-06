@@ -67,7 +67,7 @@ public static class BenchmarkApp
     {
         var cacheDir = flags.GetValueOrDefault("--cache-dir") ?? BenchmarkPaths.DefaultCacheDir();
         var thresholds = new List<double>();
-        foreach (var part in (flags.GetValueOrDefault("--abstain") ?? "0.75").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var part in (flags.GetValueOrDefault("--abstain") ?? "0.75,0.8").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             if (!double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out var threshold) || threshold is <= 0 or > 1)
                 return Fail(error, $"Invalid abstain threshold: {part}");
@@ -198,7 +198,7 @@ public static class BenchmarkApp
         output.WriteLine("           --scales <500,2000,10000> --iterations <30> --warmup <5> --dimension <1024> --save <json>");
         output.WriteLine("  regress  Run the v2 search on the built-in corpus and LongMemEval-S with real models and report recall and abstention");
         output.WriteLine("           --from-config <path> | --embedding-url <url> --embedding-model <name> --decision-url <url> --decision-model <name>");
-        output.WriteLine("           --datasets <own,longmemeval> --abstain <0.6,0.75,0.9> --corpus <dir> --datasets-dir <dir> --cache-dir <dir> --no-cache");
+        output.WriteLine("           --datasets <own,longmemeval> --abstain <0.75,0.8> --corpus <dir> --datasets-dir <dir> --cache-dir <dir> --no-cache");
         output.WriteLine("           --baseline <json> --save <json>");
     }
 }

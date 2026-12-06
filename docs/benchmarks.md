@@ -8,9 +8,9 @@
 - **`regress`（召回与弃答回归）**：用真实嵌入模型与决策模型跑服务所用的同一段检索代码（`MemorySearch`），输出 `Recall@5`、`Hit@1`、`All@5`、`MRR`、正例误拒率与负例弃答率，并按类别拆分。两个数据集：
   - `own`：内置语料 `benchmarks/corpus/`，开跑前按 v2 格式校验，页头或查询目标不合规时直接报错退出。
   - `longmemeval`：LongMemEval-S 抽样，每题的 haystack 会话写成 `raw/lme/user/<YYYY-MM>/<session>.jsonl` 后单独建索引，只检索 Transcripts 层，答案会话即目标，弃答题即负例。抽样文件 `longmemeval_s_sample80.json` 不入库，放在 `--datasets-dir`（默认 `benchmarks/.cache/datasets/`），字段与 LongMemEval 原始数据一致（`question_id`、`question_type`、`question`、`is_abstention`、`answer_session_ids`、`haystack_session_ids`、`haystack_dates`、`haystack_sessions`）。
-  - 模型响应按请求缓存在 `benchmarks/.cache/model-cache.db`（已忽略提交），`--no-cache` 强制直连。`--abstain` 可给多个弃答阈值，同一批检索逐个阈值复跑；缓存命中时不再调用模型，因此标定阈值几乎没有额外开销。`--baseline` 指定上次保存的报告，逐项打印差值。
+  - 模型响应按请求缓存在 `benchmarks/.cache/model-cache.db`（已忽略提交），`--no-cache` 强制直连。`--abstain` 可给多个弃答阈值（默认 `0.75,0.8`，即 v2-03 验收要求的两个点），同一批检索逐个阈值复跑；缓存命中时不再调用模型，因此标定阈值几乎没有额外开销。`--baseline` 指定上次保存的报告，逐项打印差值。
 
-阶段 0 的 A0/A/B 方案对比（`v2-eval`，含 Reranker 组）已完成使命并删除，结论见 `docs/decisions.md`。
+阶段 0 的 A0/A/B 方案对比（`v2-eval`，含 Reranker 组）已完成使命并删除，结论见 `docs/v2-specs/v2-03-retrieval-and-injection.md`。
 
 ## 2. 常用命令
 
