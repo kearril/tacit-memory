@@ -1,8 +1,8 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using TacitMemory.Core.Configuration;
 using TacitMemory.Core.Git;
 using TacitMemory.Core.Injection;
 
@@ -73,10 +73,10 @@ internal sealed class TranscriptCollector(
                 }
 
                 var content = Serialize(entries);
-                var sha = Sha256(content);
+                var sha = ContentHash.Of(content);
                 var output = mark is { Output.Length: > 0 } ? mark.Output : OutputFor(source, session, entries[0].Ts, marks);
                 var full = Path.Combine(rawPath, output);
-                var existing = File.Exists(full) ? Sha256(Encoding.UTF8.GetString(TextFile.ReadSharedBytes(full))) : null;
+                var existing = File.Exists(full) ? ContentHash.Of(Encoding.UTF8.GetString(TextFile.ReadSharedBytes(full))) : null;
                 marks[session.Key] = new TranscriptMark(output, sha, session.Path, mtime);
                 if (existing == sha)
                     continue;
@@ -120,7 +120,7 @@ internal sealed class TranscriptCollector(
             return output;
         }
 
-        return $"{folder}/{session.Session}-{Sha256(session.Key)[..8]}.jsonl";
+        return $"{folder}/{session.Session}-{ContentHash.Of(session.Key)[..8]}.jsonl";
     }
 
     // Stages the machine's whole folder, so files left uncommitted by a failed run are committed by the next one.
@@ -137,8 +137,6 @@ internal sealed class TranscriptCollector(
 
     // Shared read access, so a client still writing its session file is not blocked.
     private static string[] Lines(string path) => Encoding.UTF8.GetString(TextFile.ReadSharedBytes(path)).TrimStart('\uFEFF').Split('\n');
-
-    private static string Sha256(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     private static string Serialize(IEnumerable<TranscriptEntry> entries)
     {
