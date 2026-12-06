@@ -14,8 +14,8 @@ internal sealed record TranscriptSource(string Client, string Format, string Ses
 /// <summary>What one capture run did, or would do in a dry run.</summary>
 internal sealed record TranscriptScan(int Added, int Updated, int Waiting, int Redactions);
 
-/// <summary>Where a session file was captured to and what it held, so an unchanged session is skipped.</summary>
-internal sealed record TranscriptMark(string Output, string Sha256, DateTime Mtime);
+/// <summary>Where a session was captured to, what it held, and which source file was read at what time.</summary>
+internal sealed record TranscriptMark(string Output, string Sha256, string Source, DateTime Mtime);
 
 /// <summary>
 /// Copies client sessions into raw/&lt;machine&gt;/&lt;client&gt;/&lt;YYYY-MM&gt;/&lt;session&gt;.jsonl as normalized, redacted
@@ -34,99 +34,117 @@ internal sealed class TranscriptCollector(
     {
         var marks = LoadMarks();
         var now = time.GetUtcNow().UtcDateTime;
-        var changed = new List<string>();
         int added = 0, updated = 0, waiting = 0, redactions = 0;
 
         foreach (var source in sources)
         {
-            foreach (var (path, session) in SessionFormats.Discover(source.Format, source.SessionsDir))
+            foreach (var session in SessionFormats.Discover(source.Format, source.SessionsDir))
             {
-                var mtime = File.GetLastWriteTimeUtc(path);
+                var mtime = File.GetLastWriteTimeUtc(session.Path);
                 if (now - mtime < idle)
                 {
                     waiting++;
                     continue;
                 }
 
-                marks.TryGetValue(path, out var mark);
-                if (mark is not null && mark.Mtime == mtime && (mark.Output.Length == 0 || File.Exists(Full(mark.Output))))
+                // An unchanged source is not read again, even when its raw file was deleted on purpose.
+                marks.TryGetValue(session.Key, out var mark);
+                if (mark is not null && mark.Source == session.Path && mark.Mtime == mtime)
                     continue;
 
+                List<TranscriptEntry> entries;
                 var hits = 0;
-                var entries = SessionFormats.Read(source.Format, ReadLines(path), Iso(mtime), logger, path)
-                    .Select(entry => entry with { Text = Redaction.Apply(entry.Text, ref hits) })
-                    .ToList();
+                try
+                {
+                    entries = SessionFormats.Read(source.Format, Lines(session.Path), SessionFormats.Iso(mtime), logger, session.Path)
+                        .Select(entry => Masked(entry, ref hits))
+                        .ToList();
+                }
+                catch (IOException exception)
+                {
+                    logger.LogWarning(exception, "Skipped session {Source}: it could not be read.", session.Path);
+                    continue;
+                }
+
                 if (!entries.Any(entry => entry.IsDialog))
                 {
-                    marks[path] = new TranscriptMark("", "", mtime);
+                    marks[session.Key] = new TranscriptMark("", "", session.Path, mtime);
                     continue;
                 }
 
                 var content = Serialize(entries);
-                var sha = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
-                var output = mark is { Output.Length: > 0 } ? mark.Output : OutputFor(source, session, entries[0].Ts, path, marks);
-                var exists = File.Exists(Full(output));
-                marks[path] = new TranscriptMark(output, sha, mtime);
-                if (exists && mark?.Sha256 == sha)
+                var sha = Sha256(content);
+                var output = mark is { Output.Length: > 0 } ? mark.Output : OutputFor(source, session, entries[0].Ts, marks);
+                var full = Path.Combine(rawPath, output);
+                var existing = File.Exists(full) ? Sha256(Encoding.UTF8.GetString(TextFile.ReadSharedBytes(full))) : null;
+                marks[session.Key] = new TranscriptMark(output, sha, session.Path, mtime);
+                if (existing == sha)
                     continue;
 
                 redactions += hits;
-                if (exists)
-                    updated++;
-                else
+                if (existing is null)
                     added++;
-                changed.Add(output);
+                else
+                    updated++;
                 if (!dryRun)
-                    TextFile.Write(Full(output), content, hasBom: false);
+                    TextFile.Write(full, content, hasBom: false);
             }
         }
 
         if (dryRun)
             return new TranscriptScan(added, updated, waiting, redactions);
 
+        // Committing first means a failed commit leaves the marks behind, so the next run reads the sessions again.
+        await CommitAsync(added, updated, cancellationToken);
         SaveMarks(marks);
-        if (changed.Count > 0)
-            await CommitAsync(changed, added, updated, cancellationToken);
         return new TranscriptScan(added, updated, waiting, redactions);
     }
 
-    private string Full(string output) => Path.Combine(rawPath, output);
-
-    // Two sources that would land on the same file (the same session name in two project folders) are told apart by a
-    // short hash of the source path.
-    private string OutputFor(TranscriptSource source, string session, string firstTs, string path, Dictionary<string, TranscriptMark> marks)
+    private static TranscriptEntry Masked(TranscriptEntry entry, ref int hits)
     {
-        var month = firstTs[..7];
-        var output = $"{machine}/{source.Client}/{month}/{session}.jsonl";
-        var taken = marks.Any(other => other.Key != path && other.Value.Output == output);
-        return taken
-            ? $"{machine}/{source.Client}/{month}/{session}-{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..8]}.jsonl"
-            : output;
+        var text = Redaction.Apply(entry.Text, ref hits);
+        return entry with { Text = entry.Role == "tool" ? SessionFormats.Shorten(text) : text };
     }
 
-    private async Task CommitAsync(List<string> changed, int added, int updated, CancellationToken cancellationToken)
+    // The same session name in two project folders is told apart by a short hash of its key. A name held by a session
+    // whose source is gone (the sessions folder moved) is taken over rather than duplicated.
+    private string OutputFor(TranscriptSource source, SessionFile session, string firstTs, Dictionary<string, TranscriptMark> marks)
+    {
+        var folder = $"{machine}/{source.Client}/{firstTs[..7]}";
+        var output = $"{folder}/{session.Session}.jsonl";
+        var holder = marks.FirstOrDefault(other => other.Key != session.Key && other.Value.Output == output).Key;
+        if (holder is null || !(File.Exists(holder) || Directory.Exists(holder)))
+        {
+            if (holder is not null)
+                marks.Remove(holder);
+            return output;
+        }
+
+        return $"{folder}/{session.Session}-{Sha256(session.Key)[..8]}.jsonl";
+    }
+
+    // Stages the machine's whole folder, so files left uncommitted by a failed run are committed by the next one.
+    private async Task CommitAsync(int added, int updated, CancellationToken cancellationToken)
     {
         var git = new GitCli(rawPath, MemoryLanguage.En);
-        if (!git.IsRepositoryRoot())
+        if (!git.IsRepositoryRoot() || !Directory.Exists(Path.Combine(rawPath, machine)))
             return;
-        await git.RunAsync(cancellationToken, ["add", "--", .. changed]);
-        await git.RunAsync(cancellationToken, ["commit", "--quiet", "-m", $"raw: {machine} +{added} ~{updated} sessions", "--", .. changed]);
+        await git.RunAsync(cancellationToken, "add", "-A", "--", machine);
+        if ((await git.TryRunAsync(cancellationToken, "diff", "--cached", "--quiet")).ExitCode == 0)
+            return;
+        await git.RunAsync(cancellationToken, "commit", "--quiet", "-m", $"raw: {machine} +{added} ~{updated} sessions");
     }
 
-    // Shared read access, so a client that is still writing its session file is not blocked.
-    private static IEnumerable<string> ReadLines(string path)
-    {
-        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), Encoding.UTF8);
-        while (reader.ReadLine() is { } line)
-            yield return line;
-    }
+    // Shared read access, so a client still writing its session file is not blocked.
+    private static string[] Lines(string path) => Encoding.UTF8.GetString(TextFile.ReadSharedBytes(path)).Split('\n');
+
+    private static string Sha256(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     private static string Serialize(IEnumerable<TranscriptEntry> entries)
     {
-        var text = new StringBuilder();
+        using var buffer = new MemoryStream();
         foreach (var entry in entries)
         {
-            using var buffer = new MemoryStream();
             using (var writer = new Utf8JsonWriter(buffer, WriterOptions))
             {
                 writer.WriteStartObject();
@@ -136,20 +154,27 @@ internal sealed class TranscriptCollector(
                 writer.WriteEndObject();
             }
 
-            text.Append(Encoding.UTF8.GetString(buffer.ToArray())).Append('\n');
+            buffer.WriteByte((byte)'\n');
         }
 
-        return text.ToString();
+        return Encoding.UTF8.GetString(buffer.ToArray());
     }
-
-    private static string Iso(DateTime utc) => utc.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
 
     private Dictionary<string, TranscriptMark> LoadMarks()
     {
         if (!File.Exists(StatePath))
             return new Dictionary<string, TranscriptMark>(StringComparer.Ordinal);
-        var stored = JsonSerializer.Deserialize(File.ReadAllText(StatePath), StateOptions.For<Dictionary<string, TranscriptMark>>());
-        return new Dictionary<string, TranscriptMark>(stored ?? [], StringComparer.Ordinal);
+        try
+        {
+            var stored = JsonSerializer.Deserialize(File.ReadAllText(StatePath), StateOptions.For<Dictionary<string, TranscriptMark>>());
+            return new Dictionary<string, TranscriptMark>(stored ?? [], StringComparer.Ordinal);
+        }
+        catch (JsonException exception)
+        {
+            // Losing the marks costs one full re-read; content hashes keep it from writing or committing anything twice.
+            logger.LogWarning(exception, "The capture state {Path} is unreadable; every session is read again.", StatePath);
+            return new Dictionary<string, TranscriptMark>(StringComparer.Ordinal);
+        }
     }
 
     private void SaveMarks(Dictionary<string, TranscriptMark> marks) =>

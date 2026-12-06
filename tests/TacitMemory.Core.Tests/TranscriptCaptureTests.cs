@@ -89,7 +89,7 @@ public sealed class TranscriptCaptureTests : IDisposable
             """.ReplaceLineEndings("\n"),
             Captured("workstation/claude/2026-10/0f3c2a.jsonl"));
         Assert.Equal(1, Commits());
-        Assert.Contains(_logs.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("broken JSON line 5", StringComparison.Ordinal));
+        Assert.Contains(_logs.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("unreadable line 5", StringComparison.Ordinal));
         Assert.Contains(_logs.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("brand-new-event", StringComparison.Ordinal));
     }
 
@@ -231,6 +231,83 @@ public sealed class TranscriptCaptureTests : IDisposable
         Assert.Matches(@"^workstation/claude/2026-10/0f3c2a-[0-9a-f]{8}\.jsonl$", files.Single(file => file != "workstation/claude/2026-10/0f3c2a.jsonl"));
     }
 
+    [Fact]
+    public async Task Unreadable_line_skips_only_that_line()
+    {
+        WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl",
+            ClaudeLine("user", "\"broken \\ud83d text\""),
+            ClaudeLine("user", "\"Still here\""));
+
+        Assert.Equal(new TranscriptScan(1, 0, 0, 0), await ScanAsync());
+        Assert.Contains("Still here", Captured(RawFiles()[0]), StringComparison.Ordinal);
+        Assert.Contains(_logs.Entries, entry => entry.Message.Contains("unreadable line 1", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Command_output_in_user_text_is_not_kept()
+    {
+        WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl",
+            ClaudeLine("user", "\"<bash-input>ls</bash-input>\""),
+            ClaudeLine("user", "\"<bash-stdout>secret.txt\\nnotes.md</bash-stdout><bash-stderr></bash-stderr>\""),
+            ClaudeLine("user", "\"Summarize\"").Replace("\"type\":\"user\"", "\"type\":\"user\",\"isCompactSummary\":true"));
+
+        await ScanAsync();
+
+        Assert.Equal("""{"ts":"2026-10-30T09:00:00.000Z","role":"user","text":"<bash-input>ls</bash-input>"}""" + "\n", Captured(RawFiles()[0]));
+    }
+
+    [Fact]
+    public async Task Antigravity_session_stays_one_file_when_the_full_transcript_appears_later()
+    {
+        const string conversation = "6a1f0c3e-2b4d-4e8f-9a7b-1c2d3e4f5a6b";
+        const string user = """{"type":"USER_INPUT","source":"USER_EXPLICIT","created_at":"2026-10-30T09:00:00Z","content":"<USER_REQUEST>Subset the font</USER_REQUEST>"}""";
+        WriteSession(Sessions("agy"), $"{conversation}/.system_generated/logs/transcript.jsonl", user);
+        await ScanAsync(sources: Agy);
+
+        WriteSession(Sessions("agy"), $"{conversation}/.system_generated/logs/transcript_full.jsonl", user,
+            """{"type":"PLANNER_RESPONSE","source":"MODEL","created_at":"2026-10-30T09:00:05Z","content":"Done."}""");
+
+        Assert.Equal(new TranscriptScan(0, 1, 0, 0), await ScanAsync(sources: Agy));
+        Assert.Equal([$"workstation/agy/2026-10/{conversation}.jsonl"], RawFiles());
+    }
+
+    [Fact]
+    public async Task Failed_commit_is_retried_by_the_next_scan()
+    {
+        WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeSession());
+        var lockFile = Path.Combine(Raw, ".git", "index.lock");
+        File.WriteAllText(lockFile, "");
+
+        await Assert.ThrowsAsync<TacitException>(() => ScanAsync());
+        File.Delete(lockFile);
+
+        Assert.Equal(new TranscriptScan(0, 0, 0, 0), await ScanAsync());
+        Assert.Equal(1, Commits());
+        Assert.Equal("", TestHome.Git(Raw, "status", "--porcelain"));
+    }
+
+    [Fact]
+    public async Task Unreadable_state_reads_every_session_again_without_new_commits()
+    {
+        WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeSession());
+        await ScanAsync();
+        File.WriteAllText(Path.Combine(_home.PathFor("state"), "transcripts.json"), "{ not json");
+
+        Assert.Equal(new TranscriptScan(0, 0, 0, 0), await ScanAsync());
+        Assert.Equal(1, Commits());
+    }
+
+    [Fact]
+    public async Task Raw_file_deleted_by_the_user_is_not_written_back_while_its_session_is_unchanged()
+    {
+        WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeSession());
+        await ScanAsync();
+        File.Delete(Path.Combine(Raw, RawFiles()[0]));
+
+        Assert.Equal(new TranscriptScan(0, 0, 0, 0), await ScanAsync());
+        Assert.Empty(RawFiles());
+    }
+
     [Theory]
     [InlineData("Authorization: Basic dXNlcjpwYXNzd29yZA==", "Authorization: Basic [REDACTED]")]
     [InlineData("key ghp_abcdefghijklmnopqrstuvwxyz0123456789", "key [REDACTED]")]
@@ -243,6 +320,10 @@ public sealed class TranscriptCaptureTests : IDisposable
     [InlineData("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U", "jwt [REDACTED]")]
     [InlineData("DB_PASSWORD=hunter2!", "DB_PASSWORD=[REDACTED]")]
     [InlineData("\"api_key\": \"abc123def456\"", "\"api_key\": \"[REDACTED]\"")]
+    [InlineData("export AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY", "export AWS_SECRET_ACCESS_KEY=[REDACTED]")]
+    [InlineData("curl -H 'x-api-key: 0a1b2c3d4e5f'", "curl -H 'x-api-key: [REDACTED]'")]
+    [InlineData("stripe sk_live_abcdefghijklmnop1234", "stripe [REDACTED]")]
+    [InlineData("postgres://app:p@ssw0rd@db.example.com/app", "postgres://[REDACTED]@db.example.com/app")]
     [InlineData("-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----", "[REDACTED]")]
     public void Credentials_are_masked(string text, string expected)
     {
@@ -257,6 +338,12 @@ public sealed class TranscriptCaptureTests : IDisposable
     [InlineData("max_tokens=4096 and token_count: 12")]
     [InlineData("C:/Users/dev/src/my-app/node_modules/.pnpm/some-very-long-package-name@1.2.3/dist/index.js")]
     [InlineData("the password is weak, rotate the secret soon")]
+    [InlineData("This is a basic implementation with a basic understanding of Git")]
+    [InlineData("Use Bearer authentication for the API")]
+    [InlineData("login(password: string, token: string) {}")]
+    [InlineData("def f(token=None, secret=None):")]
+    [InlineData("apiKey: process.env.API_KEY")]
+    [InlineData("npm i @acme/ui-sk-components-library-v2")]
     public void Ordinary_text_is_left_alone(string text)
     {
         var count = 0;
