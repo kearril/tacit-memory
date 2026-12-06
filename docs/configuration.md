@@ -103,7 +103,6 @@ sync: { remote: …, pullMinutes: 30 }
 | 配置键 | 对应环境变量 | 何时必需 |
 | :--- | :--- | :--- |
 | `models.embedding.apiKey` | `TACIT_EMBEDDING_API_KEY` | 嵌入模型需要认证时 |
-| `models.reranker.apiKey` | `TACIT_RERANKER_API_KEY` | Reranker 需要认证时 |
 | `models.decision.apiKey` | `TACIT_DECISION_API_KEY` | 决策模型需要认证时 |
 | `backup.webdav.password` | `TACIT_WEBDAV_PASSWORD` | 配置了 `backup.webdav.username` 时 |
 

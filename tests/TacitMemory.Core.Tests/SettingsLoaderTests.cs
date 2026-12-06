@@ -1,0 +1,148 @@
+using TacitMemory.Core.Settings;
+
+namespace TacitMemory.Core.Tests;
+
+public sealed class SettingsLoaderTests
+{
+    private const string Models = """
+        models:
+          embedding:
+            url: http://localhost:9000/v1
+            model: bge-m3
+          decision:
+            url: http://localhost:9001/v1
+            model: jev
+            apiKey: plain-decision-key
+        """;
+
+    private static readonly string Home = Path.Combine(Path.GetTempPath(), "dev");
+
+    private static string At(string relative) => Path.GetFullPath(Path.Combine(Home, relative));
+
+    private static TacitOptions Options(Dictionary<string, string>? secrets = null) => new()
+    {
+        TacitHome = At(".tacit"),
+        UserHome = Home,
+        HostName = "Dev-Box.local",
+        Secrets = secrets ?? [],
+    };
+
+    private static TacitSettings Read(string yaml, Dictionary<string, string>? secrets = null) =>
+        SettingsLoader.Read(Options(secrets), At(".tacit/config.yaml"), yaml);
+
+    private static string Problems(string yaml) =>
+        Assert.Throws<TacitException>(() => Read(yaml)).Message;
+
+    [Fact]
+    public void Models_alone_give_the_defaults()
+    {
+        var settings = Read(Models);
+
+        Assert.Equal(18888, settings.Port);
+        Assert.Null(settings.ExtraAddress);
+        Assert.Equal("dev-box", settings.Machine.Name);
+        Assert.Equal(At(".tacit/memory"), settings.MemoryPath);
+        Assert.Equal(At(".tacit/raw"), settings.RawPath);
+        Assert.Equal((60, 5, 30), (settings.ScanMinutes, settings.IdleMinutes, settings.PullMinutes));
+        Assert.Equal((5, 0.75), (settings.TopK, settings.AbstainThreshold));
+        Assert.Empty(settings.Clients);
+        Assert.Equal(At(".tacit/cache/index.db"), settings.IndexPath);
+        Assert.Null(settings.Embedding.ApiKey);
+    }
+
+    [Fact]
+    public void Missing_models_are_named()
+    {
+        var message = Problems("server:\n  port: 18990\n");
+
+        Assert.Contains("models: Required.", message, StringComparison.Ordinal);
+
+        var one = Problems("models:\n  embedding:\n    url: http://localhost:9000/v1\n    model: bge-m3\n");
+        Assert.Contains("models.decision: Required.", one, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("backup:\n  keep: 3\n", "backup: Unknown key.")]
+    [InlineData("sync:\n  remote: git@example.com:me/memory.git\n", "sync.remote: Unknown key.")]
+    [InlineData("language: zh\n", "language: Unknown key.")]
+    public void Unknown_keys_are_refused_with_their_path(string extra, string problem)
+    {
+        Assert.Contains(problem, Problems(Models + "\n" + extra), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Reranker_is_an_unknown_model()
+    {
+        var yaml = Models + "\n  reranker:\n    url: http://localhost:9002/v1\n    model: bge-reranker\n";
+
+        Assert.Contains("models.reranker: Unknown key.", Problems(yaml), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Clients_are_read_with_their_formats_and_checked()
+    {
+        var settings = Read(Models + """
+
+            clients:
+              - name: claude
+                contextFile: ~/.claude/CLAUDE.md
+                sessionsDir: ~/.claude/projects
+              - name: agy
+                contextFile: ~/.gemini/GEMINI.md
+                sessionsDir: ~/.gemini/antigravity/brain
+              - name: my-agent
+                contextFile: ~/my-agent/AGENTS.md
+            """);
+
+        Assert.Equal(
+            [
+                new ClientSettings("claude", At(".claude/CLAUDE.md"), At(".claude/projects"), "claude"),
+                new ClientSettings("agy", At(".gemini/GEMINI.md"), At(".gemini/antigravity/brain"), "antigravity"),
+                new ClientSettings("my-agent", At("my-agent/AGENTS.md"), null, null),
+            ],
+            settings.Clients);
+
+        var shared = Problems(Models + "\nclients:\n  - name: claude\n    contextFile: ~/AGENTS.md\n  - name: omp\n    contextFile: ~/AGENTS.md\n");
+        Assert.Contains("share the context file", shared, StringComparison.Ordinal);
+
+        var noFormat = Problems(Models + "\nclients:\n  - name: my-agent\n    contextFile: ~/A.md\n    sessionsDir: ~/sessions\n");
+        Assert.Contains("clients[0].format", noFormat, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Environment_keys_win_over_the_file_and_are_never_printed()
+    {
+        var settings = Read(Models, new Dictionary<string, string> { [SettingsLoader.DecisionKeyVariable] = "env-decision-key" });
+
+        Assert.Equal("env-decision-key", settings.Decision.ApiKey!.Value);
+        Assert.Equal(SecretSource.Environment, settings.Decision.ApiKey.Source);
+        Assert.DoesNotContain("env-decision-key", settings.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("plain-decision-key", settings.ToString(), StringComparison.Ordinal);
+        Assert.Equal("plain-decision-key", Read(Models).Decision.ApiKey!.Value);
+    }
+
+    [Fact]
+    public void Bad_values_are_all_reported_together()
+    {
+        var message = Problems(Models + "\nserver:\n  port: 70000\n  host: 127.1\nmachine:\n  name: Dev Box\nretrieval:\n  abstainThreshold: 2\n");
+
+        Assert.Contains("server.port", message, StringComparison.Ordinal);
+        Assert.Contains("server.host", message, StringComparison.Ordinal);
+        Assert.Contains("machine.name", message, StringComparison.Ordinal);
+        Assert.Contains("retrieval.abstainThreshold", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Only_127_0_0_1_is_the_default_address()
+    {
+        Assert.Null(Read(Models + "\nserver:\n  host: 127.0.0.1\n").ExtraAddress);
+        Assert.Equal("127.0.0.2", Read(Models + "\nserver:\n  host: 127.0.0.2\n").ExtraAddress!.ToString());
+        Assert.Contains("server.host", Problems(Models + "\nserver:\n  host: \"[::1]\"\n"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_second_document_is_refused()
+    {
+        Assert.Contains("one YAML document", Problems(Models + "\n---\nserver:\n  port: 1\n"), StringComparison.Ordinal);
+    }
+}

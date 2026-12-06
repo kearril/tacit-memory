@@ -41,7 +41,7 @@ flowchart LR
 
 | 程序集 | 职责 | 依赖 |
 | :--- | :--- | :--- |
-| `TacitMemory.Core` | 全部记忆与业务规则。仅公开门面 `Tacit`、`MemoryService` 及其子门面（`Tools`、`Browse`、`Reports`、`Settings`、`Maintenance`、`Access`）、契约类型与 `Localized`，其余均为 `internal` | 无 |
+| `TacitMemory.Core` | 全部记忆与业务规则，类型均为 `internal`，经 `InternalsVisibleTo` 对 `Host`、`Cli`、`Benchmarks` 与测试开放 | 无 |
 | `TacitMemory.Host` | HTTP 入口，分 `Mcp/`、`Api/`、`Web/` 三块，只做协议映射与安全防护，不含业务规则 | `Core` |
 | `TacitMemory.Cli` | 命令行入口。`Program.cs` 唯一读取进程与环境，命令经 `CliConsole` 读写控制台；需服务的命令调管理 API，其余直调门面 | `Core`、`Host` |
 
@@ -67,7 +67,7 @@ flowchart LR
 1. **`tests/TacitMemory.Core.Tests`**：通过 `Core` 公开门面测试，每用例使用独立临时 `TestHome` 与真实 `git`；异步刷新通过 internal 入口 `SettledAsync` 与 `TestHome.Clock` 确定性推进。
 2. **`tests/TacitMemory.Host.Tests`**：进程内启动真实 HTTP `ServiceHost`，以 `127.0.0.2` 模拟其他设备连接。
 3. **`tests/TacitMemory.Cli.Tests`**：进程内经 `CommandLine.RunAsync` 与 `CliConsole` 执行；因静态状态限制，测试类均须标注 `[Collection(CliCollection.Name)]`。
-4. **`benchmarks/TacitMemory.Benchmarks` & `tests/TacitMemory.Benchmarks.Tests`**：独立基准工具（不进发行包），`recall` 经 `TraceRecallAsync` 评测召回率，`perf` 经 `InternalsVisibleTo` 测索引与端到端性能。
+4. **`benchmarks/TacitMemory.Benchmarks` & `tests/TacitMemory.Benchmarks.Tests`**：独立基准工具（不进发行包），`perf` 在合成语料上测 v2 索引与检索管线性能，`regress` 用真实模型跑 v2 检索管线的召回与弃答回归。
 
 > **macOS 运行 Host / CLI 测试**：macOS 默认仅有 `127.0.0.1` 回环地址，需先添加别名（重启后失效）：`sudo ifconfig lo0 alias 127.0.0.2 up`
 

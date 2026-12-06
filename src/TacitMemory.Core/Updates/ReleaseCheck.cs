@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.RegularExpressions;
-using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Updates;
 
@@ -27,14 +26,14 @@ internal sealed partial class ReleaseCheck(Uri address, TimeProvider time) : IDi
     /// The cached release while it is fresh; otherwise asks GitHub. When asking fails, the last success is answered unless
     /// <paramref name="refresh"/> asks for GitHub's answer only; the cache is changed by successes only.
     /// </summary>
-    public async Task<LatestRelease> LatestAsync(bool refresh, MemoryLanguage language, CancellationToken cancellationToken)
+    public async Task<LatestRelease> LatestAsync(bool refresh, CancellationToken cancellationToken)
     {
         var last = Volatile.Read(ref _last);
         if (!refresh && last is not null && time.GetUtcNow() - last.CheckedAt < CacheLifetime)
             return last;
         try
         {
-            var fetched = await FetchAsync(language, cancellationToken);
+            var fetched = await FetchAsync(cancellationToken);
             Volatile.Write(ref _last, fetched);
             return fetched;
         }
@@ -44,7 +43,7 @@ internal sealed partial class ReleaseCheck(Uri address, TimeProvider time) : IDi
         }
     }
 
-    private async Task<LatestRelease> FetchAsync(MemoryLanguage language, CancellationToken cancellationToken)
+    private async Task<LatestRelease> FetchAsync(CancellationToken cancellationToken)
     {
         using var timeout = new CancellationTokenSource(RequestTimeout, time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
@@ -58,20 +57,20 @@ internal sealed partial class ReleaseCheck(Uri address, TimeProvider time) : IDi
         // outer one may only say "see inner exception".
         catch (HttpRequestException e)
         {
-            throw new TacitException(TacitError.UpdateCheckUnreachable, UpdateMessages.Unreachable.Format(language, e.GetBaseException().Message), e);
+            throw new TacitException(TacitError.UpdateCheckUnreachable, $"Could not reach GitHub to check for updates: {e.GetBaseException().Message}", e);
         }
         catch (OperationCanceledException e) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             throw new TacitException(
-                TacitError.UpdateCheckUnreachable, UpdateMessages.Unreachable.Format(language, UpdateMessages.TimedOut.In(language)), e);
+                TacitError.UpdateCheckUnreachable, "Could not reach GitHub to check for updates: no answer within 10 seconds.", e);
         }
 
         using (response)
         {
             if (response.StatusCode != HttpStatusCode.Found)
-                throw new TacitException(TacitError.UpdateCheckRefused, UpdateMessages.Refused.Format(language, (int)response.StatusCode));
+                throw new TacitException(TacitError.UpdateCheckRefused, $"GitHub refused the update check (HTTP {(int)response.StatusCode}); access may be limited. Try again later.");
             return ReleaseAt(response.Headers.Location)
-                ?? throw new TacitException(TacitError.UpdateCheckUnrecognized, UpdateMessages.Unrecognized.In(language));
+                ?? throw new TacitException(TacitError.UpdateCheckUnrecognized, "The latest version could not be recognized in GitHub's answer.");
         }
     }
 

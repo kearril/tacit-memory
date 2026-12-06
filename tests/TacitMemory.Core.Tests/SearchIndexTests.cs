@@ -1,0 +1,296 @@
+using TacitMemory.Core.Search;
+
+namespace TacitMemory.Core.Tests;
+
+public sealed class SearchIndexTests : IDisposable
+{
+    private readonly TestHome _home = new();
+    private readonly List<SearchIndex> _indexes = [];
+
+    public void Dispose()
+    {
+        foreach (var index in _indexes)
+            index.Dispose();
+        _home.Dispose();
+    }
+
+    private string Memory => _home.PathFor("memory");
+    private string Raw => _home.PathFor("raw");
+    private string Database => _home.PathFor("cache/index.db");
+
+    private SearchIndex Open(string model = "stub-embed")
+    {
+        var index = new SearchIndex(Database, Memory, Raw, model);
+        _indexes.Add(index);
+        return index;
+    }
+
+    private void Page(string slug, string text)
+    {
+        Directory.CreateDirectory(Path.Combine(Memory, "pages"));
+        File.WriteAllText(Path.Combine(Memory, "pages", slug + ".md"), text);
+    }
+
+    private void Transcript(string id, params (string Role, string Text)[] turns)
+    {
+        var path = Path.Combine(Raw, id + ".jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, string.Concat(turns.Select(turn => turn.Role == "tool"
+            ? $$"""{"ts":"2026-10-30T09:00:00.000Z","role":"tool","summary":"{{turn.Text}}"}""" + "\n"
+            : $$"""{"ts":"2026-10-30T09:00:00.000Z","role":"{{turn.Role}}","text":"{{turn.Text}}"}""" + "\n")));
+    }
+
+    // A deterministic stand-in for the embedding model: each word adds to one of 64 buckets.
+    private static Task<float[][]?> StubEmbed(IReadOnlyList<string> texts, CancellationToken _) =>
+        Task.FromResult<float[][]?>(texts.Select(text =>
+        {
+            var vector = new float[64];
+            foreach (var word in text.ToLowerInvariant().Split([' ', '\n', '.', ',', ':'], StringSplitOptions.RemoveEmptyEntries))
+                vector[(word.GetHashCode(StringComparison.Ordinal) & 0x7fffffff) % 64] += 1;
+            return vector;
+        }).ToArray());
+
+    private static float[] Embed(string text) => StubEmbed([text], CancellationToken.None).Result![0];
+
+    private static string Header(string title, string type = "decision", string extra = "") =>
+        $"---\ntitle: {title}\ntype: {type}\n{extra}---\n";
+
+    [Fact]
+    public void Short_page_is_one_chunk_and_a_long_one_is_cut_at_sections_without_losing_text()
+    {
+        var longSection = string.Join("\n\n", Enumerable.Range(1, 30).Select(n => $"Paragraph {n} about cache eviction and memory limits, word{n}."));
+        Page("short", Header("Short page") + "## Decision\nUse Valkey.\n");
+        Page("long", Header("Long page") + "Intro line.\n\n## Background\n" + new string('b', 800) + "\n\n## Details\n" + longSection + "\n\n## Sources\n- raw:a/b/2026-10/c\n");
+        var index = Open();
+
+        index.SyncAll();
+
+        var shortHits = index.Search(Layers.Page, "Valkey", null, new SearchFilter());
+        Assert.Equal("## Decision\nUse Valkey.", Assert.Single(shortHits).Text);
+
+        var chunks = Enumerable.Range(1, 30).Select(n => index.Search(Layers.Page, $"word{n}", null, new SearchFilter()).Single()).ToList();
+        Assert.All(chunks, hit => Assert.True(hit.Text.Length <= 1500, $"{hit.Text.Length} chars"));
+        Assert.True(chunks.Select(hit => hit.Ordinal).Distinct().Count() > 1);
+        Assert.StartsWith("Intro line.", index.Search(Layers.Page, "Intro", null, new SearchFilter()).Single().Text, StringComparison.Ordinal);
+        Assert.StartsWith("## Sources", index.Search(Layers.Page, "raw", null, new SearchFilter()).Single().Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Transcript_is_cut_into_turn_windows_with_line_ranges_and_short_overlap()
+    {
+        var turns = Enumerable.Range(1, 12).Select(n => (n % 2 == 1 ? "user" : "assistant", $"turn{n} " + new string('x', 200))).ToList();
+        turns.Insert(5, ("tool", "Bash: make build"));
+        Transcript("workstation/claude/2026-10/s1", [.. turns]);
+        var index = Open();
+
+        index.SyncAll();
+
+        var first = index.Search(Layers.Raw, "turn1", null, new SearchFilter()).Single();
+        Assert.Equal("workstation/claude/2026-10/s1", first.Source);
+        Assert.Equal((1, 6), (first.LineFrom, first.LineTo));
+        Assert.StartsWith("user: turn1 ", first.Text, StringComparison.Ordinal);
+        // The short last turn of a window opens the next one too.
+        var overlap = index.Search(Layers.Raw, "make", null, new SearchFilter());
+        Assert.Equal([(1, 6), (6, 11)], overlap.Select(hit => (hit.LineFrom, hit.LineTo)).Order());
+        Assert.All(overlap, hit => Assert.Contains("[tool] Bash: make build", hit.Text, StringComparison.Ordinal));
+        Assert.All(index.Search(Layers.Raw, "xxxx", null, new SearchFilter(), candidates: 100), hit => Assert.True(hit.Text.Length <= 1500));
+    }
+
+    [Fact]
+    public void Long_single_turn_is_split_without_dropping_text()
+    {
+        var words = string.Join(' ', Enumerable.Range(1, 600).Select(n => $"w{n}"));
+        Transcript("workstation/omp/2026-10/s2", ("assistant", words));
+        var index = Open();
+
+        index.SyncAll();
+
+        var hits = index.Search(Layers.Raw, "w1 w300 w600", null, new SearchFilter());
+        Assert.True(hits.Count >= 2);
+        Assert.All(hits, hit => Assert.Equal((1, 1), (hit.LineFrom, hit.LineTo)));
+        var text = string.Join(' ', hits.OrderBy(hit => hit.Ordinal).Select(hit => hit.Text));
+        Assert.Equal(("assistant: " + words).Split(' '), text.Split(' '));
+    }
+
+    [Fact]
+    public void Long_unspaced_turn_is_cut_into_even_pieces_without_splitting_a_surrogate_pair()
+    {
+        // 1201 characters: cut into two halves rather than 1200 + 1; the emoji sits across the halfway point.
+        var turn = new string('中', 589) + "😀" + new string('文', 599);
+        Transcript("workstation/claude/2026-10/s3", ("assistant", turn));
+        var index = Open();
+
+        index.SyncAll();
+
+        var hits = index.Search(Layers.Raw, "中中 文文", null, new SearchFilter()).OrderBy(hit => hit.Ordinal).ToList();
+        Assert.Equal(2, hits.Count);
+        Assert.All(hits, hit => Assert.InRange(hit.Text.Length, 550, 650));
+        Assert.Equal("assistant: " + turn, string.Concat(hits.Select(hit => hit.Text)));
+        Assert.All(hits, hit => Assert.False(char.IsHighSurrogate(hit.Text[^1])));
+    }
+
+    [Fact]
+    public void Overlap_turn_is_not_carried_when_the_window_would_pass_1500_characters()
+    {
+        Transcript("workstation/claude/2026-10/s4", ("user", "short " + new string('a', 288)), ("assistant", "long " + new string('b', 1184)));
+        var index = Open();
+
+        index.SyncAll();
+
+        Assert.All(index.Search(Layers.Raw, "short long", null, new SearchFilter()), hit => Assert.True(hit.Text.Length <= 1500, $"{hit.Text.Length} chars"));
+    }
+
+    [Fact]
+    public void Search_keeps_layers_apart_and_applies_page_filters()
+    {
+        Page("valkey", Header("Valkey 替代 Redis", extra: "tags: [my-app, cache]\n") + "缓存改用 Valkey。\n");
+        Page("redis-old", Header("Redis cache", extra: "tags: [my-app]\ndeprecated: true\n") + "缓存用 Redis。\n");
+        Page("lesson", Header("Cache lesson", "lesson", "tags: [db]\n") + "缓存预热要分批。\n");
+        Transcript("workstation/claude/2026-10/s1", ("user", "缓存为什么失效"));
+        var index = Open();
+        index.SyncAll();
+
+        Assert.Equal(["lesson", "redis-old", "valkey"], index.Search(Layers.Page, "缓存", null, new SearchFilter()).Select(hit => hit.Source).Order());
+        Assert.Equal(["workstation/claude/2026-10/s1"], index.Search(Layers.Raw, "缓存", null, new SearchFilter()).Select(hit => hit.Source));
+        Assert.Equal(["redis-old", "valkey"], index.Search(Layers.Page, "缓存", null, new SearchFilter(Tag: "my-app")).Select(hit => hit.Source).Order());
+        Assert.Equal(["lesson"], index.Search(Layers.Page, "缓存", null, new SearchFilter(Type: "lesson")).Select(hit => hit.Source));
+        Assert.Empty(index.Search(Layers.Page, "缓存", null, new SearchFilter(Tag: "my_app")));
+        Assert.Empty(index.Search(Layers.Page, "缓存", null, new SearchFilter(Tag: "%")));
+        Assert.Equal(["lesson", "valkey"], index.Search(Layers.Page, "缓存", null, new SearchFilter(ActiveOnly: true)).Select(hit => hit.Source).Order());
+        Assert.Equal(["lesson", "redis-old"], index.Search(Layers.Page, "缓存", null, new SearchFilter(Except: "valkey")).Select(hit => hit.Source).Order());
+    }
+
+    [Fact]
+    public async Task Vectors_join_full_text_by_reciprocal_rank()
+    {
+        Page("eviction", Header("Eviction policy") + "Use allkeys-lru for the session cache.\n");
+        Page("backup", Header("Backups") + "Nightly snapshot of the primary.\n");
+        var index = Open();
+        index.SyncAll();
+
+        Assert.Empty(index.Search(Layers.Page, "zzz", Embed("snapshot primary"), new SearchFilter()));
+        await index.FillVectorsAsync(StubEmbed, CancellationToken.None);
+        Assert.Empty(index.PendingEmbeds(10));
+
+        var hits = index.Search(Layers.Page, "zzz", Embed("Backups\nNightly snapshot of the primary."), new SearchFilter());
+        Assert.Equal("backup", hits[0].Source);
+        Assert.Equal(1.0 / 61, hits[0].Rrf, 9);
+        var both = index.Search(Layers.Page, "snapshot", Embed("Backups\nNightly snapshot of the primary."), new SearchFilter());
+        Assert.Equal(2.0 / 61, both[0].Rrf, 9);
+    }
+
+    [Fact]
+    public async Task Rebuilt_index_gives_the_same_chunks_and_candidates()
+    {
+        Page("valkey", Header("Valkey") + "## Decision\nUse Valkey for the session cache.\n");
+        Page("lesson", Header("Cache warmup", "lesson") + "Warm the cache in batches.\n");
+        Transcript("workstation/claude/2026-10/s1", ("user", "Why is the session cache cold?"), ("assistant", "It was flushed by the deploy."));
+        var index = Open();
+        index.SyncAll();
+        await index.FillVectorsAsync(StubEmbed, CancellationToken.None);
+        var query = Embed("session cache");
+        var before = (index.Search(Layers.Page, "session cache", query, new SearchFilter()), index.Search(Layers.Raw, "session cache", query, new SearchFilter()));
+        index.Dispose();
+        _indexes.Remove(index);
+        File.Delete(Database);
+
+        var rebuilt = Open();
+        rebuilt.SyncAll();
+        await rebuilt.FillVectorsAsync(StubEmbed, CancellationToken.None);
+        var after = (rebuilt.Search(Layers.Page, "session cache", query, new SearchFilter()), rebuilt.Search(Layers.Raw, "session cache", query, new SearchFilter()));
+
+        Assert.Equal(before.Item1, after.Item1);
+        Assert.Equal(before.Item2, after.Item2);
+    }
+
+    [Fact]
+    public async Task Rebuild_after_incremental_updates_keeps_the_order_of_tied_hits()
+    {
+        Page("alpha", Header("Same") + "Identical body about cache eviction.\n");
+        Page("zeta", Header("Same") + "Identical body about cache eviction.\n");
+        var index = Open();
+        index.SyncAll();
+        Page("zeta", Header("Same") + "Changed for a moment.\n");
+        index.SyncPage("zeta");
+        Page("zeta", Header("Same") + "Identical body about cache eviction.\n");
+        index.SyncPage("zeta");
+        await index.FillVectorsAsync(StubEmbed, CancellationToken.None);
+        var query = Embed("cache eviction");
+        var before = index.Search(Layers.Page, "cache eviction", query, new SearchFilter());
+        index.Dispose();
+        _indexes.Remove(index);
+        File.Delete(Database);
+
+        var rebuilt = Open();
+        rebuilt.SyncAll();
+        await rebuilt.FillVectorsAsync(StubEmbed, CancellationToken.None);
+
+        Assert.Equal(["alpha", "zeta"], before.Select(hit => hit.Source));
+        Assert.Equal(before, rebuilt.Search(Layers.Page, "cache eviction", query, new SearchFilter()));
+    }
+
+    [Fact]
+    public async Task Vectors_of_another_length_replace_the_stored_ones()
+    {
+        Page("valkey", Header("Valkey") + "Use Valkey.\n");
+        Page("backup", Header("Backups") + "Nightly snapshot.\n");
+        var index = Open();
+        index.SyncAll();
+        await index.FillVectorsAsync(StubEmbed, CancellationToken.None);
+
+        Page("lesson", Header("Lesson", "lesson") + "Warm the cache.\n");
+        index.SyncPage("lesson");
+        await index.FillVectorsAsync((texts, _) => Task.FromResult<float[][]?>(texts.Select(_ => new float[] { 1, 0, 0 }).ToArray()), CancellationToken.None);
+
+        // Every page now has a 3-dimension vector; none of the old 64-dimension ones is compared with the query.
+        Assert.Empty(index.PendingEmbeds(10));
+        Assert.Empty(index.Search(Layers.Page, "zzz", Embed("snapshot"), new SearchFilter()));
+        Assert.Equal(3, index.Search(Layers.Page, "zzz", [1, 0, 0], new SearchFilter()).Count);
+    }
+
+    [Fact]
+    public void Changed_and_removed_files_are_reindexed()
+    {
+        Page("valkey", Header("Valkey") + "Use Valkey.\n");
+        Transcript("workstation/claude/2026-10/s1", ("user", "flush the cache"));
+        var index = Open();
+        index.SyncAll();
+
+        Page("valkey", Header("Valkey") + "Use Dragonfly instead.\n");
+        Assert.Equal("valkey", index.SyncPage("valkey"));
+        File.Delete(Path.Combine(Raw, "workstation/claude/2026-10/s1.jsonl"));
+        index.SyncAll();
+
+        Assert.DoesNotContain(index.Search(Layers.Page, "Use Valkey", null, new SearchFilter()), hit => hit.Text.Contains("Use Valkey", StringComparison.Ordinal));
+        Assert.Single(index.Search(Layers.Page, "Dragonfly", null, new SearchFilter()));
+        Assert.Empty(index.Search(Layers.Raw, "flush", null, new SearchFilter()));
+    }
+
+    [Fact]
+    public void Wikilinks_and_supersedes_are_stored_as_links()
+    {
+        Page("valkey", Header("Valkey", extra: "supersedes: [redis-choice]\n") + "See [[incident-a]] and [[guide-b|guide]].\n");
+        var index = Open();
+        index.SyncAll();
+
+        Assert.Equal(
+            [new PageLink("valkey", "incident-a", LinkKinds.Wikilink), new PageLink("valkey", "guide-b", LinkKinds.Wikilink), new PageLink("valkey", "redis-choice", LinkKinds.Supersedes)],
+            index.Links(["valkey"]));
+        Assert.Equal([new PageLink("valkey", "redis-choice", LinkKinds.Supersedes)], index.Links(["redis-choice"], incoming: true));
+    }
+
+    [Fact]
+    public async Task Another_embedding_model_drops_stored_vectors()
+    {
+        Page("valkey", Header("Valkey") + "Use Valkey.\n");
+        var index = Open();
+        index.SyncAll();
+        await index.FillVectorsAsync(StubEmbed, CancellationToken.None);
+        index.Dispose();
+        _indexes.Remove(index);
+
+        var other = Open("other-model");
+
+        Assert.Single(other.PendingEmbeds(10));
+    }
+}

@@ -3,26 +3,21 @@ using System.Text.Json.Nodes;
 
 namespace TacitMemory.Core.Models;
 
-internal sealed class SystemOneDecisionModel(ModelClient client, ModelConfig? config, ModelHealth health)
+internal sealed class SystemOneDecisionModel(ModelClient client, ModelConfig config)
 {
     private const string QuestionId = "q";
 
-    public bool Configured => config is not null;
-
-    public ModelHealth Health => health;
+    // A choice over sixteen whole chunks takes the model a while to read.
+    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(15);
 
     public Task<IReadOnlyDictionary<string, double>?> ChooseAsync(
-        string state, string instructions, IReadOnlyDictionary<string, string> options, CancellationToken cancellationToken)
-    {
-        if (config is not { } settings)
-            return Task.FromResult<IReadOnlyDictionary<string, double>?>(null);
-
-        return client.SendAsync(
-            health,
-            () => ModelRequest.Post(settings, Body(settings, state, instructions, options)),
-            (response, token) => ReadAnswerAsync(settings.Provider, response, answer => ReadChoice(answer, options.Keys), token),
+        string state, string instructions, IReadOnlyDictionary<string, string> options, CancellationToken cancellationToken) =>
+        client.SendAsync(
+            ModelRole.Decision,
+            AttemptTimeout,
+            () => ModelRequest.Post(config, Body(config, state, instructions, options)),
+            (response, token) => ReadAnswerAsync(config.Provider, response, answer => ReadChoice(answer, options.Keys), token),
             cancellationToken);
-    }
 
     public static Task<ProbeResult> ProbeAsync(ModelProbe probe, ModelConfig settings, CancellationToken cancellationToken) =>
         probe.SendAsync(

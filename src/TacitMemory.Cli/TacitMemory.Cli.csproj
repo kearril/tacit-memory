@@ -23,6 +23,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="TacitMemory.Cli.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\TacitMemory.Core\TacitMemory.Core.csproj" />
     <ProjectReference Include="..\TacitMemory.Host\TacitMemory.Host.csproj" />
   </ItemGroup>

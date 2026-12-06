@@ -1,0 +1,277 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using TacitMemory.Core.Search;
+using TacitMemory.Core.Service;
+using TacitMemory.Core.Settings;
+using TacitMemory.Core.Sync;
+using TacitMemory.Core.Transcripts;
+
+namespace TacitMemory.Core.Tests;
+
+public sealed class TacitServiceTests : IAsyncDisposable
+{
+    private readonly TestHome _home = new();
+    private readonly List<TacitService> _services = [];
+
+    public TacitServiceTests()
+    {
+        foreach (var repo in new[] { "memory", "raw" })
+        {
+            var remote = _home.PathFor(repo + ".git");
+            Directory.CreateDirectory(remote);
+            TestHome.Git(remote, "init", "-q", "--bare", "-b", "main");
+            var seed = _home.PathFor("seed-" + repo);
+            Directory.CreateDirectory(seed);
+            TestHome.Git(seed, "init", "-q", "-b", "main");
+            File.WriteAllText(Path.Combine(seed, ".gitattributes"), "* text=auto eol=lf\n");
+            if (repo == "memory")
+                File.WriteAllText(Path.Combine(seed, "persona.md"), "## Must\n- Answer in English.\n");
+            TestHome.Git(seed, "add", ".");
+            TestHome.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+            TestHome.Git(seed, "push", "-q", remote, "main");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var service in _services)
+            await service.DisposeAsync();
+        _home.Dispose();
+    }
+
+    private string Sessions => _home.PathFor("sessions");
+
+    private TacitSettings Settings(string machine, bool cloned = true)
+    {
+        var home = _home.PathFor(machine);
+        if (cloned)
+            foreach (var repo in new[] { "memory", "raw" })
+                TestHome.Git(_home.PathFor("."), "clone", "-q", _home.PathFor(repo + ".git"), Path.Combine(home, repo));
+        return new TacitSettings
+        {
+            TacitHome = home,
+            Port = 18990,
+            Machine = new MachineConfig(machine, null),
+            MemoryPath = Path.Combine(home, "memory"),
+            RawPath = Path.Combine(home, "raw"),
+            ScanMinutes = 60,
+            IdleMinutes = 5,
+            PullMinutes = 30,
+            Clients = [new ClientSettings("claude", Path.Combine(home, "CLAUDE.md"), Sessions, SessionFormats.Claude)],
+            Embedding = new ModelConfig(new Uri("http://localhost:9/v1"), "stub", null, ModelProvider.Generic),
+            Decision = new ModelConfig(new Uri("http://localhost:9/v1"), "stub", null, ModelProvider.Generic),
+            TopK = 5,
+            AbstainThreshold = 0.75,
+        };
+    }
+
+    private TacitService Start(string machine, bool watch = false)
+    {
+        var service = Create(Settings(machine));
+        service.Start(watch);
+        return service;
+    }
+
+    private TacitService Create(TacitSettings settings)
+    {
+        var service = new TacitService(settings, _home.Clock, NullLogger.Instance,
+            (_, _) => Task.FromResult<float[][]?>(null), (_, _, _, _) => Task.FromResult<IReadOnlyDictionary<string, double>?>(null));
+        _services.Add(service);
+        return service;
+    }
+
+    private string Remote(string repo, params string[] args) => TestHome.Git(_home.PathFor(repo + ".git"), args);
+
+    [Fact]
+    public void Start_refuses_repositories_that_are_not_initialized()
+    {
+        var settings = Settings("box-a", cloned: false);
+        Directory.CreateDirectory(settings.MemoryPath);
+        var service = Create(settings);
+
+        var refused = Assert.Throws<TacitException>(service.Start);
+
+        Assert.Equal(TacitError.NotInitialized, refused.Error);
+    }
+
+    [Fact]
+    public async Task Start_renders_the_blocks_and_a_write_is_pushed_and_rendered()
+    {
+        var service = Start("box-a");
+        Assert.Contains("Answer in English.", File.ReadAllText(Path.Combine(_home.PathFor("box-a"), "CLAUDE.md")), StringComparison.Ordinal);
+
+        await service.Writes.SetWorkstreamAsync("my-app", "State", "Moving the cache.", "Cache move", false, CancellationToken.None);
+        await service.IdleAsync();
+
+        Assert.Equal("ws: set my-app State", Remote("memory", "log", "-1", "--format=%s").Trim());
+        Assert.Contains("Cache move", File.ReadAllText(Path.Combine(_home.PathFor("box-a"), "CLAUDE.md")), StringComparison.Ordinal);
+        Assert.Equal(0, service.Memory.Status.Ahead);
+    }
+
+    [Fact]
+    public async Task A_hand_edit_is_committed_once_after_the_quiet_period_and_rendered()
+    {
+        var service = Start("box-a");
+        await service.IdleAsync();
+        var persona = Path.Combine(_home.PathFor("box-a"), "memory", "persona.md");
+        File.WriteAllText(persona, "## Must\n- Answer in French.\n");
+
+        service.OnFileChanged(persona);
+        _home.Clock.Elapse(TimeSpan.FromSeconds(3));
+        service.OnFileChanged(persona);
+        _home.Clock.Elapse(TimeSpan.FromSeconds(3));
+        await service.IdleAsync();
+        Assert.Equal("init", Remote("memory", "log", "-1", "--format=%s").Trim());
+
+        _home.Clock.Elapse(TimeSpan.FromSeconds(2));
+        await service.IdleAsync();
+
+        Assert.Equal("manual: persona.md", Remote("memory", "log", "-1", "--format=%s").Trim());
+        Assert.Contains("Answer in French.", File.ReadAllText(Path.Combine(_home.PathFor("box-a"), "CLAUDE.md")), StringComparison.Ordinal);
+
+        // A service write seen by the watcher adds no manual commit.
+        await service.Writes.LogWorkstreamAsync("my-app", "done", false, CancellationToken.None);
+        service.OnFileChanged(Path.Combine(_home.PathFor("box-a"), "memory", "workstreams", "my-app.md"));
+        _home.Clock.Elapse(TimeSpan.FromSeconds(5));
+        await service.IdleAsync();
+        Assert.Equal("ws: log my-app", Remote("memory", "log", "-1", "--format=%s").Trim());
+    }
+
+    [Fact]
+    public async Task The_pull_timer_brings_in_and_indexes_pages_of_another_machine()
+    {
+        var a = Start("box-a");
+        var b = Start("box-b");
+        await a.Writes.NewPageAsync(new Writing.PageInput("cache", "Cache", "decision", "Use Valkey for the cache.\n", Force: true), CancellationToken.None);
+        await a.IdleAsync();
+        await b.IdleAsync();
+        Assert.Empty(b.Index.Pages(["cache"]));
+
+        _home.Clock.Elapse(TimeSpan.FromMinutes(30));
+        await b.IdleAsync();
+
+        Assert.Single(b.Index.Pages(["cache"]));
+    }
+
+    [Fact]
+    public async Task Scans_capture_sessions_into_raw_and_push_them()
+    {
+        var service = Start("box-a");
+        var session = Path.Combine(Sessions, "my-app", "s1.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(session)!);
+        File.WriteAllText(session, """{"type":"user","timestamp":"2026-10-30T09:00:00Z","message":{"role":"user","content":"Why does the cache miss?"}}""" + "\n");
+        File.SetLastWriteTimeUtc(session, _home.Clock.GetUtcNow().UtcDateTime.AddMinutes(-10));
+
+        _home.Clock.Elapse(TimeSpan.FromMinutes(60));
+        await service.IdleAsync();
+
+        Assert.StartsWith("raw: capture sessions on box-a", Remote("raw", "log", "-1", "--format=%s"), StringComparison.Ordinal);
+        var hits = service.Index.Search(Layers.Raw, "cache miss", null, new SearchFilter());
+        Assert.NotEmpty(hits);
+        Assert.Equal(RepoState.Synced, service.Raw.Status.State);
+    }
+
+    [Fact]
+    public async Task Sync_now_covers_the_repositories_asked_for()
+    {
+        var service = Start("box-a");
+        await service.IdleAsync();
+
+        var memory = await service.SyncAsync(SyncTarget.Memory, CancellationToken.None);
+        var all = await service.SyncAsync(SyncTarget.All, CancellationToken.None);
+
+        Assert.Equal(["memory"], memory.Select(status => status.Repo));
+        Assert.Equal(["memory", "raw"], all.Select(status => status.Repo));
+        Assert.All(all, status => Assert.Equal(RepoState.Synced, status.State));
+    }
+
+    [Fact]
+    public async Task The_watcher_sees_hand_edits()
+    {
+        var service = Start("box-a", watch: true);
+        File.WriteAllText(Path.Combine(_home.PathFor("box-a"), "memory", "persona.md"), "## Must\n- Answer in French.\n");
+
+        // The watcher's events arrive on their own thread; move the clock past the quiet period until they did.
+        for (var tries = 0; tries < 50 && Remote("memory", "log", "-1", "--format=%s").Trim() != "manual: persona.md"; tries++)
+        {
+            await Task.Delay(100);
+            _home.Clock.Elapse(TacitService.HandEditDelay);
+            await service.IdleAsync();
+        }
+
+        Assert.Equal("manual: persona.md", Remote("memory", "log", "-1", "--format=%s").Trim());
+    }
+
+    private void WriteSession(string name, string text)
+    {
+        var session = Path.Combine(Sessions, "my-app", name + ".jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(session)!);
+        File.WriteAllText(session, $$$"""{"type":"user","timestamp":"2026-10-30T09:00:00Z","message":{"role":"user","content":"{{{text}}}"}}""" + "\n");
+        File.SetLastWriteTimeUtc(session, _home.Clock.GetUtcNow().UtcDateTime.AddMinutes(-10));
+    }
+
+    [Fact]
+    public async Task Start_captures_sessions_already_on_disk()
+    {
+        WriteSession("s1", "Why does the cache miss?");
+
+        var service = Start("box-a");
+        await service.IdleAsync();
+
+        Assert.NotEmpty(service.Index.Search(Layers.Raw, "cache miss", null, new SearchFilter()));
+    }
+
+    [Fact]
+    public async Task Transcripts_pulled_before_a_scan_are_indexed()
+    {
+        WriteSession("s1", "Why does the cache miss?");
+        var b = Start("box-b");
+        await b.IdleAsync();
+        File.Delete(Path.Combine(Sessions, "my-app", "s1.jsonl"));
+        var a = Start("box-a");
+        await a.IdleAsync();
+        // B pushed first, so A's start pulled it already.
+        Assert.NotEmpty(a.Index.Search(Layers.Raw, "cache miss", null, new SearchFilter()));
+
+        WriteSession("s2", "Where is the queue config?");
+        await b.ScanAsync(dryRun: false, CancellationToken.None);
+        await b.IdleAsync();
+        File.Delete(Path.Combine(Sessions, "my-app", "s2.jsonl"));
+
+        await a.ScanAsync(dryRun: false, CancellationToken.None);
+        await a.IdleAsync();
+
+        Assert.NotEmpty(a.Index.Search(Layers.Raw, "queue config", null, new SearchFilter()));
+    }
+
+    [Fact]
+    public async Task Pages_pulled_before_a_refused_write_are_indexed()
+    {
+        var a = Start("box-a");
+        var b = Start("box-b");
+        await a.Writes.NewPageAsync(new Writing.PageInput("cache", "Cache", "decision", "Use Valkey.\n", Force: true), CancellationToken.None);
+        await a.IdleAsync();
+        await b.IdleAsync();
+
+        var refused = await b.Writes.NewPageAsync(new Writing.PageInput("cache", "Cache", "decision", "Use Redis.\n", Force: true), CancellationToken.None);
+        await b.IdleAsync();
+
+        Assert.Equal(Writing.WriteStatus.Refused, refused.Status);
+        Assert.Single(b.Index.Pages(["cache"]));
+    }
+
+    [Fact]
+    public async Task Editor_leftovers_are_not_committed()
+    {
+        var service = Start("box-a");
+        await service.IdleAsync();
+        var memory = Path.Combine(_home.PathFor("box-a"), "memory");
+        File.WriteAllText(Path.Combine(memory, ".persona.md.swp"), "unsaved");
+        File.WriteAllText(Path.Combine(memory, "persona.md~"), "backup");
+
+        service.OnFileChanged(Path.Combine(memory, ".persona.md.swp"));
+        _home.Clock.Elapse(TacitService.HandEditDelay);
+        await service.IdleAsync();
+
+        Assert.Equal("init", Remote("memory", "log", "-1", "--format=%s").Trim());
+    }
+}

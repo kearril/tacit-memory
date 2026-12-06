@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using TacitMemory.Core.Tools;
 
 namespace TacitMemory.Core.Decisions;
 
@@ -25,18 +24,7 @@ internal static partial class CredentialCheck
         ("long base64 value", Base64()),
     ];
 
-    public static ToolResult? Run(IReadOnlyList<WrittenText> texts, string call)
-    {
-        var found = Find(texts);
-        return found.Count == 0
-            ? null
-            : ToolText.Refuse(
-                found,
-                "Remove the secret and write again. If it is not a real secret (a placeholder, an example, a hash), make sure "
-                + $"with the user, then call {call} again with confirm_no_secret=true.");
-    }
-
-    private static List<string> Find(IReadOnlyList<WrittenText> texts)
+    internal static List<string> Find(IReadOnlyList<WrittenText> texts)
     {
         var found = new List<string>();
         foreach (var text in texts)

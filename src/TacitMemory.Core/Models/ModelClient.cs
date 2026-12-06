@@ -3,49 +3,47 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
 
 namespace TacitMemory.Core.Models;
 
-internal sealed class ModelClient(HttpClient http, TimeProvider time)
+/// <summary>
+/// Calls a model with up to two short retries when it fails fast: a refused connection, HTTP 429 or a 5xx answer. An
+/// attempt that times out is not retried, so a model that does not answer costs a call one timeout, not three. A failed
+/// call is logged and answers null; the next call tries again, since a model that fails now may answer a moment later.
+/// </summary>
+internal sealed class ModelClient(HttpClient http, TimeProvider time, ILogger logger)
 {
-    private const int MaxAttempts = 5;
-    private static readonly TimeSpan Budget = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan[] Pauses = [TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4)];
+    private const int MaxAttempts = 3;
+    private static readonly TimeSpan Pause = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan LongestRetryAfter = TimeSpan.FromSeconds(5);
 
     public async Task<T?> SendAsync<T>(
-        ModelHealth health,
+        ModelRole role,
+        TimeSpan attemptTimeout,
         Func<HttpRequestMessage> build,
         Func<HttpResponseMessage, CancellationToken, Task<T?>> read,
         CancellationToken cancellationToken) where T : class
     {
-        if (health.CoolingDown)
-            return null;
-
-        var deadline = time.GetUtcNow() + Budget;
         for (var attempt = 1; ; attempt++)
         {
-            var remaining = deadline - time.GetUtcNow();
-            if (remaining <= TimeSpan.Zero)
-                break;
-            var outcome = await AttemptAsync(build, read, Shorter(AttemptTimeout, remaining), cancellationToken);
+            var outcome = await AttemptAsync(build, read, attemptTimeout, cancellationToken);
             if (outcome.Value is { } value)
-            {
-                health.Succeeded();
                 return value;
-            }
-            if (!outcome.Retry || attempt == MaxAttempts)
-                break;
-
-            var pause = outcome.RetryAfter ?? Pauses[attempt - 1];
-            if (time.GetUtcNow() + pause >= deadline)
+            // A model that asks for a long wait is busy for longer than a caller should hold on.
+            var pause = outcome.RetryAfter ?? Pause;
+            if (!outcome.Retry || attempt == MaxAttempts || pause > LongestRetryAfter)
                 break;
             await Task.Delay(pause, time, cancellationToken);
         }
 
-        health.Failed();
+        Unusable(role, "did not answer");
         return null;
     }
+
+    /// <summary>Logs that a call goes on without the model, and why.</summary>
+    public void Unusable(ModelRole role, string why) =>
+        logger.LogWarning("The {Role} model {Why}; this call goes on without it", ModelRoles.Name(role), why);
 
     private async Task<(T? Value, bool Retry, TimeSpan? RetryAfter)> AttemptAsync<T>(
         Func<HttpRequestMessage> build,
@@ -76,7 +74,7 @@ internal sealed class ModelClient(HttpClient http, TimeProvider time)
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             // The attempt timed out.
-            return (null, true, null);
+            return (null, false, null);
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException
                                       && !cancellationToken.IsCancellationRequested)
@@ -96,8 +94,6 @@ internal sealed class ModelClient(HttpClient http, TimeProvider time)
         }
         return null;
     }
-
-    private static TimeSpan Shorter(TimeSpan a, TimeSpan b) => a <= b ? a : b;
 }
 
 internal static class ModelRequest

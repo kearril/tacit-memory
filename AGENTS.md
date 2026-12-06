@@ -14,7 +14,7 @@
 | `docs/development.md` | 代码地图、测试接缝、提示词/UI 约束与易混术语速查 | 改动模块、提示词、Web 界面、测试或公开文案 |
 | `docs/benchmarks.md` | 检索召回与索引性能基准用法、语料口径与基线 | 改动基准工具、内置语料或更新基线 |
 
-管理 API 以 `/api/openapi.json`（快照 `web/openapi.json`）为准，CLI 用法以 `tacit --help` 为准，MCP 工具说明以 `tacit show tools` 为准，不另写重复文档。
+管理 API 以 `/api/openapi.json`（快照 `web/openapi.json`）为准，CLI 用法以 `tacit --help` 为准，给 agent 的用法以 `tacit guide` 为准，不另写重复文档。
 
 ## 2. 验证命令
 
@@ -32,7 +32,7 @@ cd web && bun run check                                   # 前端类型、ESLin
 
 ## 3. 开发与提交规范
 
-- **深模块边界**：`TacitMemory.Core` 仅公开门面 `Tacit`、`MemoryService` 及其子门面、契约类型与 `Localized`，其余保持 `internal`；`Host` 与 `Cli` 只调 `Core` 公开接口，`Cli` 引用 `Host` 仅用于挂载端点、工具目录、管理 API 契约与 `HostMessages`。
+- **模块边界**：`Core` 承载全部行为，类型保持 `internal`，经 `InternalsVisibleTo` 只对 `Host`、`Cli`（程序集 `tacit`）、`Benchmarks` 与测试开放；`Host` 只做 HTTP 端点与 API 契约（`TacitHost`、`TacitApi`），同样只对 `Cli` 与测试开放；`Cli` 只经 HTTP 调服务（离线命令 `init`、`check`、`guide` 除外），只在 `serve` 里装配 `TacitService` 与 `TacitHost`。不为这些程序集之间的调用另建公开门面。
 - **语言与文风**：代码注释用英文；`README.md` 用英文，`README.zh-CN.md` 与 `docs/` 用简体中文，`CHANGELOG.md` 中英双语。公开文档、界面 i18n 与内置提示词使用客观克制的书面技术语言，判断三档统一写作「确定 / 不确定 / 否定」，核心术语以 `docs/development.md`「易混术语速查」为准。
 - **示例去个人化**：公开文档、源码注释、内置示例与测试夹具不得出现个人主机名、内网地址、私人路径或个人项目名，统一用通用虚构示例（如 `my-app`、`db-migration`、`dev-box`、`workstation`）。
 - **前端目标**：Web 界面面向现代桌面浏览器（Baseline Newly Available），不引入重量级 polyfill。

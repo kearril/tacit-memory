@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Checks that a published tacit folder runs: the version, the service, the management API, the MCP tools, backup and
-# restore, the CLI's own calls to the service and the web interface.
+# Checks that a published tacit folder runs: the version, init, the service, the v2 API and the CLI's own calls to it.
 #
 #   build/smoke.sh <publish-dir> [<expected-version>]
 #
-# Uses a throwaway TACIT_HOME and a free port, so it never touches the user's memory or a running service. It runs init,
-# starts serve in the background, waits for it, then reads and writes through every kind of request: the management
-# API's reads and saves, a page and an activity written and read back through MCP, a reindex, a backup and the preview
-# of restoring it, and tacit status. The release is trimmed, so this is where a part it lost would show. It stops the
-# service and removes the throwaway folder whatever happened. No auxiliary model is configured. Without an expected
-# version, any non-empty one passes. Exits non-zero on the first failed check, after printing the service's output and
-# log. Needs bash 3.2 or later, curl and jq.
+# Uses a throwaway TACIT_HOME and free ports, so it never touches the user's memory or a running service. Both models
+# are a small local stub (Python): embeddings are a fixed vector and the decision model always answers "none", which is
+# enough to pass the write path's duplicate check. It runs init, starts serve in the background, waits for it, then reads
+# and writes once through every kind of request: the API's reads, the config save, and the CLI's page, workstream, rule
+# and review commands. The release is trimmed, so this is where a part it lost would show. It stops the service and the
+# stub and removes the throwaway folder whatever happened. Without an expected version, any non-empty one passes.
+# Exits non-zero on the first failed check, after printing the service's output and log. Needs bash 3.2 or later, curl,
+# jq and python3 (or python).
 set -euo pipefail
 
 if [ $# -lt 1 ] || [ $# -gt 2 ]; then
@@ -32,20 +32,27 @@ tacit_home=$work/home
 TACIT_HOME=$(native "$tacit_home")
 export TACIT_HOME
 service=
+models=
 passed=false
 
-finish() {
-    if [ -n "$service" ] && kill -0 "$service" 2> /dev/null; then
-        kill "$service" 2> /dev/null || true
-        wait "$service" 2> /dev/null || true
+stop() {
+    if [ -n "$1" ] && kill -0 "$1" 2> /dev/null; then
+        kill "$1" 2> /dev/null || true
+        wait "$1" 2> /dev/null || true
     fi
+}
+
+finish() {
+    stop "$service"
+    stop "$models"
     if ! $passed; then
-        for file in "$work/serve.out" "$work/serve.err" "$tacit_home"/logs/*.log; do
+        # To stderr: a check that fails inside a call whose output goes to /dev/null exits from there.
+        for file in "$work/serve.out" "$work/serve.err" "$work/models.err" "$tacit_home"/logs/*.log; do
             if [ -f "$file" ]; then
                 echo "---- $file"
                 cat "$file"
             fi
-        done
+        done >&2
     fi
     rm -rf "$work"
 }
@@ -66,23 +73,91 @@ if [ -n "$expected" ] && [ "$version" != "$expected" ]; then
 fi
 echo "version: $version"
 
-"$tacit" init --language en > /dev/null || fail "tacit init exited with $?"
+"$tacit" guide | grep -q "tacit page new" || fail "tacit guide did not print the manual"
+"$tacit" init > /dev/null || fail "tacit init exited with $?"
+for folder in memory/.git raw/.git cache state logs; do
+    [ -e "$tacit_home/$folder" ] || fail "tacit init made no $folder"
+done
 
 # A port nothing answers on: curl's exit code 7 is a refused connection.
-port=
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-    candidate=$((20000 + RANDOM % 40000))
-    set +e
-    curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$candidate/"
-    refused=$?
-    set -e
-    if [ "$refused" -eq 7 ]; then
-        port=$candidate
-        break
-    fi
+free_port() {
+    local candidate refused
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        candidate=$((20000 + RANDOM % 40000))
+        set +e
+        curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$candidate/"
+        refused=$?
+        set -e
+        if [ "$refused" -eq 7 ]; then
+            echo "$candidate"
+            return
+        fi
+    done
+    fail "found no free port"
+}
+port=$(free_port)
+model_port=$(free_port)
+[ -n "$port" ] && [ -n "$model_port" ] || fail "found no free port"
+
+python=python3
+command -v python3 > /dev/null || python=python
+cat > "$work/models.py" << 'PY'
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class Models(BaseHTTPRequestHandler):
+    # tacit streams its JSON, so the body may come chunked.
+    def body(self):
+        if self.headers["Content-Length"] is not None:
+            return self.rfile.read(int(self.headers["Content-Length"]))
+        data = b""
+        while True:
+            size = int(self.rfile.readline().strip(), 16)
+            if size == 0:
+                self.rfile.readline()
+                return data
+            data += self.rfile.read(size)
+            self.rfile.readline()
+
+    def do_POST(self):
+        body = json.loads(self.body())
+        if self.path == "/embeddings":
+            answer = {"data": [{"index": i, "embedding": [1.0, 0.0, 0.0]} for i, _ in enumerate(body["input"])]}
+        else:
+            keys = body["questions"]["q"]["criteria"].keys()
+            answer = {"answers": {"q": {"probabilities": {key: 1.0 if key == "none" else 0.0 for key in keys}}}}
+        data = json.dumps(answer).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+HTTPServer(("127.0.0.1", int(sys.argv[1])), Models).serve_forever()
+PY
+"$python" "$work/models.py" "$model_port" 2> "$work/models.err" &
+models=$!
+
+cat > "$tacit_home/config.yaml" << YAML
+server:
+  port: $port
+machine:
+  name: smoke-box
+models:
+  embedding: { url: 'http://127.0.0.1:$model_port/embeddings', model: stub }
+  decision: { url: 'http://127.0.0.1:$model_port/decision', model: stub, apiKey: smoke-secret }
+YAML
+
+probed=
+for _ in $(seq 40); do
+    if "$tacit" probe > "$work/probe.out" 2>&1; then probed=yes; break; fi
+    sleep 0.25
 done
-[ -n "$port" ] || fail "found no free port"
-printf 'server:\n  port: %s\n' "$port" >> "$tacit_home/config.yaml"
+[ -n "$probed" ] || fail "tacit probe did not reach the model stub: $(cat "$work/probe.out")"
+echo "probe: ok"
 
 "$tacit" serve > "$work/serve.out" 2> "$work/serve.err" &
 service=$!
@@ -96,8 +171,7 @@ for _ in $(seq 120); do
 done
 [ -n "$status" ] || fail "tacit serve did not answer within 30 seconds"
 
-[ "$(jq_value '.service.running' <<< "$status")" = true ] || fail "/api/status does not report the service as running"
-reported=$(jq_value '.service.version' <<< "$status")
+reported=$(jq_value '.version' <<< "$status")
 [ "$reported" = "$version" ] || fail "/api/status reports version '$reported', the executable '$version'"
 
 # The release is trimmed and reads JSON only through generated contracts, so every kind of request and answer is
@@ -115,73 +189,45 @@ api() {
     printf '%s\n' "$answer"
 }
 
-api GET activity > /dev/null
-api GET bindings > /dev/null
-api GET backups > /dev/null
 api GET openapi.json > /dev/null
 today=$(api GET logs | jq_value '.today')
 api GET "logs/$today" > /dev/null
 config=$(api GET config)
-api PUT config "$(jq -c '{hash: .hash, config: .file}' <<< "$config")" > /dev/null
-resident=$(api GET prompts | jq -c '.documents[] | select(.name == "resident")')
-api POST prompts/resident/check "$(jq -c '{text: .text}' <<< "$resident")" > /dev/null
-api PUT prompts/resident "$(jq -c '{hash: .hash, text: .text}' <<< "$resident")" > /dev/null
-echo "management API: ok"
+case $config in
+    *smoke-secret*) fail "/api/config shows the API key" ;;
+esac
+api PUT config "$(jq -c '{hash: .hash, text: .text}' <<< "$config")" > /dev/null
+api GET persona > /dev/null
+api GET raw > /dev/null
+api POST raw/scan '{"dryRun": true}' > /dev/null
+for removed in mcp api/session api/backup; do
+    code=$(curl -s -o /dev/null -w '%{http_code}' "$base/$removed")
+    [ "$code" = 404 ] || fail "/$removed answered $code, not 404"
+done
+echo "API: ok"
 
-rpc=0
-mcp() {
-    local method=$1 params=$2 request answer data
-    rpc=$((rpc + 1))
-    request=$(jq -cn --arg method "$method" --argjson id "$rpc" --argjson params "$params" \
-        '{jsonrpc: "2.0", id: $id, method: $method, params: $params}')
-    answer=$(curl -sS -X POST "$base/mcp" -H 'Content-Type: application/json' \
-        -H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-11-25' --data "$request") ||
-        fail "$method could not be sent"
-    # The answer is one server-sent event; its data line is the JSON-RPC response.
-    data=$(printf '%s\n' "$answer" | tr -d '\r' | grep -m 1 '^data:' | cut -c 6-) || fail "$method returned no event"
-    if [ "$(jq -r 'has("error")' <<< "$data" | tr -d '\r')" = true ]; then
-        fail "$method failed: $(jq_value '.error.message' <<< "$data")"
-    fi
-    jq -c '.result' <<< "$data"
-}
-tool() {
-    local name=$1 arguments=$2 result text
-    result=$(mcp tools/call "$(jq -cn --arg name "$name" --argjson arguments "$arguments" '{name: $name, arguments: $arguments}')")
-    text=$(jq_value '[.content[].text] | join("\n")' <<< "$result")
-    if [ "$(jq_value '.isError // false' <<< "$result")" = true ]; then fail "$name refused: $text"; fi
-    printf '%s\n' "$text"
-}
-
-tools=$(mcp tools/list '{}' | jq_value '[.tools[].name] | sort | join(",")')
-[ "$tools" = recall,write_page,write_persona,write_recent ] || fail "tools/list returned '$tools'"
-tool write_page '{"op": "create", "page": "smoke/check", "title": "Smoke check", "type": "work",
-    "aliases": ["smoke page", "release check"],
-    "sections": [{"name": "Output", "body": "The release package answers every kind of request."}]}' > /dev/null
-tool write_recent '{"text": "The smoke check wrote a page.", "workstream": "smoke"}' > /dev/null
-read=$(tool recall '{"page": "smoke/check"}')
-case $read in
+cli() { "$tacit" "$@" || fail "tacit $* exited with $?"; }
+cli page new smoke-check --type reference --title "Smoke check" --tags release --body "The release package answers every kind of request." > /dev/null
+case $(cli page get smoke-check) in
     *"every kind of request"*) ;;
-    *) fail "recall did not return the page it wrote: $read" ;;
+    *) fail "tacit page get did not return the page it wrote" ;;
 esac
-tool recall '{"query": "release package"}' > /dev/null
-echo "MCP tools: $tools"
-
-api POST reindex '{}' > /dev/null
-location=$(api POST backup '{"target": "local"}' | jq_value '.location')
-preview=$(api POST restore "$(jq -cn --arg path "$location" '{path: $path, preview: true}')")
-[ -n "$(jq_value '.memoryHead // empty' <<< "$preview")" ] || fail "the restore preview of the new backup names no commit"
-echo "index, backup and restore preview: ok"
-
-"$tacit" status > /dev/null || fail "tacit status exited with $?"
-echo "tacit status: ok"
-
-page=$(curl -sS -w '\n%{http_code}' "$base/ui/")
-[ "${page##*$'\n'}" = 200 ] || fail "/ui/ answered ${page##*$'\n'}"
-case $page in
-    *"<html"*) ;;
-    *) fail "/ui/ did not return the web interface" ;;
-esac
-echo "web interface: ok"
+cli page update smoke-check --append --body "Checked again." > /dev/null
+cli page corroborate smoke-check --sources raw:smoke-box/claude/2026-12/s1 > /dev/null
+cli page history smoke-check > /dev/null
+cli page list --json > /dev/null
+echo "Written through standard input." | cli ws log smoke > /dev/null
+cli ws status smoke done > /dev/null
+cli ws show smoke > /dev/null
+cli rules add --section defaults --body "Run the smoke check before a release." > /dev/null
+[ "$(cli review list --json | jq_value '.candidates | length')" = 1 ] || fail "tacit review list does not show the new candidate"
+cli review approve 1 > /dev/null
+cli rules list > /dev/null
+cli search "release package" > /dev/null
+cli reindex > /dev/null
+cli sync > /dev/null
+cli status > /dev/null
+echo "CLI: ok"
 
 passed=true
 echo "Smoke checks passed."

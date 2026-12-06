@@ -6,8 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Used for the lightweight loopback model caching proxy and perf model stub. -->
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <InternalsVisibleTo Include="TacitMemory.Benchmarks.Tests" />
   </ItemGroup>
 
   <ItemGroup>

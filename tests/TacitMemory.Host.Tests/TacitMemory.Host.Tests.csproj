@@ -16,14 +16,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The same throwaway home and TACIT_HOME as the facade tests. -->
+    <!-- The same throwaway home and release double as the Core tests. -->
     <Compile Include="..\TacitMemory.Core.Tests\TestHome.cs" Link="TestHome.cs" />
-    <Compile Include="..\TacitMemory.Core.Tests\ModelDouble.cs" Link="ModelDouble.cs" />
-    <Compile Include="..\TacitMemory.Core.Tests\WebDavDouble.cs" Link="WebDavDouble.cs" />
     <Compile Include="..\TacitMemory.Core.Tests\ReleaseDouble.cs" Link="ReleaseDouble.cs" />
     <Compile Include="..\TacitMemory.Core.Tests\TestHomeReleases.cs" Link="TestHomeReleases.cs" />
-    <Compile Include="..\TacitMemory.Core.Tests\CapturingLoggerFactory.cs" Link="CapturingLoggerFactory.cs" />
-    <Compile Include="..\TacitMemory.Core.Tests\LocalizedTexts.cs" Link="LocalizedTexts.cs" />
   </ItemGroup>
 
   <ItemGroup>

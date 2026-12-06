@@ -3,13 +3,8 @@ using TacitMemory.Cli;
 using TacitMemory.Core;
 
 // The only place the process's streams and environment are read; everything else gets them through CommandLine.
+// UTF-8 both ways whatever the platform's code page: Windows PowerShell 5.1 pipes would otherwise garble non-English text.
 Console.OutputEncoding = Encoding.UTF8;
-var console = new CliConsole(
-    Console.Out,
-    Console.Error,
-    Console.In,
-    OutIsTerminal: !Console.IsOutputRedirected,
-    ErrorIsTerminal: !Console.IsErrorRedirected,
-    InIsTerminal: !Console.IsInputRedirected,
-    NoColor: !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR")));
+using var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+var console = new CliConsole(Console.Out, Console.Error, input, InIsTerminal: !Console.IsInputRedirected);
 return await CommandLine.RunAsync(args, TacitOptions.FromEnvironment(), console);

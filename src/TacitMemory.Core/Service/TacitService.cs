@@ -1,0 +1,393 @@
+using Microsoft.Extensions.Logging;
+using TacitMemory.Core.Git;
+using TacitMemory.Core.Injection;
+using TacitMemory.Core.Logging;
+using TacitMemory.Core.Models;
+using TacitMemory.Core.Search;
+using TacitMemory.Core.Settings;
+using TacitMemory.Core.Sync;
+using TacitMemory.Core.Transcripts;
+using TacitMemory.Core.Writing;
+
+namespace TacitMemory.Core.Service;
+
+/// <summary>Which repositories `tacit sync` covers.</summary>
+internal enum SyncTarget
+{
+    All,
+    Memory,
+    Raw,
+}
+
+/// <summary>
+/// The v2 service of one machine: the index, the writes and searches of the main session, the managed blocks, the two
+/// repositories and their syncs, and the background work around them. Every change to memory/ (a write, a hand edit, a
+/// pull) brings the index and the managed blocks up to date; writes and hand edits are pushed soon after; both
+/// repositories are pulled every pullMinutes and sessions are captured every scanMinutes.
+/// </summary>
+internal sealed class TacitService : IAsyncDisposable
+{
+    /// <summary>How long memory/ must stay quiet before hand edits are committed.</summary>
+    public static readonly TimeSpan HandEditDelay = TimeSpan.FromSeconds(5);
+
+    private readonly TacitSettings _settings;
+    private readonly ILogger _logger;
+    private readonly WriteJournal _journal;
+    private readonly CancellationTokenSource _stopping = new();
+    private readonly List<ITimer> _timers = [];
+    private readonly ITimer _handEditTimer;
+    private readonly Background _memoryChanged;
+    private readonly Background _rawChanged;
+    private readonly Background _handEdits;
+    private readonly Background _pushMemory;
+    private readonly Background _pushRaw;
+    private readonly Background _pull;
+    private readonly Background _scan;
+    private readonly Background _vectors;
+    private readonly TimeProvider _time;
+    private readonly ContextInjector _injector;
+    private readonly TranscriptCollector _collector;
+    private FileSystemWatcher? _watcher;
+
+    public TacitService(TacitSettings settings, TimeProvider time, ILogger logger, Embed embed, Decide decide)
+    {
+        _settings = settings;
+        _time = time;
+        _logger = logger;
+        _injector = new ContextInjector(settings.MemoryPath, settings.Machine.Name, settings.Machine.Description,
+            settings.Clients.Select(client => new ContextClient(client.Name, client.ContextFile)).ToList());
+        _collector = new TranscriptCollector(settings.RawPath, settings.StatePath, settings.Machine.Name,
+            TimeSpan.FromMinutes(settings.IdleMinutes), time, logger);
+        // Built last of what holds a resource: an argument refused above leaves no open database behind.
+        Index = new SearchIndex(settings.IndexPath, settings.MemoryPath, settings.RawPath, settings.Embedding.Model);
+        _journal = new WriteJournal(Path.Combine(settings.StatePath, "journal-memory.json"));
+        Memory = new RepoSync("memory", settings.MemoryPath, settings.StatePath, logger, _journal, ReplayAsync, OnMemoryPulled);
+        Raw = new RepoSync("raw", settings.RawPath, settings.StatePath, logger, pulled: OnRawPulled);
+        Writes = new MemoryWrites(settings.MemoryPath, settings.Machine.Name, time, Index, new Gatekeeper(Index, embed, decide),
+            new WriteHooks((write, ct) => Memory.WriteAsync(write, ct), OnCommitted));
+        Search = new MemorySearch(Index, embed, decide, settings.AbstainThreshold);
+        Reads = new MemoryReads(settings.MemoryPath, settings.RawPath, settings.Machine.Name, settings.Clients.Select(client => client.Name).ToList());
+
+        _vectors = new Background("Embedding", logger, () => Index.FillVectorsAsync(embed.Invoke, _stopping.Token));
+        _memoryChanged = new Background("Refreshing after a change to memory/", logger, OnMemoryChangedAsync);
+        _rawChanged = new Background("Indexing raw/", logger, OnRawChangedAsync);
+        _pushMemory = new Background("Syncing memory/", logger, () => Memory.SyncAsync(manual: false, _stopping.Token));
+        _pushRaw = new Background("Syncing raw/", logger, () => Raw.SyncAsync(manual: false, _stopping.Token));
+        _handEdits = new Background("Committing hand edits", logger, CommitHandEditsAsync);
+        _pull = new Background("Pulling", logger, PullAsync);
+        _scan = new Background("Capturing sessions", logger, () => ScanAsync(dryRun: false, _stopping.Token));
+        _handEditTimer = time.CreateTimer(_ => _handEdits.Request(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+    }
+
+    public SearchIndex Index { get; }
+
+    public MemoryWrites Writes { get; }
+
+    public MemorySearch Search { get; }
+
+    public RepoSync Memory { get; }
+
+    public RepoSync Raw { get; }
+
+    public MemoryReads Reads { get; }
+
+    /// <summary>Why the extra address config.yaml names is not listened on, when it is not; the host sets it.</summary>
+    public string? ListenerProblem { get; set; }
+
+    /// <summary>How many results a search returns when it does not say.</summary>
+    public int TopK => _settings.TopK;
+
+    public TacitStatus Status()
+    {
+        var transcripts = Path.Combine(_settings.RawPath, _settings.Machine.Name);
+        return new TacitStatus(
+            ProductVersion.Current,
+            _settings.Machine.Name,
+            _settings.Machine.Description,
+            [Memory.Status, Raw.Status],
+            Reads.Candidates()?.Count,
+            new ModelStatus(_settings.Embedding.Url.ToString(), _settings.Embedding.Model, _settings.Embedding.ApiKey?.Source),
+            new ModelStatus(_settings.Decision.Url.ToString(), _settings.Decision.Model, _settings.Decision.ApiKey?.Source),
+            Directory.Exists(transcripts) ? Directory.EnumerateFiles(transcripts, "*.jsonl", SearchOption.AllDirectories).Count() : 0,
+            _settings.Clients.Select(client => new ClientStatus(
+                client.Name, client.ContextFile, HasBlock(client.ContextFile), client is { SessionsDir: not null, Format: not null })).ToList(),
+            ListenerProblem);
+    }
+
+    /// <summary>Indexes everything again from the files, then fills missing vectors in the background.</summary>
+    public (int Pages, int Transcripts) Reindex()
+    {
+        var counts = Index.Rebuild();
+        _vectors.Request();
+        return counts;
+    }
+
+    private static bool HasBlock(string contextFile) =>
+        File.Exists(contextFile) && TextFile.Read(contextFile)?.Text.Contains(ResidentBlock.BeginMarker, StringComparison.Ordinal) == true;
+
+    /// <summary>The models of the settings, called through the shared client with its short retries.</summary>
+    public static (Embed Embed, Decide Decide) Models(TacitSettings settings, HttpClient http, TimeProvider time, ILogger logger)
+    {
+        var client = new ModelClient(http, time, logger);
+        return (new EmbeddingModel(client, settings.Embedding).EmbedAsync, new SystemOneDecisionModel(client, settings.Decision).ChooseAsync);
+    }
+
+    /// <summary>
+    /// Brings the index and the managed blocks up to date, then starts watching memory/ and the timers. Both repositories
+    /// must be git repositories (`tacit init` makes them).
+    /// </summary>
+    public void Start() => Start(watch: true);
+
+    // Tests drive file changes through OnFileChanged instead of the watcher, whose events arrive on their own time.
+    internal void Start(bool watch)
+    {
+        foreach (var path in new[] { _settings.MemoryPath, _settings.RawPath })
+            if (!new GitCli(path).IsRepositoryRoot())
+                throw new TacitException(TacitError.NotInitialized, $"{path} is not a git repository. Run `tacit init` first.");
+
+        Index.SyncAll();
+        Refresh();
+        _vectors.Request();
+        if (watch)
+            _watcher = Watch(_settings.MemoryPath);
+        Every(_settings.PullMinutes, _pull);
+        Every(_settings.ScanMinutes, _scan);
+        _pull.Request();
+        // Sessions already on disk are captured now, not a scan period after every start.
+        if (_settings.ScanMinutes > 0)
+            _scan.Request();
+    }
+
+    /// <summary>Syncs now, as `tacit sync` asks: a pause the user resolved with git is cleared.</summary>
+    public async Task<IReadOnlyList<RepoStatus>> SyncAsync(SyncTarget target, CancellationToken cancellationToken)
+    {
+        var repos = target switch
+        {
+            SyncTarget.Memory => new[] { Memory },
+            SyncTarget.Raw => [Raw],
+            _ => [Memory, Raw],
+        };
+        var statuses = new List<RepoStatus>();
+        foreach (var repo in repos)
+            statuses.Add(await repo.SyncAsync(manual: true, cancellationToken));
+        return statuses;
+    }
+
+    /// <summary>Captures client sessions into raw/ and indexes them; a dry run only counts.</summary>
+    public async Task<TranscriptScan> ScanAsync(bool dryRun, CancellationToken cancellationToken)
+    {
+        var sources = _settings.Clients
+            .Select(client => client is { SessionsDir: { } sessions, Format: { } format } ? new TranscriptSource(client.Name, format, sessions) : null)
+            .OfType<TranscriptSource>()
+            .ToList();
+        if (dryRun)
+            return await _collector.ScanAsync(sources, dryRun: true, cancellationToken);
+        var scan = await Raw.WriteAsync(() => _collector.ScanAsync(sources, dryRun: false, cancellationToken), cancellationToken);
+        if (scan.Added + scan.Updated > 0)
+        {
+            _rawChanged.Request();
+            _pushRaw.Request();
+        }
+        return scan;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _watcher?.Dispose();
+        _handEditTimer.Dispose();
+        foreach (var timer in _timers)
+            timer.Dispose();
+        foreach (var work in AllWork)
+            work.Close();
+        await _stopping.CancelAsync();
+        await IdleAsync();
+        Index.Dispose();
+        _stopping.Dispose();
+    }
+
+    /// <summary>Waits until no background work is queued or running, including work queued by other work.</summary>
+    internal async Task IdleAsync()
+    {
+        while (AllWork.Select(work => work.Completion).Where(task => !task.IsCompleted).ToList() is { Count: > 0 } running)
+            await Task.WhenAll(running);
+    }
+
+    private Background[] AllWork => [_handEdits, _memoryChanged, _rawChanged, _pushMemory, _pushRaw, _pull, _scan, _vectors];
+
+    private Task<(WriteResult Result, string? Commit)> ReplayAsync(WriteOp op, CancellationToken cancellationToken) =>
+        Writes.ReplayAsync(op, cancellationToken);
+
+    private Task OnMemoryChangedAsync()
+    {
+        Index.SyncLayer(Layers.Page);
+        Refresh();
+        _vectors.Request();
+        return Task.CompletedTask;
+    }
+
+    private Task OnRawChangedAsync()
+    {
+        Index.SyncLayer(Layers.Raw);
+        _vectors.Request();
+        return Task.CompletedTask;
+    }
+
+    private async Task CommitHandEditsAsync()
+    {
+        // The index and blocks follow the files on disk; they need not wait for git, nor for git to succeed.
+        _memoryChanged.Request();
+        if (await Memory.CommitHandEditsAsync(_stopping.Token))
+            _pushMemory.Request();
+    }
+
+    private async Task PullAsync()
+    {
+        await Memory.SyncAsync(manual: false, _stopping.Token);
+        await Raw.SyncAsync(manual: false, _stopping.Token);
+    }
+
+    // Under the sync lock: a write that follows this pull checks for duplicates against the pages it brought in.
+    private void OnMemoryPulled()
+    {
+        Index.SyncLayer(Layers.Page);
+        _memoryChanged.Request();
+    }
+
+    private void OnRawPulled() => _rawChanged.Request();
+
+    // Runs under the write lock; the push it asks for waits for that lock, so it follows the write.
+    private void OnCommitted(WriteOp op, string commit)
+    {
+        _journal.Add(commit, op);
+        _memoryChanged.Request();
+        _pushMemory.Request();
+    }
+
+    private void Refresh()
+    {
+        var result = _injector.Refresh();
+        foreach (var file in result.Failed)
+            _logger.LogWarning("The managed block of {File} was not updated: its markers are broken or it is not UTF-8.", file);
+    }
+
+    private void Every(int minutes, Background work)
+    {
+        if (minutes <= 0)
+            return;
+        // A one-shot timer armed again on each tick, so ticks never pile up behind slow work.
+        var period = TimeSpan.FromMinutes(minutes);
+        ITimer? timer = null;
+        timer = _time.CreateTimer(_ =>
+        {
+            work.Request();
+            try
+            {
+                timer?.Change(period, Timeout.InfiniteTimeSpan);
+            }
+            catch (ObjectDisposedException)
+            {
+                // Stopping.
+            }
+        }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        timer.Change(period, Timeout.InfiniteTimeSpan);
+        _timers.Add(timer);
+    }
+
+    private FileSystemWatcher Watch(string path)
+    {
+        var watcher = new FileSystemWatcher(path) { IncludeSubdirectories = true, InternalBufferSize = 64 * 1024 };
+        try
+        {
+            FileSystemEventHandler changed = (_, e) => OnFileChanged(e.FullPath);
+            watcher.Changed += changed;
+            watcher.Created += changed;
+            watcher.Deleted += changed;
+            watcher.Renamed += (_, e) => OnFileChanged(e.FullPath);
+            watcher.Error += (_, _) => DelayHandEdits();
+            watcher.EnableRaisingEvents = true;
+            return watcher;
+        }
+        catch
+        {
+            watcher.Dispose();
+            throw;
+        }
+    }
+
+    internal void OnFileChanged(string fullPath)
+    {
+        var relative = Path.GetRelativePath(_settings.MemoryPath, fullPath).Replace('\\', '/');
+        if (relative == ".git" || relative.StartsWith(".git/", StringComparison.Ordinal))
+            return;
+        DelayHandEdits();
+    }
+
+    // Each change starts the wait again, so a burst of saves is committed once.
+    private void DelayHandEdits()
+    {
+        try
+        {
+            _handEditTimer.Change(HandEditDelay, Timeout.InfiniteTimeSpan);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Stopping.
+        }
+    }
+
+    /// <summary>
+    /// Background work run one at a time. A request while a run waits to start joins it; a request during a run queues
+    /// one more, so a change made while it ran is not missed. Failures are logged, never thrown.
+    /// </summary>
+    private sealed class Background(string what, ILogger logger, Func<Task> work)
+    {
+        private readonly Lock _gate = new();
+        private Task _tail = Task.CompletedTask;
+        private bool _waiting;
+        private bool _closed;
+
+        public Task Completion
+        {
+            get
+            {
+                lock (_gate)
+                    return _tail;
+            }
+        }
+
+        public void Request()
+        {
+            lock (_gate)
+            {
+                if (_waiting || _closed)
+                    return;
+                _waiting = true;
+                _tail = _tail.ContinueWith(_ => RunAsync(), TaskScheduler.Default).Unwrap();
+            }
+        }
+
+        public void Close()
+        {
+            lock (_gate)
+                _closed = true;
+        }
+
+        private async Task RunAsync()
+        {
+            lock (_gate)
+                _waiting = false;
+            try
+            {
+                await work();
+            }
+            catch (OperationCanceledException)
+            {
+                // Stopping.
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                logger.LogWarning(e, "{Work} failed: {Message}", what, e.Message);
+            }
+        }
+    }
+}
