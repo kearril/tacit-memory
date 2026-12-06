@@ -79,28 +79,16 @@ for folder in memory/.git raw/.git cache state logs; do
     [ -e "$tacit_home/$folder" ] || fail "tacit init made no $folder"
 done
 
-# A port nothing answers on: curl's exit code 7 is a refused connection.
-free_port() {
-    local candidate refused
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        candidate=$((20000 + RANDOM % 40000))
-        set +e
-        curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$candidate/"
-        refused=$?
-        set -e
-        if [ "$refused" -eq 7 ]; then
-            echo "$candidate"
-            return
-        fi
-    done
-    fail "found no free port"
-}
-port=$(free_port)
-model_port=$(free_port)
-[ -n "$port" ] && [ -n "$model_port" ] || fail "found no free port"
-
 python=python3
 command -v python3 > /dev/null || python=python
+
+# Let the OS pick an unused loopback port; curl connect-refused timing varies across platforms (notably Windows).
+free_port() {
+    "$python" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'
+}
+port=$(free_port | tr -d '\r')
+model_port=$(free_port | tr -d '\r')
+[ -n "$port" ] && [ -n "$model_port" ] || fail "found no free port"
 cat > "$work/models.py" << 'PY'
 import json, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer

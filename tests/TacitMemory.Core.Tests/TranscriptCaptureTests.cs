@@ -409,4 +409,32 @@ public sealed class TranscriptCaptureTests : IDisposable
         Assert.Equal(text, Redaction.Apply(text, ref count));
         Assert.Equal(0, count);
     }
+
+    [Fact]
+    public void Long_delimited_strings_do_not_trigger_quadratic_backtracking()
+    {
+        var hyphens = string.Concat(Enumerable.Repeat("a-", 8000));
+        var underscores = string.Concat(Enumerable.Repeat("a_", 8000));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var count = 0;
+
+        Assert.Equal(hyphens, Redaction.Apply(hyphens, ref count));
+        Assert.Empty(Decisions.CredentialCheck.Find([new Decisions.WrittenText("body", underscores)]));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"Took {watch.Elapsed.TotalMilliseconds:F0} ms");
+    }
+
+    [Fact]
+    public async Task Sessions_dir_casing_change_does_not_duplicate_on_case_insensitive_fs()
+    {
+        if (OperatingSystem.IsLinux())
+            return;
+        WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeSession());
+        await ScanAsync();
+
+        var upperDir = Path.Combine(Path.GetDirectoryName(Sessions("claude"))!, Path.GetFileName(Sessions("claude")).ToUpperInvariant());
+        var rescan = await ScanAsync(sources: new TranscriptSource("claude", SessionFormats.Claude, upperDir));
+
+        Assert.Equal(new TranscriptScan(0, 0, 0, 0), rescan);
+        Assert.Equal(["workstation/claude/2026-10/0f3c2a.jsonl"], RawFiles());
+    }
 }

@@ -62,7 +62,7 @@ public sealed class RepoSyncTests : IDisposable
         });
         var gatekeeper = new Gatekeeper(index, (_, _) => Task.FromResult<float[][]?>(null), (_, _, _, _) => Task.FromResult<IReadOnlyDictionary<string, double>?>(null));
         writes = new MemoryWrites(memory, name, _home.Clock, index, gatekeeper,
-            new WriteHooks((write, ct) => sync.WriteAsync(write, ct), (op, commit) => journal.Add(commit, op)));
+            new WriteHooks((write, ct) => sync.WriteAsync(write, ct), op => journal.Add(op)));
         return new Machine(name, memory, writes, sync, journal);
     }
 
@@ -272,5 +272,87 @@ public sealed class RepoSyncTests : IDisposable
         Assert.Equal((RepoState.Offline, 1), (status.State, status.Ahead));
         Assert.DoesNotContain("kept moving", status.Message, StringComparison.Ordinal);
         Assert.Single(a.Journal.Entries);
+    }
+
+    [Fact]
+    public async Task Rebasing_after_a_paused_conflict_does_not_replay_service_writes_twice()
+    {
+        var a = Clone("box-a");
+        var b = Clone("box-b");
+        Directory.CreateDirectory(Path.Combine(a.Memory, "pages"));
+        Directory.CreateDirectory(Path.Combine(b.Memory, "pages"));
+        File.WriteAllText(Path.Combine(a.Memory, "pages/same.md"), "edited on a\n");
+        File.WriteAllText(Path.Combine(b.Memory, "pages/same.md"), "edited on b\n");
+        await a.SyncAsync();
+        await b.Sync.CommitHandEditsAsync(CancellationToken.None);
+        await b.Writes.LogWorkstreamAsync("same-ws", "only on b", false, CancellationToken.None);
+
+        var paused = await b.SyncAsync();
+        Assert.Equal(RepoState.Paused, paused.State);
+
+        // User follows the pause message: git pull --rebase, rewriting the service commit's hash.
+        TestHome.Git(b.Memory, "fetch", "-q", "origin");
+        TestHome.Git(b.Memory, "-c", "user.name=t", "-c", "user.email=t@example.com", "rebase", "-q", "-X", "ours", "origin/main");
+
+        var resumed = await b.SyncAsync(manual: true);
+
+        Assert.Equal((RepoState.Synced, 0, null), (resumed.State, resumed.Ahead, resumed.Message));
+        Assert.Equal(["- 2026-11-02 (box-b): only on b"], LogLines(b));
+        Assert.Empty(b.Journal.Entries);
+    }
+
+    [Fact]
+    public async Task Offline_write_commits_pending_hand_edit_first_so_replay_keeps_it()
+    {
+        var a = Clone("box-a");
+        var b = Clone("box-b");
+        await a.Writes.LogWorkstreamAsync("same-ws", "initial", false, CancellationToken.None);
+        await a.SyncAsync();
+        await b.SyncAsync();
+
+        // Take b offline, edit the workstream by hand, then run a service write before any debounce commits it.
+        TestHome.Git(b.Memory, "remote", "set-url", "origin", _home.PathFor("missing.git"));
+        Assert.Equal(RepoState.Offline, (await b.SyncAsync()).State);
+        var path = Path.Combine(b.Memory, "workstreams/same-ws.md");
+        File.WriteAllText(path, File.ReadAllText(path).Replace("## Background\n", "## Background\nHAND EDIT ON B\n", StringComparison.Ordinal));
+        await b.Writes.LogWorkstreamAsync("same-ws", "offline log on b", false, CancellationToken.None);
+
+        // Meanwhile a advances the same workstream so b's service commit must replay on top of origin.
+        await a.Writes.LogWorkstreamAsync("same-ws", "online log on a", false, CancellationToken.None);
+        await a.SyncAsync();
+        TestHome.Git(b.Memory, "remote", "set-url", "origin", Remote);
+
+        var synced = await b.SyncAsync();
+
+        Assert.Equal((RepoState.Synced, 0), (synced.State, synced.Ahead));
+        Assert.Contains("HAND EDIT ON B", b.Read("workstreams/same-ws.md"), StringComparison.Ordinal);
+        Assert.Contains("offline log on b", b.Read("workstreams/same-ws.md"), StringComparison.Ordinal);
+        Assert.Contains("online log on a", b.Read("workstreams/same-ws.md"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Stale_index_lock_pauses_instead_of_reporting_offline()
+    {
+        var a = Clone("box-a");
+        File.WriteAllText(Path.Combine(a.Memory, ".git", "index.lock"), "");
+
+        var status = await a.SyncAsync();
+
+        Assert.Equal(RepoState.Paused, status.State);
+        Assert.Contains("index.lock", status.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Local_repo_without_origin_clears_journal()
+    {
+        var a = Clone("box-a");
+        TestHome.Git(a.Memory, "remote", "remove", "origin");
+
+        await a.Writes.LogWorkstreamAsync("same-ws", "local 1", false, CancellationToken.None);
+        await a.Writes.LogWorkstreamAsync("same-ws", "local 2", false, CancellationToken.None);
+        var status = await a.SyncAsync();
+
+        Assert.Equal(RepoState.Local, status.State);
+        Assert.Empty(a.Journal.Entries);
     }
 }

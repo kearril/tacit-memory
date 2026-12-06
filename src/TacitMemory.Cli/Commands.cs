@@ -96,11 +96,10 @@ internal sealed class Commands(CommandRunner run)
         if (TacitHost.PortTaken(settings.Port))
             return Busy(log, busy);
         await using var service = new TacitService(settings, run.Options.Time, logger, embed, decide);
+        service.Start();
         await using var host = await TacitHost.TryStartAsync(service, run.Options, settings.Port, settings.ExtraAddress, log.Provider, settings.AllowedHosts, cancellationToken);
         if (host is null)
             return Busy(log, busy);
-
-        service.Start();
         var listening = $"tacit serve is listening on {host.Endpoint}" + (settings.ExtraAddress is { } extra && service.ListenerProblem is null ? $" and {extra}:{settings.Port} (no login)." : ".");
         log.Output.LogInformation("{Text}", listening);
         Console.Out.WriteLine(listening);

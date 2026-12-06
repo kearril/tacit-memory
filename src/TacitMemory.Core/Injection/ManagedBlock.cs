@@ -132,9 +132,9 @@ internal sealed class ContextInjector
                 if (ContextFile.Put(client.ContextFile, block))
                     changed.Add(client.ContextFile);
             }
-            catch (TacitException exception) when (exception.Error is TacitError.MarkersBroken or TacitError.FileNotUtf8)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException || exception is TacitException { Error: TacitError.MarkersBroken or TacitError.FileNotUtf8 })
             {
-                // One broken context file must not keep the other clients stale.
+                // One broken or locked context file must not keep the other clients stale or crash startup.
                 failed.Add(exception.Message);
             }
         }

@@ -51,6 +51,7 @@ internal sealed class SearchIndex : IDisposable
     private readonly string _memoryPath;
     private readonly string _rawPath;
     private readonly string _databasePath;
+    private readonly string _embeddingModel;
     private readonly Lock _gate = new();
     private SqliteConnection _connection;
 
@@ -59,6 +60,7 @@ internal sealed class SearchIndex : IDisposable
         _databasePath = databasePath;
         _memoryPath = memoryPath;
         _rawPath = rawPath;
+        _embeddingModel = embeddingModel;
         Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
         _connection = OpenCurrent();
         // Vectors of another model are not comparable to the query's.
@@ -75,22 +77,31 @@ internal sealed class SearchIndex : IDisposable
             _connection.Dispose();
     }
 
-    /// <summary>Brings every page and transcript up to date and drops what is gone from disk.</summary>
+    /// <summary>Brings every page and transcript up to date and drops what is gone from disk. Rebuilds on corruption.</summary>
     public void SyncAll()
     {
-        SyncLayer(Layers.Page);
-        SyncLayer(Layers.Raw);
+        try
+        {
+            SyncLayer(Layers.Page);
+            SyncLayer(Layers.Raw);
+        }
+        catch (SqliteException e) when (IsCorrupt(e))
+        {
+            lock (_gate)
+                ResetDatabaseLocked();
+            SyncLayer(Layers.Page);
+            SyncLayer(Layers.Raw);
+        }
     }
 
     /// <summary>
-    /// Indexes every page and transcript again from its file, one source at a time, so a search meanwhile sees each
-    /// source whole, old or new. Vectors are kept, since they belong to chunk text. Returns how many pages and
-    /// transcripts are indexed.
+    /// Deletes and recreates cache/index.db from memory/ and raw/, clearing stored vectors so both corruption and an
+    /// embedding dimension change recover cleanly. Returns how many pages and transcripts are indexed.
     /// </summary>
     public (int Pages, int Transcripts) Rebuild()
     {
         lock (_gate)
-            _connection.Execute("UPDATE sources SET hash = ''");
+            ResetDatabaseLocked();
         SyncAll();
         lock (_gate)
             return (
@@ -403,6 +414,15 @@ internal sealed class SearchIndex : IDisposable
     private void SetMeta(string key, string value) =>
         _connection.Execute("INSERT INTO meta (key, value) VALUES (@key, @value) ON CONFLICT (key) DO UPDATE SET value = excluded.value", new { key, value });
 
+    private static bool IsCorrupt(SqliteException exception) => exception.SqliteErrorCode is 11 or 26;
+
+    private void ResetDatabaseLocked()
+    {
+        _connection.Dispose();
+        _connection = CreateFresh();
+        SetMeta("embedding_model", _embeddingModel);
+    }
+
     private SqliteConnection OpenCurrent()
     {
         SqliteConnection? existing = null;
@@ -410,15 +430,22 @@ internal sealed class SearchIndex : IDisposable
         {
             existing = Connect();
             var hasMeta = existing.ExecuteScalar<long>("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'meta'") > 0;
-            if (hasMeta && existing.ExecuteScalar<string?>("SELECT value FROM meta WHERE key = 'schema'") == SchemaVersion)
+            if (hasMeta
+                && existing.ExecuteScalar<string?>("SELECT value FROM meta WHERE key = 'schema'") == SchemaVersion
+                && existing.ExecuteScalar<string?>("PRAGMA quick_check") == "ok")
                 return existing;
         }
         catch (SqliteException)
         {
-            // Not a database: rebuilt below.
+            // Corrupt or not a database: rebuilt below.
         }
 
         existing?.Dispose();
+        return CreateFresh();
+    }
+
+    private SqliteConnection CreateFresh()
+    {
         foreach (var suffix in (string[])["", "-wal", "-shm", "-journal"])
             File.Delete(_databasePath + suffix);
         var fresh = Connect();

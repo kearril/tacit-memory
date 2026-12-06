@@ -293,4 +293,44 @@ public sealed class SearchIndexTests : IDisposable
 
         Assert.Single(other.PendingEmbeds(10));
     }
+
+    [Fact]
+    public void Corrupt_database_page_is_rebuilt_automatically()
+    {
+        Page("valkey", Header("Valkey") + "Use Valkey for cache.\n");
+        var index = Open();
+        index.SyncAll();
+        index.Dispose();
+        _indexes.Remove(index);
+
+        var bytes = File.ReadAllBytes(Database);
+        // Corrupt data pages beyond the SQLite header/schema page.
+        for (var i = Math.Min(bytes.Length - 1, 8192); i < bytes.Length; i++)
+            bytes[i] = 0xFF;
+        File.WriteAllBytes(Database, bytes);
+
+        var recovered = Open();
+        recovered.SyncAll();
+
+        Assert.Single(recovered.Search(Layers.Page, "Valkey", null, new SearchFilter()));
+    }
+
+    [Fact]
+    public async Task Rebuild_clears_vectors_for_changed_embedding_dimensions()
+    {
+        Page("valkey", Header("Valkey") + "Use Valkey.\n");
+        var index = Open();
+        index.SyncAll();
+        await index.FillVectorsAsync(StubEmbed, CancellationToken.None);
+        Assert.Equal(64, index.Dimensions);
+
+        var (pages, _) = index.Rebuild();
+
+        Assert.Equal(1, pages);
+        Assert.Null(index.Dimensions);
+        Assert.Single(index.PendingEmbeds(10));
+        await index.FillVectorsAsync((texts, _) => Task.FromResult<float[][]?>(texts.Select(_ => new float[] { 1, 0, 0 }).ToArray()), CancellationToken.None);
+        Assert.Equal(3, index.Dimensions);
+        Assert.Single(index.Search(Layers.Page, "zzz", [1, 0, 0], new SearchFilter()));
+    }
 }

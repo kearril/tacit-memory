@@ -68,8 +68,12 @@ internal sealed record WriteOp(
     bool ConfirmNoSecret = false,
     IReadOnlyList<int>? Numbers = null,
     IReadOnlyList<string>? Candidates = null,
-    DateOnly? Date = null)
+    DateOnly? Date = null,
+    string? Id = null)
 {
+    /// <summary>Git commit trailer carrying <see cref="Id"/> so rebase or amend never triggers a duplicate replay.</summary>
+    public const string Trailer = "Tacit-Op";
+
     public const string PageNew = "page-new";
     public const string PageUpdate = "page-update";
     public const string PageCorroborate = "page-corroborate";
@@ -87,7 +91,7 @@ internal sealed record WriteOp(
 /// after a pull (a failed pull must not stop the write), so no sync or replay interleaves with it;
 /// <see cref="Committed"/> learns the commit of a written op, to queue it for push and replay.
 /// </summary>
-internal sealed record WriteHooks(Func<Func<Task<WriteResult>>, CancellationToken, Task<WriteResult>> AroundAsync, Action<WriteOp, string> Committed);
+internal sealed record WriteHooks(Func<Func<Task<WriteResult>>, CancellationToken, Task<WriteResult>> AroundAsync, Action<WriteOp> Committed);
 
 /// <summary>
 /// The v2 writes of the main session to memory/: pages, workstreams, persona rules and candidates. Each write is checked
@@ -98,7 +102,8 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
 
-    // Set under the lock by the write being run: its commit, and the op with what it resolved (candidate lines).
+    // Set under the lock by the write being run: its op id, commit, and resolved payload (candidate lines).
+    private string? _currentOpId;
     private string? _lastCommit;
     private WriteOp? _resolved;
 
@@ -154,22 +159,38 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
     public async Task<(WriteResult Result, string? Commit)> ReplayAsync(WriteOp op, CancellationToken cancellationToken)
     {
         var replayed = op with { Force = true, Page = op.Page is null ? null : op.Page with { Force = true } };
+        _currentOpId = replayed.Id;
         _lastCommit = null;
-        var result = await DispatchAsync(replayed, cancellationToken);
-        return (result, result.Status == WriteStatus.Written ? _lastCommit : null);
+        try
+        {
+            var result = await DispatchAsync(replayed, cancellationToken);
+            return (result, result.Status == WriteStatus.Written ? _lastCommit : null);
+        }
+        finally
+        {
+            _currentOpId = null;
+        }
     }
 
     private async Task<WriteResult> RunAsync(WriteOp op, CancellationToken cancellationToken)
     {
-        op = op with { Date = Today };
+        op = op with { Id = op.Id ?? Guid.NewGuid().ToString("N"), Date = Today };
         async Task<WriteResult> Write()
         {
+            _currentOpId = op.Id;
             _lastCommit = null;
             _resolved = null;
-            var result = await DispatchAsync(op, cancellationToken);
-            if (result.Status == WriteStatus.Written && _lastCommit is { } commit)
-                hooks?.Committed(_resolved ?? op, commit);
-            return result;
+            try
+            {
+                var result = await DispatchAsync(op, cancellationToken);
+                if (result.Status == WriteStatus.Written && _lastCommit is not null)
+                    hooks?.Committed(_resolved ?? op);
+                return result;
+            }
+            finally
+            {
+                _currentOpId = null;
+            }
         }
 
         if (hooks is not null)
@@ -558,9 +579,13 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         var paths = changed.Select(file => Path.GetRelativePath(memoryPath, file.Path).Replace('\\', '/')).ToArray();
         try
         {
-            await git.RunAsync(cancellationToken, ["add", "--", .. paths]);
-            await git.RunAsync(cancellationToken, ["commit", "--quiet", "-m", message, "--", .. paths]);
-            _lastCommit = (await git.RunAsync(cancellationToken, "rev-parse", "HEAD")).Trim();
+            // Once files are on disk, finish the local commit without cancellation so a killed git never leaves index.lock behind.
+            await git.RunAsync(CancellationToken.None, ["add", "--", .. paths]);
+            string[] commitArgs = _currentOpId is { Length: > 0 } opId
+                ? ["commit", "--quiet", "-m", message, "-m", $"{WriteOp.Trailer}: {opId}", "--", .. paths]
+                : ["commit", "--quiet", "-m", message, "--", .. paths];
+            await git.RunAsync(CancellationToken.None, commitArgs);
+            _lastCommit = (await git.RunAsync(CancellationToken.None, "rev-parse", "HEAD")).Trim();
             return "";
         }
         catch (TacitException exception) when (exception.Error == TacitError.GitFailed)

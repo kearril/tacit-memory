@@ -13,12 +13,21 @@ internal static partial class Redaction
     public static string Apply(string text, ref int count)
     {
         var hits = 0;
-        text = PemKey().Replace(text, _ => Hit(ref hits, Mask));
-        text = AuthHeader().Replace(text, match => Hit(ref hits, match.Groups["keep"].Value + Mask));
-        text = UrlCredentials().Replace(text, match => Hit(ref hits, match.Groups[1].Value + Mask + "@"));
-        text = Jwt().Replace(text, _ => Hit(ref hits, Mask));
-        text = KeyPrefix().Replace(text, _ => Hit(ref hits, Mask));
-        text = Assignment().Replace(text, match => Hit(ref hits, match.Groups["head"].Value + Mask));
+        try
+        {
+            text = PemKey().Replace(text, _ => Hit(ref hits, Mask));
+            text = AuthHeader().Replace(text, match => Hit(ref hits, match.Groups["keep"].Value + Mask));
+            text = UrlCredentials().Replace(text, match => Hit(ref hits, match.Groups[1].Value + Mask + "@"));
+            text = Jwt().Replace(text, _ => Hit(ref hits, Mask));
+            text = KeyPrefix().Replace(text, _ => Hit(ref hits, Mask));
+            text = Assignment().Replace(text, match => Hit(ref hits, match.Groups["head"].Value + Mask));
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            count += hits + 1;
+            return Mask;
+        }
+
         count += hits;
         return text;
     }
@@ -51,6 +60,6 @@ internal static partial class Redaction
     // token_count do not end in one; type names and environment lookups, as in "token: string" or
     // "apiKey: process.env.API_KEY", are code rather than values. A value does not end in a bracket, so "f(token=abc1)"
     // keeps its ")".
-    [GeneratedRegex(@"(?<head>\b[A-Za-z0-9_.-]*?(?:PASSWORD|PASSWD|TOKEN|SECRET|API[_-]?KEY|ACCESS[_-]?KEY|SECRET[_-]?KEY|PRIVATE[_-]?KEY)\b[""']?\s*[:=]\s*[""']?)(?!\[REDACTED\])(?!(?:string|str|int|bool|boolean|number|any|object|None|null|nil|true|false|undefined|process\.env|os\.environ|env)\b)[^\s""'`,;{}<>]{3,}[^\s""'`,;{}<>()\[\]]", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<head>(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*?(?:PASSWORD|PASSWD|TOKEN|SECRET|API[_-]?KEY|ACCESS[_-]?KEY|SECRET[_-]?KEY|PRIVATE[_-]?KEY)\b[""']?\s*[:=]\s*[""']?)(?!\[REDACTED\])(?!(?:string|str|int|bool|boolean|number|any|object|None|null|nil|true|false|undefined|process\.env|os\.environ|env)\b)[^\s""'`,;{}<>]{3,}[^\s""'`,;{}<>()\[\]]", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 2000)]
     private static partial Regex Assignment();
 }

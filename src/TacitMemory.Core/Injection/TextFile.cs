@@ -51,10 +51,10 @@ internal static class TextFile
         }
     }
 
-    // Retry briefly on Windows where another process holding the target causes transient move failures.
+    // Retry with short backoff on Windows where another process (editor, indexer, AV) briefly locks the target.
     private static void Replace(string temporary, string path)
     {
-        const int attempts = 3;
+        const int attempts = 6;
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -64,12 +64,10 @@ internal static class TextFile
             }
             catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && attempt < attempts)
             {
-                Thread.Sleep(TimeSpan.FromMilliseconds(50));
+                Thread.Sleep(TimeSpan.FromMilliseconds(50 * attempt));
             }
         }
     }
 
     public static string NewlineOf(string text) => text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-
-    public static string CarriageReturnOf(string text) => NewlineOf(text) == "\r\n" ? "\r" : "";
 }

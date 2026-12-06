@@ -32,13 +32,22 @@ internal static partial class CredentialCheck
             var covered = new List<(int Start, int End)>();
             foreach (var (kind, pattern) in Patterns)
             {
-                foreach (Match match in pattern.Matches(text.Text))
+                try
                 {
-                    var end = match.Index + match.Length;
-                    if (covered.Any(span => match.Index < span.End && span.Start < end))
-                        continue;
-                    covered.Add((match.Index, end));
-                    var line = $"Possible {kind} in {text.Where}: {Mask(match.Value)}";
+                    foreach (Match match in pattern.Matches(text.Text))
+                    {
+                        var end = match.Index + match.Length;
+                        if (covered.Any(span => match.Index < span.End && span.Start < end))
+                            continue;
+                        covered.Add((match.Index, end));
+                        var line = $"Possible {kind} in {text.Where}: {Mask(match.Value)}";
+                        if (!found.Contains(line))
+                            found.Add(line);
+                    }
+                }
+                catch (RegexMatchTimeoutException)
+                {
+                    var line = $"Credential check timed out on {text.Where} ({kind}); review the text or pass --confirm-no-secret.";
                     if (!found.Contains(line))
                         found.Add(line);
                 }
@@ -78,7 +87,7 @@ internal static partial class CredentialCheck
     [GeneratedRegex(@"(?i)\b(?:password|passwd|pwd)\s*=\s*['""]?(?![<{$%*])[^\s'""]+")]
     private static partial Regex Password();
 
-    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:[A-Za-z0-9]+[_.-])*(?:[A-Za-z0-9]*[a-z](?=[A-Z]))?(?i:password|passwd|pass|pwd|token|secret|api[_-]?key|access[_-]?key|session)['""]?\s*[=:：]\s*['""]?(?![<{$%*]|(?i:x{4}|your))(?=[^\s'""`;,，。]*\d)[^\s'""`;,，。]{6,}")]
+    [GeneratedRegex(@"(?<![A-Za-z0-9_.-])(?:[A-Za-z0-9]+[_.-])*(?:[A-Za-z0-9]*[a-z](?=[A-Z]))?(?i:password|passwd|pass|pwd|token|secret|api[_-]?key|access[_-]?key|session)['""]?\s*[=:：]\s*['""]?(?![<{$%*]|(?i:x{4}|your))(?=[^\s'""`;,，。]*\d)[^\s'""`;,，。]{6,}", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex AssignedSecret();
 
     [GeneratedRegex(@"(?<![A-Za-z0-9+/_-])(?=(?:[A-Za-z0-9+/_-]*[A-Z]){3})(?=(?:[A-Za-z0-9+/_-]*[a-z]){3})(?=(?:[A-Za-z0-9+/_-]*[0-9]){3})[A-Za-z0-9+/_-]{40,}={0,2}")]

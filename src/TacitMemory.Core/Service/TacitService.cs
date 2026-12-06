@@ -60,7 +60,7 @@ internal sealed class TacitService : IAsyncDisposable
             TimeSpan.FromMinutes(settings.IdleMinutes), time, logger);
         // Built last of what holds a resource: an argument refused above leaves no open database behind.
         Index = new SearchIndex(settings.IndexPath, settings.MemoryPath, settings.RawPath, settings.Embedding.Model);
-        _journal = new WriteJournal(Path.Combine(settings.StatePath, "journal-memory.json"));
+        _journal = new WriteJournal(Path.Combine(settings.StatePath, "journal-memory.json"), logger);
         Memory = new RepoSync("memory", settings.MemoryPath, settings.StatePath, logger, _journal, ReplayAsync, OnMemoryPulled);
         Raw = new RepoSync("raw", settings.RawPath, settings.StatePath, logger, pulled: OnRawPulled);
         Writes = new MemoryWrites(settings.MemoryPath, settings.Machine.Name, time, Index, new Gatekeeper(Index, embed, decide),
@@ -256,9 +256,9 @@ internal sealed class TacitService : IAsyncDisposable
     private void OnRawPulled() => _rawChanged.Request();
 
     // Runs under the write lock; the push it asks for waits for that lock, so it follows the write.
-    private void OnCommitted(WriteOp op, string commit)
+    private void OnCommitted(WriteOp op)
     {
-        _journal.Add(commit, op);
+        _journal.Add(op);
         _memoryChanged.Request();
         _pushMemory.Request();
     }
