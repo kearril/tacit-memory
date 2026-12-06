@@ -129,7 +129,7 @@ internal sealed class ContextInjector
             var block = ManagedBlock.Render(_machine, _description, client.Name, persona, workstreams);
             try
             {
-                if (ContextFile.Put(client.ContextFile, block, MemoryLanguage.En))
+                if (ContextFile.Put(client.ContextFile, block))
                     changed.Add(client.ContextFile);
             }
             catch (TacitException exception) when (exception.Error is TacitError.MarkersBroken or TacitError.FileNotUtf8)

@@ -103,5 +103,4 @@ public sealed class TacitException(TacitError error, string message, Exception? 
 
     public int? RetryAfterSeconds { get; init; }
 
-    public IReadOnlyList<ConfigProblem>? Problems { get; init; }
 }

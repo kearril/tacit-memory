@@ -190,7 +190,7 @@ internal static class TacitApi
             return Reply(await service.ScanAsync(body.DryRun, context.RequestAborted));
         }).Accepts<ScanBody>("application/json").Produces<TranscriptScan>().Errors(StatusCodes.Status400BadRequest, StatusCodes.Status415UnsupportedMediaType);
         api.MapGet("/update-check", async (bool? refresh, HttpContext context) =>
-            Reply(await releases.LatestAsync(refresh ?? false, MemoryLanguage.En, context.RequestAborted)))
+            Reply(await releases.LatestAsync(refresh ?? false, context.RequestAborted)))
             .Produces<LatestRelease>().Errors(StatusCodes.Status502BadGateway);
         api.MapGet("/logs", () => Reply(new ServiceLogDays(Today(options), ServiceLogReader.Days(options.TacitHome))))
             .Produces<ServiceLogDays>().Errors();

@@ -58,7 +58,7 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
     {
         if (!Markdown.IsSlug(slug))
             return null;
-        var history = await new GitCli(memoryPath, MemoryLanguage.En)
+        var history = await new GitCli(memoryPath)
             .RunAsync(cancellationToken, "log", "-p", $"--max-count={Math.Max(1, limit)}", "--format=commit %h%nDate: %ad%n%n    %s%n", "--date=short", "--", $"pages/{slug}.md");
         return history.Trim().Length == 0 ? null : history;
     }

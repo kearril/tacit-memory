@@ -1,5 +1,4 @@
 using TacitMemory.Core.Configuration;
-using TacitMemory.Core.Upkeep;
 
 namespace TacitMemory.Core;
 
@@ -19,7 +18,6 @@ public sealed record TacitOptions
 
     internal TimeProvider ModelClock => ModelTime ?? Time;
 
-    internal ManualSources? Sources { get; init; }
 
     internal DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
 
@@ -35,7 +33,7 @@ public sealed record TacitOptions
         {
             TacitHome = string.IsNullOrWhiteSpace(tacitHome) ? Path.Combine(userHome, ".tacit") : Path.GetFullPath(tacitHome),
             UserHome = userHome,
-            Secrets = SecretVariables.All
+            Secrets = new[] { Settings.SettingsLoader.EmbeddingKeyVariable, Settings.SettingsLoader.DecisionKeyVariable }
                 .Select(name => (Name: name, Value: Environment.GetEnvironmentVariable(name)))
                 .Where(variable => !string.IsNullOrWhiteSpace(variable.Value))
                 .ToDictionary(variable => variable.Name, variable => variable.Value!),

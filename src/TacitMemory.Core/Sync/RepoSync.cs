@@ -106,7 +106,7 @@ internal sealed class RepoSync(
 
     private const int Attempts = 3;
     private static readonly string[] Operations = ["rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"];
-    private readonly GitCli _git = new(repoPath, MemoryLanguage.En);
+    private readonly GitCli _git = new(repoPath);
     private readonly SemaphoreSlim _lock = new(1, 1);
     private RepoStatus? _last;
     private string? _replayNote;

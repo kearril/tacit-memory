@@ -12,16 +12,6 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
-    <Using Include="Microsoft.Extensions.Logging.Abstractions" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- Reuse the in-process auxiliary model HTTP double from Core tests. -->
-    <Compile Include="..\TacitMemory.Core.Tests\ModelDouble.cs" Link="ModelDouble.cs" />
   </ItemGroup>
 
   <ItemGroup>

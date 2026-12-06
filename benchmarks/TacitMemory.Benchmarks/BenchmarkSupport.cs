@@ -44,3 +44,22 @@ internal static class BenchmarkPaths
         }
     }
 }
+
+internal static class BenchmarkStats
+{
+    public static readonly System.Text.Json.JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    /// <summary>The value at <paramref name="quantile"/> of an ascending list, by the nearest-rank method.</summary>
+    public static double Percentile(IReadOnlyList<double> sorted, double quantile)
+    {
+        if (sorted.Count == 0)
+            return 0;
+        var index = Math.Clamp((int)Math.Ceiling(quantile * sorted.Count) - 1, 0, sorted.Count - 1);
+        return sorted[index];
+    }
+}

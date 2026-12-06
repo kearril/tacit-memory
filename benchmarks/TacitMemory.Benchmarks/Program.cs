@@ -1,5 +1,6 @@
 using System.Globalization;
 using TacitMemory.Core;
+using TacitMemory.Core.Settings;
 
 namespace TacitMemory.Benchmarks;
 
@@ -28,7 +29,6 @@ public static class BenchmarkApp
         var options = ParseFlags(args[1..]);
         return command switch
         {
-            "recall" => await RunRecallAsync(options, output, error, cancellationToken),
             "perf" => await RunPerfAsync(options, output, error, cancellationToken),
             "v2-eval" => await RunV2EvalAsync(options, output, error, cancellationToken),
             _ => Fail(error, $"Unknown command: {command}"),
@@ -59,61 +59,19 @@ public static class BenchmarkApp
         return await PerfRunner.RunAsync(runOptions, output, error, cancellationToken);
     }
 
-    private static async Task<int> RunRecallAsync(
-        Dictionary<string, string?> flags,
-        TextWriter output,
-        TextWriter error,
-        CancellationToken cancellationToken)
-    {
-        var corpusDir = flags.GetValueOrDefault("--corpus") ?? BenchmarkPaths.DefaultCorpusDir();
-        var cacheDir = flags.GetValueOrDefault("--cache-dir") ?? BenchmarkPaths.DefaultCacheDir();
-        var noCache = flags.ContainsKey("--no-cache");
-        var savePath = flags.GetValueOrDefault("--save");
-        var baselinePath = flags.GetValueOrDefault("--baseline");
-        if (baselinePath is null)
-        {
-            var defaultBaseline = Path.Combine(BenchmarkPaths.DefaultResultsDir(), "baseline.json");
-            if (File.Exists(defaultBaseline) && !string.Equals(Path.GetFullPath(defaultBaseline), savePath is null ? null : Path.GetFullPath(savePath), StringComparison.OrdinalIgnoreCase))
-                baselinePath = defaultBaseline;
-        }
-
-        ModelEndpoint? embedding = null;
-        ModelEndpoint? reranker = null;
-        if (flags.GetValueOrDefault("--from-config") is { Length: > 0 } fromConfig)
-        {
-            var loaded = TryLoadModelsFromConfig(fromConfig, error);
-            if (loaded is null)
-                return 1;
-            (embedding, reranker, _) = loaded.Value;
-        }
-
-        embedding = ApplyExplicitOverrides(embedding, flags, "embedding");
-        reranker = ApplyExplicitOverrides(reranker, flags, "reranker");
-
-        var topK = ParseInt(flags.GetValueOrDefault("--top-k"));
-        var candidates = ParseInt(flags.GetValueOrDefault("--candidates"));
-        var minRerankScore = ParseDouble(flags.GetValueOrDefault("--min-rerank-score"));
-        var strictCorpus = flags.ContainsKey("--strict-corpus");
-
-        var runOptions = new RecallRunOptions(
-            corpusDir, embedding, reranker, cacheDir, noCache, savePath, baselinePath, topK, candidates, minRerankScore, strictCorpus);
-        return await RecallRunner.RunAsync(runOptions, output, error, cancellationToken);
-    }
-
     private static async Task<int> RunV2EvalAsync(
         Dictionary<string, string?> flags,
         TextWriter output,
         TextWriter error,
         CancellationToken cancellationToken)
     {
-        var corpusDir = flags.GetValueOrDefault("--corpus") ?? BenchmarkPaths.DefaultCorpusDir();
         var cacheDir = flags.GetValueOrDefault("--cache-dir") ?? BenchmarkPaths.DefaultCacheDir();
         var datasetsDir = flags.GetValueOrDefault("--datasets-dir") ?? Path.Combine(cacheDir, "datasets");
         var noCache = flags.ContainsKey("--no-cache");
         var savePath = flags.GetValueOrDefault("--save");
         var maxConcurrency = ParseInt(flags.GetValueOrDefault("--concurrency")) ?? 4;
 
-        var datasetsText = flags.GetValueOrDefault("--datasets") ?? "own,t2,longmemeval";
+        var datasetsText = flags.GetValueOrDefault("--datasets") ?? "t2,longmemeval";
         var datasets = datasetsText
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -134,7 +92,7 @@ public static class BenchmarkApp
         decision = ApplyExplicitOverrides(decision, flags, "decision");
 
         var runOptions = new V2EvalRunOptions(
-            corpusDir, datasetsDir, embedding, reranker, decision, cacheDir, noCache, savePath, datasets, maxConcurrency);
+            datasetsDir, embedding, reranker, decision, cacheDir, noCache, savePath, datasets, maxConcurrency);
         return await V2EvalRunner.RunAsync(runOptions, output, error, cancellationToken);
     }
 
@@ -152,25 +110,17 @@ public static class BenchmarkApp
             return null;
         }
 
-        var tempHome = Path.Combine(Path.GetTempPath(), "tacit-bench-cfg-" + Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(tempHome);
         try
         {
-            File.Copy(configFile, Path.Combine(tempHome, "config.yaml"));
-            var env = TacitOptions.FromEnvironment();
-            var options = env with { TacitHome = tempHome };
-            var config = new Tacit(options).LoadConfigFile();
-            return (ToEndpoint(config.Models.Embedding), ToEndpoint(config.Models.Reranker), ToEndpoint(config.Models.Decision));
+            // The models only: the memory and raw paths the config names are never opened.
+            var options = TacitOptions.FromEnvironment() with { TacitHome = Path.GetDirectoryName(Path.GetFullPath(configFile))! };
+            var settings = SettingsLoader.Read(options, configFile, File.ReadAllText(configFile));
+            return (ToEndpoint(settings.Embedding), null, ToEndpoint(settings.Decision));
         }
         catch (Exception ex) when (ex is TacitException or IOException or UnauthorizedAccessException)
         {
             error.WriteLine($"Failed to read models from {configFile}: {ex.Message}");
             return null;
-        }
-        finally
-        {
-            if (Directory.Exists(tempHome))
-                Directory.Delete(tempHome, recursive: true);
         }
     }
 
@@ -232,9 +182,6 @@ public static class BenchmarkApp
     private static int? ParseInt(string? value) =>
         value is not null && int.TryParse(value, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
 
-    private static double? ParseDouble(string? value) =>
-        value is not null && double.TryParse(value, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
-
     private static int Fail(TextWriter error, string message)
     {
         error.WriteLine(message);
@@ -243,15 +190,10 @@ public static class BenchmarkApp
 
     private static void PrintUsage(TextWriter output)
     {
-        output.WriteLine("Usage: TacitMemory.Benchmarks <recall|perf|v2-eval> [options]");
-        output.WriteLine("  recall   Run retrieval recall evaluation via TraceRecallAsync");
-        output.WriteLine("           --corpus <dir> --from-config <path> --baseline <json> --save <json>");
-        output.WriteLine("           --embedding-url <url> --embedding-model <name> --embedding-key <key>");
-        output.WriteLine("           --reranker-url <url> --reranker-model <name> --reranker-key <key> --reranker-provider <generic|cloudflare>");
-        output.WriteLine("           --top-k <n> --candidates <n> --min-rerank-score <f> --cache-dir <dir> --no-cache --strict-corpus");
+        output.WriteLine("Usage: TacitMemory.Benchmarks <perf|v2-eval> [options]");
         output.WriteLine("  perf     Run scale and latency benchmarks across synthetic corpora");
         output.WriteLine("           --scales <500,2000,10000> --iterations <30> --warmup <5> --dimension <1024> --save <json>");
-        output.WriteLine("  v2-eval  Run A0/A/B retrieval + decision gating benchmark across own, t2, and longmemeval datasets");
-        output.WriteLine("           --from-config <path> --datasets <own,t2,longmemeval> --concurrency <4> --save <json>");
+        output.WriteLine("  v2-eval  Run the stage-0 A0/A/B retrieval + decision gating comparison on t2 and longmemeval");
+        output.WriteLine("           --from-config <path> --reranker-url <url> --reranker-model <name> --datasets <t2,longmemeval> --concurrency <4> --save <json>");
     }
 }

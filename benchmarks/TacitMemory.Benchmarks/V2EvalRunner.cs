@@ -2,14 +2,11 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.Extensions.Logging.Abstractions;
 using TacitMemory.Core;
-using TacitMemory.Core.Retrieval;
 
 namespace TacitMemory.Benchmarks;
 
 internal sealed record V2EvalRunOptions(
-    string CorpusDir,
     string DatasetsDir,
     ModelEndpoint? Embedding,
     ModelEndpoint? Reranker,
@@ -118,17 +115,9 @@ internal static class V2EvalRunner
         using var models = new BenchmarkModelClient(options.Embedding, options.Reranker, options.Decision, options.CacheDir, options.NoCache);
         var reports = new List<DatasetEvalReport>();
 
-        if (options.Datasets.Contains("own"))
-        {
-            output.WriteLine("=== [1/3] Running Own Corpus (92 v1 + 10 v2 raw queries) ===");
-            var ownReport = await RunOwnCorpusAsync(options, models, output, cancellationToken);
-            reports.Add(ownReport);
-            PrintDatasetSummary(output, ownReport);
-        }
-
         if (options.Datasets.Contains("t2"))
         {
-            output.WriteLine("\n=== [2/3] Running C-MTEB T2Reranking (80 Chinese queries) ===");
+            output.WriteLine("\n=== [1/2] Running C-MTEB T2Reranking (80 Chinese queries) ===");
             var t2Report = await RunT2RerankingAsync(options, models, output, cancellationToken);
             reports.Add(t2Report);
             PrintDatasetSummary(output, t2Report);
@@ -136,7 +125,7 @@ internal static class V2EvalRunner
 
         if (options.Datasets.Contains("longmemeval"))
         {
-            output.WriteLine("\n=== [3/3] Running LongMemEval-S (50 positive + 30 abstention) ===");
+            output.WriteLine("\n=== [2/2] Running LongMemEval-S (50 positive + 30 abstention) ===");
             var lmeReport = await RunLongMemEvalAsync(options, models, output, cancellationToken);
             reports.Add(lmeReport);
             PrintDatasetSummary(output, lmeReport);
@@ -160,128 +149,6 @@ internal static class V2EvalRunner
         output.WriteLine($"Decision:  hit={models.DecisionHits}, miss={models.DecisionMisses} | uncached tokens: in={models.DecisionInputTokens:N0}, out={models.DecisionOutputTokens:N0}");
         output.WriteLine($"Saved full report to {savePath}");
         return 0;
-    }
-
-    private static async Task<DatasetEvalReport> RunOwnCorpusAsync(
-        V2EvalRunOptions options,
-        BenchmarkModelClient models,
-        TextWriter output,
-        CancellationToken cancellationToken)
-    {
-        var memorySource = Path.Combine(options.CorpusDir, "memory");
-        var rawSource = Path.Combine(options.CorpusDir, "raw");
-        var v1Queries = QueryManifest.Load(Path.Combine(options.CorpusDir, "queries.yaml")).Queries;
-        var rawQueriesPath = Path.Combine(options.CorpusDir, "raw-queries.yaml");
-        var rawQueries = File.Exists(rawQueriesPath) ? QueryManifest.Load(rawQueriesPath).Queries : [];
-        var allQueries = v1Queries.Concat(rawQueries).ToList();
-
-        // Build L0 raw hybrid index.
-        var rawChunks = RawChunker.LoadRawDirectory(rawSource);
-        output.WriteLine($"Loaded {allQueries.Count} own queries and {rawChunks.Count} Layer 0 raw chunks.");
-        var rawVectors = rawChunks.Count > 0
-            ? await models.EmbedAllAsync(rawChunks.Select(c => c.EmbedText).ToList(), cancellationToken)
-            : [];
-        using var rawIndex = new ChunkHybridIndex(rawChunks, rawVectors);
-
-        // Pre-embed all query texts for raw chunk search.
-        var queryVectors = await models.EmbedAllAsync(allQueries.Select(q => q.Query).ToList(), cancellationToken);
-
-        // Start v1 MemoryService in an isolated temp dir with CachingModelProxy for exact v1 C-page + graph recall.
-        var tempRoot = Path.Combine(Path.GetTempPath(), "tacit-v2eval-own-" + Guid.NewGuid().ToString("N")[..8]);
-        var userHome = Path.Combine(tempRoot, "home");
-        var tacitHome = Path.Combine(userHome, ".tacit");
-        var memoryDir = Path.Combine(tacitHome, "memory");
-        Directory.CreateDirectory(userHome);
-
-        try
-        {
-            await using var proxy = await CachingModelProxy.StartAsync(options.Embedding, options.Reranker, options.CacheDir, options.NoCache, cancellationToken);
-            var tacit = new Tacit(new TacitOptions { TacitHome = tacitHome, UserHome = userHome, HostName = "bench-box" });
-            await tacit.InitAsync(new InitRequest { Language = MemoryLanguage.Zh }, cancellationToken);
-            CopyDirectory(memorySource, memoryDir);
-            await File.WriteAllTextAsync(
-                Path.Combine(tacitHome, "config.yaml"),
-                BuildMinimalConfigYaml(proxy.EmbeddingProxyEndpoint!, proxy.RerankerProxyEndpoint!),
-                new UTF8Encoding(false),
-                cancellationToken);
-
-            using var service = tacit.OpenService(_ => { }, NullLoggerFactory.Instance);
-            await service.Maintenance.ReindexAsync(cancellationToken);
-
-            var prepared = new List<(QueryCase Query, List<EvalCandidate> Reranked, List<EvalCandidate> Fused16, double RerankMs)>(allQueries.Count);
-
-            for (var i = 0; i < allQueries.Count; i++)
-            {
-                var q = allQueries[i];
-                // Trace with negative minRerankScore and large topK so we capture the full reranked & fused candidate pool.
-                var trace = await service.Browse.TraceRecallAsync(
-                    new RecallTraceRequest(
-                        Query: q.Query,
-                        Workstream: q.Workstream,
-                        From: q.From,
-                        To: q.To,
-                        Kind: q.Kind,
-                        MinRerankScore: 0.0,
-                        TopK: 30,
-                        Candidates: q.Candidates ?? 30),
-                    cancellationToken);
-
-                var includeRaw = rawChunks.Count > 0
-                    && string.IsNullOrEmpty(q.Workstream)
-                    && !string.Equals(q.Kind, "activities", StringComparison.OrdinalIgnoreCase);
-
-                var rawHits = includeRaw ? rawIndex.Search(q.Query, queryVectors[i], candidates: 12) : [];
-
-                // Collect unique C-layer groups (page / activity / summary) from trace.Units.
-                var cUnits = trace.Units
-                    .Where(u => u.Fate != UnitFate.BeyondCandidates && u.Fate != UnitFate.Unreadable)
-                    .ToList();
-
-                var cGroups = GroupOwnCorpusUnits(cUnits, q);
-                var rawGroups = GroupRawHits(rawHits, q);
-
-                // Rerank raw chunks with the same Reranker (and also measure batch rerank latency across merged pool).
-                var mergedForRerank = new List<(EvalCandidate Cand, string Passage)>();
-                foreach (var g in cGroups)
-                    mergedForRerank.Add((g.Candidate, g.BestPassage));
-                foreach (var g in rawGroups)
-                    mergedForRerank.Add((g.Candidate, g.BestPassage));
-
-                var rerankRes = await models.RerankAsync(q.Query, mergedForRerank.Select(x => x.Passage).ToList(), cancellationToken);
-                var rerankedList = new List<EvalCandidate>(mergedForRerank.Count);
-                for (var idx = 0; idx < mergedForRerank.Count; idx++)
-                {
-                    var cand = mergedForRerank[idx].Cand;
-                    var rawScore = cand.IsRaw ? rerankRes.Scores[idx] : cand.RerankRaw;
-                    var adjScore = cand.IsRaw ? rawScore * RawPrior : cand.RerankAdjusted;
-                    rerankedList.Add(cand with { RerankRaw = rawScore, RerankAdjusted = adjScore });
-                }
-
-                rerankedList.Sort((a, b) => b.RerankAdjusted.CompareTo(a.RerankAdjusted));
-
-                // Fused top-16 for Arm B (sorted by RRF, giving slight tie-break preference to C over raw).
-                var fused16 = rerankedList
-                    .OrderByDescending(c => c.RrfScore * (c.IsRaw ? 0.90 : 1.0))
-                    .Take(ChoicePoolSize)
-                    .ToList();
-
-                prepared.Add((q, rerankedList, fused16, rerankRes.UpstreamMs));
-            }
-
-            var cases = await EvaluateDecisionArmsAsync(
-                prepared.Select(p => (p.Query.Id, p.Query.Category, p.Query.Query, p.Query.Negative, p.Query.Targets.Count, p.Reranked, p.Fused16, p.RerankMs)).ToList(),
-                models,
-                options.MaxConcurrency,
-                output,
-                "own",
-                cancellationToken);
-
-            return BuildDatasetReport("own", cases);
-        }
-        finally
-        {
-            BenchmarkPaths.TryDeleteDirectory(tempRoot);
-        }
     }
 
     private static async Task<DatasetEvalReport> RunT2RerankingAsync(
@@ -807,121 +674,6 @@ internal static class V2EvalRunner
         {
             var absText = m.AbstentionCount == 0 ? "  N/A" : $"{m.AbstentionAccuracy:P1}";
             output.WriteLine($"    {m.ConfigLabel,-22} R@5={m.RecallAt5:P1} Hit@1={m.HitAt1:P1} All@5={m.AllAt5:P1} MRR={m.Mrr:F3} FalseRej={m.FalseRejectionRate:P1} AbsAcc={absText}");
-        }
-    }
-
-    private static List<(EvalCandidate Candidate, string BestPassage)> GroupOwnCorpusUnits(IReadOnlyList<TraceUnit> units, QueryCase query)
-    {
-        var grouped = units.GroupBy(u => u.Kind is "activity" or "summary" ? (u.Source, u.Code, u.Text) : (u.Source, (string?)null, (string?)null));
-        var list = new List<(EvalCandidate, string)>();
-
-        foreach (var g in grouped)
-        {
-            var items = g.ToList();
-            var best = items.OrderByDescending(u => u.FinalScore ?? u.Rrf).First();
-            var key = best.Kind is "activity" or "summary"
-                ? $"{best.Kind}:{best.Date}:{best.Code}:{best.Text.GetHashCode(StringComparison.Ordinal)}"
-                : $"page:{best.Source}";
-            var label = best.Kind switch
-            {
-                "activity" => $"[activity {best.Date} {best.Workstream}]",
-                "summary" => $"[summary {best.Date} {best.Section}]",
-                _ => $"[page {best.Source}{(best.Overturned ? " (overturned)" : "")}]",
-            };
-
-            // Combine up to 2 matched sections so reranker & jev see full context for the page.
-            var snippetParts = items
-                .OrderByDescending(u => u.FinalScore ?? u.Rrf)
-                .Take(2)
-                .Select(u => string.IsNullOrEmpty(u.Section) ? u.Text : $"{u.Section}: {u.Text}");
-            var fullPassage = string.Join("\n", snippetParts);
-
-            var matchedTargets = new List<string>();
-            if (!query.Negative)
-            {
-                for (var t = 0; t < query.Targets.Count; t++)
-                {
-                    if (items.Any(u => query.Targets[t].MatchesUnit(u)))
-                        matchedTargets.Add($"t{t}");
-                }
-            }
-
-            list.Add((
-                new EvalCandidate(
-                    Key: key,
-                    Label: label,
-                    Snippet: ChunkHybridIndex.Clip(fullPassage, SnippetMaxChars),
-                    IsRaw: false,
-                    Overturned: best.Overturned,
-                    RrfScore: items.Max(u => u.Rrf),
-                    RerankRaw: items.Max(u => u.RerankScore ?? 0.0),
-                    RerankAdjusted: items.Max(u => u.FinalScore ?? 0.0),
-                    MatchedTargets: matchedTargets),
-                fullPassage));
-        }
-
-        return list;
-    }
-
-    private static List<(EvalCandidate Candidate, string BestPassage)> GroupRawHits(IReadOnlyList<ChunkSearchHit> hits, QueryCase query)
-    {
-        var list = new List<(EvalCandidate, string)>();
-        foreach (var g in hits.GroupBy(h => h.Chunk.SessionId, StringComparer.Ordinal))
-        {
-            var best = g.OrderByDescending(h => h.Rrf).First();
-            var sid = best.Chunk.SessionId;
-            var matchedTargets = new List<string>();
-            if (!query.Negative)
-            {
-                for (var t = 0; t < query.Targets.Count; t++)
-                {
-                    if (!string.IsNullOrEmpty(query.Targets[t].Raw) && string.Equals(query.Targets[t].Raw, sid, StringComparison.Ordinal))
-                        matchedTargets.Add($"t{t}");
-                }
-            }
-
-            list.Add((
-                new EvalCandidate(
-                    Key: $"raw:{sid}",
-                    Label: $"[raw session {sid}]",
-                    Snippet: ChunkHybridIndex.Clip(best.Chunk.Text, SnippetMaxChars),
-                    IsRaw: true,
-                    Overturned: false,
-                    RrfScore: best.Rrf,
-                    RerankRaw: 0,
-                    RerankAdjusted: 0,
-                    MatchedTargets: matchedTargets),
-                best.Chunk.Text));
-        }
-
-        return list;
-    }
-
-    private static string BuildMinimalConfigYaml(ModelEndpoint embedding, ModelEndpoint reranker)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("language: zh");
-        sb.AppendLine("models:");
-        sb.AppendLine("  embedding:");
-        sb.AppendLine(CultureInfo.InvariantCulture, $"    url: '{embedding.Url}'");
-        sb.AppendLine(CultureInfo.InvariantCulture, $"    model: '{embedding.Model}'");
-        sb.AppendLine("  reranker:");
-        sb.AppendLine(CultureInfo.InvariantCulture, $"    url: '{reranker.Url}'");
-        sb.AppendLine(CultureInfo.InvariantCulture, $"    model: '{reranker.Model}'");
-        return sb.ToString();
-    }
-
-    private static void CopyDirectory(string source, string target)
-    {
-        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-        {
-            var relative = Path.GetRelativePath(source, file);
-            var firstSegment = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
-            if (firstSegment is ".git" or ".cache")
-                continue;
-            var destination = Path.Combine(target, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(file, destination, overwrite: true);
         }
     }
 }

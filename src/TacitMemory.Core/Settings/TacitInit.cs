@@ -62,7 +62,7 @@ internal static class TacitInit
     private static async Task<string> RepositoryAsync(
         string name, string path, string? remote, string attributes, IReadOnlyList<(string File, string Text)> skeleton, CancellationToken cancellationToken)
     {
-        var git = new GitCli(path, MemoryLanguage.En);
+        var git = new GitCli(path);
         string outcome;
         if (git.IsRepositoryRoot())
         {

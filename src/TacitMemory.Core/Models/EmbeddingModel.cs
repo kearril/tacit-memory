@@ -3,13 +3,11 @@ using System.Text.Json.Serialization;
 
 namespace TacitMemory.Core.Models;
 
-internal sealed class EmbeddingModel(ModelClient client, ModelConfig? config, ModelHealth health)
+internal sealed class EmbeddingModel(ModelClient client, ModelConfig config)
 {
     public const int BatchSize = 32;
 
-    public bool Configured => config is not null;
-
-    public ModelHealth Health => health;
+    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(10);
 
     public static Task<ProbeResult> ProbeAsync(ModelProbe probe, ModelConfig settings, CancellationToken cancellationToken) =>
         probe.SendAsync(
@@ -22,15 +20,13 @@ internal sealed class EmbeddingModel(ModelClient client, ModelConfig? config, Mo
     {
         if (texts.Count == 0)
             return [];
-        if (config is not { } settings)
-            return null;
-
         var vectors = new List<float[]>(texts.Count);
         foreach (var batch in texts.Chunk(BatchSize))
         {
             var answer = await client.SendAsync(
-                health,
-                () => ModelRequest.Post(settings, new Request(settings.Model, batch)),
+                "embedding",
+                AttemptTimeout,
+                () => ModelRequest.Post(config, new Request(config.Model, batch)),
                 (response, token) => ReadVectorsAsync(response, batch.Length, token),
                 cancellationToken);
             if (answer is null)
@@ -38,12 +34,8 @@ internal sealed class EmbeddingModel(ModelClient client, ModelConfig? config, Mo
             vectors.AddRange(answer);
         }
 
-        if (vectors.Any(vector => vector.Length != vectors[0].Length))
-        {
-            health.Failed();
-            return null;
-        }
-        return [.. vectors];
+        // Batches of different lengths cannot be compared with each other.
+        return vectors.Any(vector => vector.Length != vectors[0].Length) ? null : [.. vectors];
     }
 
     private static async Task<List<float[]>?> ReadVectorsAsync(HttpResponseMessage response, int count, CancellationToken cancellationToken)

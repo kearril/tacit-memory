@@ -41,7 +41,7 @@ public abstract class TacitApiTestBase : IAsyncLifetime
     private protected TacitService _service = null!;
     private protected TacitHost _host = null!;
 
-    private protected TacitOptions Options => new() { TacitHome = _home.TacitHome, UserHome = _home.UserHome, HostName = "workstation", LatestReleaseAddress = _releases.Address };
+    private protected TacitOptions Options => new() { TacitHome = _home.TacitHome, UserHome = _home.UserHome, HostName = "workstation", Time = _home.Clock, LatestReleaseAddress = _releases.Address };
 
     private string Memory => Path.Combine(_home.TacitHome, "memory");
 
@@ -321,6 +321,45 @@ public sealed class TacitApiTests : TacitApiTestBase
         using var response = await _local.GetAsync(Url("/api/raw/lines?id=" + Uri.EscapeDataString(id)));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Logs_list_the_days_and_read_a_day_from_an_entry_on()
+    {
+        var logs = Path.Combine(_home.TacitHome, "logs");
+        Directory.CreateDirectory(logs);
+        File.WriteAllText(Path.Combine(logs, "tacit-20261101.log"), "2026-11-01 09:15:02.031 +08:00 INF started\n2026-11-01 09:16:00.000 +08:00 WRN listener failed\n");
+
+        var days = await GetAsync("/api/logs");
+        var tail = await GetAsync("/api/logs/2026-11-01?after=1");
+        using var missing = await _local.GetAsync(Url("/api/logs/2026-10-01"));
+
+        Assert.Equal("2026-11-02", days["today"]!.GetValue<string>());
+        Assert.Equal(["2026-11-01"], days["dates"]!.AsArray().Select(day => day!.GetValue<string>()));
+        Assert.Equal(["listener failed"], tail["entries"]!.AsArray().Select(entry => entry!["message"]!.GetValue<string>()));
+        Assert.Equal("warning", tail["entries"]![0]!["level"]!.GetValue<string>());
+        Assert.Equal(2, tail["next"]!.GetValue<int>());
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_extra_address_is_served_beside_loopback()
+    {
+        if (!OperatingSystem.IsLinux())
+            return; // Only Linux routes all of 127.0.0.0/8 to loopback.
+        await using var host = await TacitHost.TryStartAsync(_service, Options, 0, IPAddress.Parse("127.0.0.2"), NullLoggerProvider.Instance, PeerClients.OnlyLoopbackIsLocal);
+        var port = host!.Endpoint.Port;
+        using var http = new HttpClient();
+
+        using var loopback = await http.GetAsync($"http://127.0.0.1:{port}/api/status");
+        // A loopback peer must name a loopback host, whichever address it connected to.
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.2:{port}/api/status");
+        request.Headers.Host = $"127.0.0.1:{port}";
+        using var extra = await http.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, loopback.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, extra.StatusCode);
+        Assert.Null(_service.ListenerProblem);
     }
 
     [Fact]

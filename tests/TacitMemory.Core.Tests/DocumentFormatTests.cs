@@ -145,13 +145,13 @@ public sealed class DocumentFormatTests
         var a = home.PathFor("a");
         Directory.CreateDirectory(a);
         TestHome.Git(a, "init", "-q", "-b", "main");
-        File.WriteAllText(Path.Combine(a, ".git", "info", "attributes"), MemorySync.Attributes);
+        File.WriteAllText(Path.Combine(a, ".git", "info", "attributes"), Settings.TacitInit.MemoryAttributes);
         File.WriteAllText(Path.Combine(a, "candidates.md"), "- [defaults] Keep replies short\n");
         TestHome.Git(a, "add", "candidates.md");
         TestHome.Git(a, "commit", "-q", "-m", "seed");
         var b = home.PathFor("b");
         TestHome.Git(home.Root, "clone", "-q", a, b);
-        File.WriteAllText(Path.Combine(b, ".git", "info", "attributes"), MemorySync.Attributes);
+        File.WriteAllText(Path.Combine(b, ".git", "info", "attributes"), Settings.TacitInit.MemoryAttributes);
 
         File.AppendAllText(Path.Combine(a, "candidates.md"), "- [must @network] Always verify TLS chain\n");
         TestHome.Git(a, "commit", "-q", "-am", "a");

@@ -1,11 +1,10 @@
 using System.Globalization;
 using System.Text;
 using SimpleExec;
-using TacitMemory.Core.Localization;
 
 namespace TacitMemory.Core.Git;
 
-internal sealed class GitCli(string repository, MemoryLanguage language)
+internal sealed class GitCli(string repository)
 {
     private static readonly string[] FixedSettings =
     [
@@ -45,7 +44,7 @@ internal sealed class GitCli(string repository, MemoryLanguage language)
         catch (Exception e) when (e is ExitCodeReadException or System.ComponentModel.Win32Exception)
         {
             var detail = e is ExitCodeReadException read ? read.StandardError.Trim() : e.Message;
-            throw new TacitException(TacitError.GitFailed, Messages.GitFailed.Format(language, args[0], detail), e);
+            throw new TacitException(TacitError.GitFailed, $"git {args[0]} failed: {detail}", e);
         }
     }
 
@@ -66,7 +65,7 @@ internal sealed class GitCli(string repository, MemoryLanguage language)
         }
         catch (System.ComponentModel.Win32Exception e)
         {
-            throw new TacitException(TacitError.GitFailed, Messages.GitFailed.Format(language, args[0], e.Message), e);
+            throw new TacitException(TacitError.GitFailed, $"git {args[0]} failed: {e.Message}", e);
         }
     }
 
@@ -97,12 +96,12 @@ internal sealed class GitCli(string repository, MemoryLanguage language)
         catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
         {
             throw new TacitException(
-                TacitError.GitFailed, Messages.GitTimedOut.Format(language, args[0], (int)limit.TotalSeconds), e);
+                TacitError.GitFailed, $"git {args[0]} did not finish within {(int)limit.TotalSeconds} s and was stopped", e);
         }
         catch (Exception e) when (e is ExitCodeReadException or System.ComponentModel.Win32Exception)
         {
             var detail = e is ExitCodeReadException read ? read.StandardError.Trim() : e.Message;
-            throw new TacitException(TacitError.GitFailed, Messages.GitFailed.Format(language, args[0], detail), e);
+            throw new TacitException(TacitError.GitFailed, $"git {args[0]} failed: {detail}", e);
         }
     }
 
@@ -144,7 +143,7 @@ internal sealed class GitCli(string repository, MemoryLanguage language)
         }
         catch (System.ComponentModel.Win32Exception e)
         {
-            throw new TacitException(TacitError.GitFailed, Messages.GitFailed.Format(language, "log", e.Message), e);
+            throw new TacitException(TacitError.GitFailed, $"git log failed: {e.Message}", e);
         }
 
         // Each commit starts with its date marked by the separator; the file names after it belong to that commit. The

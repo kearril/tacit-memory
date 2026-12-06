@@ -5,7 +5,6 @@ namespace TacitMemory.Core;
 public enum ModelRole
 {
     Embedding,
-    Reranker,
     Decision,
 }
 
@@ -39,7 +38,3 @@ public sealed record ProbeResult(
 {
     public long ElapsedMilliseconds => (long)Math.Round(Elapsed.TotalMilliseconds);
 }
-
-public sealed record ProbeReport(IReadOnlyList<ProbeResult> Results, IReadOnlyList<ProbeReportLine> Lines);
-
-public sealed record ProbeReportLine(string Text, StatusLevel? Level);

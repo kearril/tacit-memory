@@ -23,17 +23,6 @@ internal sealed class ModelProbe
         _secrets = secrets;
     }
 
-    public static async Task<IReadOnlyList<ProbeResult>> RunAsync(
-        TacitConfig config, IReadOnlyList<ModelRole> roles, TimeProvider time, CancellationToken cancellationToken)
-    {
-        using var httpClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
-        var probe = new ModelProbe(httpClient, time, Secrets(config));
-        var results = new List<ProbeResult>(roles.Count);
-        foreach (var role in roles)
-            results.Add(await probe.ProbeOneAsync(role, config, cancellationToken));
-        return results;
-    }
-
     /// <summary>Probes the v2 models: the embedding model, then the decision model, or only the one named.</summary>
     public static async Task<IReadOnlyList<ProbeResult>> RunAsync(
         Settings.TacitSettings settings, ModelRole? only, TimeProvider time, CancellationToken cancellationToken)
@@ -84,14 +73,6 @@ internal sealed class ModelProbe
         }
     }
 
-    private Task<ProbeResult> ProbeOneAsync(ModelRole role, TacitConfig config, CancellationToken cancellationToken) => role switch
-    {
-        ModelRole.Embedding when config.Models.Embedding is { } settings => EmbeddingModel.ProbeAsync(this, settings, cancellationToken),
-        ModelRole.Reranker when config.Models.Reranker is { } settings => RerankerModel.ProbeAsync(this, settings, cancellationToken),
-        ModelRole.Decision when config.Models.Decision is { } settings => SystemOneDecisionModel.ProbeAsync(this, settings, cancellationToken),
-        _ => Task.FromResult(new ProbeResult(role, ProbeOutcome.Unconfigured, null, null, null, TimeSpan.Zero)),
-    };
-
     private static async Task<T?> ReadAnswerAsync<T>(
         Func<HttpResponseMessage, CancellationToken, Task<T?>> read, HttpStatusCode status, string body, CancellationToken cancellationToken)
         where T : class
@@ -118,25 +99,11 @@ internal sealed class ModelProbe
     }
 
     private TimeSpan Elapsed(DateTimeOffset started) => _time.GetUtcNow() - started;
-
-    private static IReadOnlyList<string> Secrets(TacitConfig config)
-    {
-        SecretValue?[] secrets = [config.Models.Embedding?.ApiKey, config.Models.Reranker?.ApiKey, config.Models.Decision?.ApiKey, config.Backup.WebDav?.Password];
-        return secrets.OfType<SecretValue>().Select(secret => secret.Value).ToList();
-    }
 }
 
 internal static class ProbeInputs
 {
     public const string Sentence = "This is a connection check for the embedding model.";
-
-    public const string RerankQuery = "How do I reset my password?";
-
-    public static readonly IReadOnlyList<string> RerankDocuments =
-    [
-        "Reset your password from the account settings page.",
-        "The office kitchen is cleaned every Friday.",
-    ];
 
     public const string DecisionState = "Statement: the sky is blue on a clear day.";
 

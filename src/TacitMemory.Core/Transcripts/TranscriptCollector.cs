@@ -126,7 +126,7 @@ internal sealed class TranscriptCollector(
     // Stages the machine's whole folder, so files left uncommitted by a failed run are committed by the next one.
     private async Task CommitAsync(CancellationToken cancellationToken)
     {
-        var git = new GitCli(rawPath, MemoryLanguage.En);
+        var git = new GitCli(rawPath);
         if (!git.IsRepositoryRoot() || !Directory.Exists(Path.Combine(rawPath, machine)))
             return;
         await git.RunAsync(cancellationToken, "add", "-A", "--", machine);

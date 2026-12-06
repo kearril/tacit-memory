@@ -552,7 +552,7 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
             return " Nothing changed.";
         foreach (var (path, text) in changed)
             TextFile.Write(path, text, hasBom: false);
-        var git = new GitCli(memoryPath, MemoryLanguage.En);
+        var git = new GitCli(memoryPath);
         if (!git.IsRepositoryRoot())
             return "";
         var paths = changed.Select(file => Path.GetRelativePath(memoryPath, file.Path).Replace('\\', '/')).ToArray();

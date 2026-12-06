@@ -125,14 +125,11 @@ internal sealed class TacitService : IAsyncDisposable
     private static bool HasBlock(string contextFile) =>
         File.Exists(contextFile) && TextFile.Read(contextFile)?.Text.Contains(ResidentBlock.BeginMarker, StringComparison.Ordinal) == true;
 
-    /// <summary>The models of the settings, called through the shared client: retries and a cool-down on failure.</summary>
+    /// <summary>The models of the settings, called through the shared client with its short retries.</summary>
     public static (Embed Embed, Decide Decide) Models(TacitSettings settings, HttpClient http, TimeProvider time, ILogger logger)
     {
-        var client = new ModelClient(http, time);
-        var log = new ServiceLog(logger, MemoryLanguage.En);
-        var embedding = new EmbeddingModel(client, settings.Embedding, new ModelHealth(time, ModelRoles.Name(ModelRole.Embedding), log));
-        var decision = new SystemOneDecisionModel(client, settings.Decision, new ModelHealth(time, ModelRoles.Name(ModelRole.Decision), log));
-        return (embedding.EmbedAsync, decision.ChooseAsync);
+        var client = new ModelClient(http, time, new ServiceLog(logger));
+        return (new EmbeddingModel(client, settings.Embedding).EmbedAsync, new SystemOneDecisionModel(client, settings.Decision).ChooseAsync);
     }
 
     /// <summary>
@@ -145,7 +142,7 @@ internal sealed class TacitService : IAsyncDisposable
     internal void Start(bool watch)
     {
         foreach (var path in new[] { _settings.MemoryPath, _settings.RawPath })
-            if (!new GitCli(path, MemoryLanguage.En).IsRepositoryRoot())
+            if (!new GitCli(path).IsRepositoryRoot())
                 throw new TacitException(TacitError.NotInitialized, $"{path} is not a git repository. Run `tacit init` first.");
 
         Index.SyncAll();
