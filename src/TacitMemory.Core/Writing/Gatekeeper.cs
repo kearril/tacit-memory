@@ -5,13 +5,6 @@ using TacitMemory.Core.Search;
 
 namespace TacitMemory.Core.Writing;
 
-/// <summary>The embedding model as the writers call it: a vector per text, or null when the model does not answer.</summary>
-internal delegate Task<float[][]?> Embed(IReadOnlyList<string> texts, CancellationToken cancellationToken);
-
-/// <summary>The decision model's choice question: a probability per option key, or null when the model does not answer.</summary>
-internal delegate Task<IReadOnlyDictionary<string, double>?> Decide(
-    string state, string instructions, IReadOnlyDictionary<string, string> options, CancellationToken cancellationToken);
-
 /// <summary>An existing entry the new one may repeat: a page (label "page &lt;slug&gt;") or a persona rule or candidate.</summary>
 internal sealed record SimilarEntry(string Label, string Text, double Probability);
 

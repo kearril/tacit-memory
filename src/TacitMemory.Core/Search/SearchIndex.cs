@@ -16,10 +16,13 @@ internal static class Layers
 }
 
 /// <summary>
-/// Narrows a search. <see cref="Tags"/> and <see cref="Type"/> apply to pages; <see cref="ActiveOnly"/> leaves deprecated
-/// pages out; <see cref="Except"/> leaves one source out, such as the page being written.
+/// Narrows a search. <see cref="Tag"/> and <see cref="Type"/> apply to pages; <see cref="ActiveOnly"/> leaves deprecated
+/// pages out; <see cref="Except"/> leaves one source out, such as the page being written; <see cref="Only"/> keeps one.
 /// </summary>
-internal sealed record SearchFilter(string? Tag = null, string? Type = null, bool ActiveOnly = false, string? Except = null);
+internal sealed record SearchFilter(string? Tag = null, string? Type = null, bool ActiveOnly = false, string? Except = null, string? Only = null);
+
+/// <summary>What the index knows of a page without reading it.</summary>
+internal sealed record PageSummary(string Slug, string Title, string? Type, IReadOnlyList<string> Tags, DateOnly? Verified, bool Deprecated);
 
 /// <summary>
 /// A chunk found by a search. <see cref="Source"/> is a page slug or a transcript id
@@ -42,7 +45,7 @@ internal static class LinkKinds
 /// </summary>
 internal sealed class SearchIndex : IDisposable
 {
-    private const string SchemaVersion = "v2-1";
+    private const string SchemaVersion = "v2-2";
     private const int RrfK = 60;
 
     private readonly string _memoryPath;
@@ -103,7 +106,7 @@ internal sealed class SearchIndex : IDisposable
         return Sync(slug, Layers.Page, text =>
         {
             var page = PageText.Parse(text);
-            return (new SourceFields(page.Title ?? slug, page.Type, string.Join(',', page.Tags), page.Deprecated ? 1 : 0),
+            return (new SourceFields(page.Title ?? slug, page.Type, string.Join(',', page.Tags), page.Deprecated ? 1 : 0, page.Verified?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)),
                 Chunker.Page(text),
                 page.Links.Select(target => new PageLink(slug, target, LinkKinds.Wikilink))
                     .Concat(page.Supersedes.Select(target => new PageLink(slug, target, LinkKinds.Supersedes)))
@@ -118,13 +121,13 @@ internal sealed class SearchIndex : IDisposable
         if (!relative.EndsWith(".jsonl", StringComparison.Ordinal) || relative.Count(c => c == '/') != 3)
             return null;
         var id = relative[..^".jsonl".Length];
-        return Sync(id, Layers.Raw, text => (new SourceFields(id, null, "", 0), Chunker.Transcript(text.Split('\n')), []));
+        return Sync(id, Layers.Raw, text => (new SourceFields(id, null, "", 0, null), Chunker.Transcript(text.Split('\n')), []));
     }
 
     private string PathOf(string id, string layer) =>
         layer == Layers.Page ? Path.Combine(_memoryPath, "pages", id + ".md") : Path.Combine(_rawPath, id + ".jsonl");
 
-    private sealed record SourceFields(string Title, string? Type, string Tags, int Deprecated);
+    private sealed record SourceFields(string Title, string? Type, string Tags, int Deprecated, string? Verified);
 
     private string? Sync(string id, string layer, Func<string, (SourceFields Source, List<Chunk> Chunks, List<PageLink> Links)> read)
     {
@@ -151,8 +154,8 @@ internal sealed class SearchIndex : IDisposable
             using var transaction = _connection.BeginTransaction();
             Remove(id, transaction);
             _connection.Execute(
-                "INSERT INTO sources (id, layer, hash, title, type, tags, deprecated) VALUES (@id, @layer, @hash, @Title, @Type, @Tags, @Deprecated)",
-                new { id, layer, hash, source.Title, source.Type, source.Tags, source.Deprecated },
+                "INSERT INTO sources (id, layer, hash, title, type, tags, deprecated, verified) VALUES (@id, @layer, @hash, @Title, @Type, @Tags, @Deprecated, @Verified)",
+                new { id, layer, hash, source.Title, source.Type, source.Tags, source.Deprecated, source.Verified },
                 transaction);
             for (var i = 0; i < chunks.Count; i++)
             {
@@ -267,7 +270,7 @@ internal sealed class SearchIndex : IDisposable
 
     private const string Where =
         "s.layer = @layer AND (@tag IS NULL OR instr(',' || s.tags || ',', ',' || @tag || ',') > 0) AND (@type IS NULL OR s.type = @type) "
-        + "AND (@activeOnly = 0 OR s.deprecated = 0) AND (@except IS NULL OR s.id <> @except)";
+        + "AND (@activeOnly = 0 OR s.deprecated = 0) AND (@except IS NULL OR s.id <> @except) AND (@only IS NULL OR s.id = @only)";
 
     private static DynamicParameters Parameters(string layer, SearchFilter filter, object extra)
     {
@@ -277,6 +280,7 @@ internal sealed class SearchIndex : IDisposable
         parameters.Add("type", filter.Type);
         parameters.Add("activeOnly", filter.ActiveOnly ? 1 : 0);
         parameters.Add("except", filter.Except);
+        parameters.Add("only", filter.Only);
         return parameters;
     }
 
@@ -328,6 +332,30 @@ internal sealed class SearchIndex : IDisposable
             return _connection.ExecuteScalar<string?>("SELECT title FROM sources WHERE id = @source", new { source });
     }
 
+    /// <summary>The indexed pages among <paramref name="slugs"/>, in no particular order.</summary>
+    public IReadOnlyList<PageSummary> Pages(IReadOnlyCollection<string> slugs)
+    {
+        lock (_gate)
+            return _connection.Query<(string Id, string Title, string? Type, string Tags, string? Verified, long Deprecated)>(
+                    "SELECT id, title, type, tags, verified, deprecated FROM sources WHERE layer = @layer AND id IN @slugs",
+                    new { layer = Layers.Page, slugs = slugs.ToArray() })
+                .Select(row => new PageSummary(
+                    row.Id, row.Title, row.Type, row.Tags.Split(',', StringSplitOptions.RemoveEmptyEntries),
+                    row.Verified is { } day ? DateOnly.ParseExact(day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : null,
+                    row.Deprecated != 0))
+                .ToList();
+    }
+
+    /// <summary>The first chunk of a source, for a page brought in by a link rather than by the query.</summary>
+    public ChunkHit? FirstChunk(string source)
+    {
+        lock (_gate)
+            return _connection.Query<(string Source, long Ordinal, string Text, long? LineFrom, long? LineTo)>(
+                    "SELECT source, ordinal, text, line_from, line_to FROM chunks WHERE source = @source ORDER BY ordinal LIMIT 1", new { source })
+                .Select(row => new ChunkHit(row.Source, (int)row.Ordinal, row.Text, (int?)row.LineFrom, (int?)row.LineTo, 0))
+                .FirstOrDefault();
+    }
+
     /// <summary>Links between pages: outgoing ones of the given pages, or incoming ones when <paramref name="incoming"/> is set.</summary>
     public IReadOnlyList<PageLink> Links(IReadOnlyCollection<string> pages, bool incoming = false)
     {
@@ -363,7 +391,7 @@ internal sealed class SearchIndex : IDisposable
         var fresh = Connect();
         fresh.Execute($"""
             CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            CREATE TABLE sources (id TEXT PRIMARY KEY, layer TEXT NOT NULL, hash TEXT NOT NULL, title TEXT NOT NULL, type TEXT, tags TEXT NOT NULL, deprecated INTEGER NOT NULL);
+            CREATE TABLE sources (id TEXT PRIMARY KEY, layer TEXT NOT NULL, hash TEXT NOT NULL, title TEXT NOT NULL, type TEXT, tags TEXT NOT NULL, deprecated INTEGER NOT NULL, verified TEXT);
             CREATE TABLE chunks (id INTEGER PRIMARY KEY, source TEXT NOT NULL, ordinal INTEGER NOT NULL, text TEXT NOT NULL, embed TEXT NOT NULL, embed_hash TEXT NOT NULL, line_from INTEGER, line_to INTEGER);
             CREATE INDEX chunks_source ON chunks (source);
             CREATE INDEX chunks_embed ON chunks (embed_hash);
