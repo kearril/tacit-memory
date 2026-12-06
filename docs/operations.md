@@ -36,9 +36,9 @@
 - 配置完成后运行 `tacit sync` 验证常驻服务能否正常拉取与推送。
 
 **离线、手改与冲突处理**：
-- **离线容错**：远端不可达时 `memory/` 标为 `offline`，写入照常本地提交并记入 `state/journal-memory.json`，网络恢复后的下次同步自动推送。
-- **手改提交**：文件监听在 `memory/` 静默 5 秒后将手工编辑按文件逐个提交为 `manual: <path>` 并推送。
-- **自动重放与暂停**：拉取发生 rebase 冲突时，若可先干净重放手改提交，服务会把未推送的服务写入在远端之上重新执行（旧提交保留在 `refs/tacit/replayed` 以防意外丢失）；若手工编辑本身与远端冲突或仓库处于未完成 rebase/merge/游离 HEAD 状态，自动同步暂停并写入 `state/sync-<repo>-paused.txt`。此时在对应仓库中用原生 `git`（如 `git pull --rebase`）解决冲突后，运行 `tacit sync` 即可清除暂停并恢复同步。
+- **离线容错**：远端不可达时 `memory/` 标为 `offline`，写入前仍会先提交挂起的手改，再照常本地提交服务写入并附带 `Tacit-Op` trailer 记入 `state/journal-memory.json`（无 `origin` 的纯本地仓会自动清空 journal），网络恢复后的下次同步自动推送。
+- **手改提交**：文件监听在 `memory/` 静默 5 秒后将手工编辑按文件逐个提交为 `manual: <path>` 并推送（自动忽略编辑器临时文件与 `*.tacit-tmp`）。
+- **自动重放与暂停**：拉取发生 rebase 冲突时，若可先干净重放手改提交，服务会把未推送的服务写入在远端之上重新执行（旧提交保留在 `refs/tacit/replayed` 以防意外丢失）；若手工编辑本身与远端冲突，或仓库存在 `.git/index.lock`、未完成 rebase/merge、游离 HEAD，自动同步暂停并写入 `state/sync-<repo>-paused.txt`。此时在对应仓库中用原生 `git`（如 `git pull --rebase`，因基于 `Tacit-Op` trailer 识别不会触发重复重放）解决冲突或清理遗留锁文件后，运行 `tacit sync` 即可清除暂停并恢复同步。
 
 ## 3. 原始对话采集
 
@@ -51,7 +51,7 @@
 ## 4. 日志、索引与仓库校验
 
 - **服务日志**：仅 `tacit serve` 写入 `TACIT_HOME/logs/tacit-YYYYMMDD.log`，保留 14 天，可通过 `GET /api/logs` 与 `GET /api/logs/{date}` 查看；绝不记录记忆正文、对话原文或模型密钥。
-- **重建索引**：派生索引 `cache/index.db` 损坏或更换嵌入模型导致向量维度变化时，执行 `tacit reindex`（后台自动补算全部向量）。
+- **重建索引与自愈**：派生索引 `cache/index.db` 在打开时执行 `PRAGMA quick_check`，遇数据页损坏会自动删库重建；更换嵌入模型或同模型向量维度变化时，执行 `tacit reindex` 会删库彻底重建并清空旧向量，随后在后台补算全部向量。
 - **离线格式检查**：运行 `tacit check [路径]` 可不启动服务直接检查 `memory/` 的页头、主线、`persona.md`、`candidates.md`、`[[slug]]` 死链、`supersedes` 目标及旧版遗留文件。
 
 ## 5. 排障速查

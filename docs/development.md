@@ -46,9 +46,9 @@ flowchart LR
 - **配置与初始化（`Settings/`、`Configuration/`）**：`SettingsLoader` 严格校验 `config.yaml` 并拒绝未知键；`ConfigText` 负责 `GET /api/config` 密钥掩码与 `PUT /api/config` 原子写盘（保留未改动的掩码密钥）；`TacitInit` 初始化双仓 `.gitattributes` 与配置模板。
 - **文档解析与校验（`Documents/`）**：`PersonaText`、`CandidateList`、`WorkstreamText`、`PageText`、`ApplyTags`（`{expr}` 表达式解析与求交）与离线检查器 `MemoryCheck`（`tacit check`）。所有仓库文件经 `Injection/TextFile` 以 UTF-8 无 BOM、LF 写盘。
 - **写入与守门（`Writing/`、`Decisions/`）**：`MemoryWrites` 串联凭据硬检（`CredentialCheck`）、1 步查重（`Gatekeeper`，内置 `NoneThreshold = 0.50`）、定点写盘（`PageEdit`、`PersonaEdit`、`WorkstreamEdit`）与单次原子提交。
-- **索引与检索（`Search/`、`Index/`）**：`SearchIndex` 维护 `cache/index.db`（显式 `Pooling=False` 便于删库重建），`Chunker` 保证 ≤ 2000 字短页不拆分并按对话轮次切分原始会话；`MemorySearch` 执行双层 RRF 召回、Pages `supersedes`/wikilink 图扩展、Top-8+Top-8 合并与单次 17 选 1 决策门控（默认 `DefaultAbstain = 0.80`）。
-- **采集与注入（`Transcripts/`、`Injection/`）**：`SessionFormats` 解析 `claude` / `omp` / `antigravity` 主会话（过滤无 `user` 轮次的子代理与已知元数据）；`Redaction` 脱敏后再截断工具摘要；`TranscriptCollector` 维护静默窗口与 `state/transcripts.json` 水位线。`ContextInjector` + `ManagedBlock` + `ContextFile` 按客户端独立渲染受管区块。
-- **同步与编排（`Sync/`、`Service/`、`Models/`）**：`RepoSync` + `WriteJournal` 持有每仓串行锁，处理手改提交、拉取 rebase、服务写入冲突重放（旧提交留 `refs/tacit/replayed`）与暂停状态；`TacitService` 通过串行去重的 `Background` 队列协调监听、定时拉取、定时采集与后台向量补算。`ModelClient` 对 429/5xx/网络故障做短重试（无冷却状态机）。
+- **索引与检索（`Search/`、`Index/`）**：`SearchIndex` 维护 `cache/index.db`（显式 `Pooling=False`、`PRAGMA quick_check` 损坏自愈、`Rebuild()` 删库清向量重来），`Chunker` 保证 ≤ 2000 字短页不拆分并按对话轮次切分原始会话；`MemorySearch` 执行双层 RRF 召回、Pages `supersedes`/wikilink 图扩展、Top-8+Top-8 合并与单次 17 选 1 决策门控（默认 `DefaultAbstain = 0.80`）。
+- **采集与注入（`Transcripts/`、`Injection/`）**：`SessionFormats` 解析 `claude` / `omp` / `antigravity` 主会话（过滤无 `user` 轮次的子代理与已知元数据）；`Redaction` 脱敏后再截断工具摘要；`TranscriptCollector` 维护静默窗口与 `state/transcripts.json` 水位线（非 Linux 按大小写不敏感规范化路径键）。`ContextInjector` + `ManagedBlock` + `ContextFile` 按客户端独立渲染受管区块。
+- **同步与编排（`Sync/`、`Service/`、`Models/`）**：`RepoSync` + `WriteJournal` 持有每仓串行锁，服务提交携带 `Tacit-Op` trailer 防止 rebase 后重复重放，落盘后的本地 git 操作不受请求取消中断；`TacitService` 先完成冷索引与托管区块刷新再绑定 HTTP 监听，并通过串行去重的 `Background` 队列协调监听、定时拉取、定时采集与后台向量补算。`ModelClient` 对 429/5xx/网络故障做短重试（无冷却状态机）。
 
 ### 前端工程约定（`web/`）
 
