@@ -15,6 +15,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The in-process model double of the Core tests. -->
+    <Compile Include="..\TacitMemory.Core.Tests\ModelDouble.cs" Link="ModelDouble.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\benchmarks\TacitMemory.Benchmarks\TacitMemory.Benchmarks.csproj" />
     <ProjectReference Include="..\..\src\TacitMemory.Core\TacitMemory.Core.csproj" />
   </ItemGroup>

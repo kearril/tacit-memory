@@ -67,7 +67,7 @@ flowchart LR
 1. **`tests/TacitMemory.Core.Tests`**：通过 `Core` 公开门面测试，每用例使用独立临时 `TestHome` 与真实 `git`；异步刷新通过 internal 入口 `SettledAsync` 与 `TestHome.Clock` 确定性推进。
 2. **`tests/TacitMemory.Host.Tests`**：进程内启动真实 HTTP `ServiceHost`，以 `127.0.0.2` 模拟其他设备连接。
 3. **`tests/TacitMemory.Cli.Tests`**：进程内经 `CommandLine.RunAsync` 与 `CliConsole` 执行；因静态状态限制，测试类均须标注 `[Collection(CliCollection.Name)]`。
-4. **`benchmarks/TacitMemory.Benchmarks` & `tests/TacitMemory.Benchmarks.Tests`**：独立基准工具（不进发行包），`perf` 在合成语料上测 v2 索引与检索管线性能，`v2-eval` 是阶段 0 检索方案对比。
+4. **`benchmarks/TacitMemory.Benchmarks` & `tests/TacitMemory.Benchmarks.Tests`**：独立基准工具（不进发行包），`perf` 在合成语料上测 v2 索引与检索管线性能，`regress` 用真实模型跑 v2 检索管线的召回与弃答回归。
 
 > **macOS 运行 Host / CLI 测试**：macOS 默认仅有 `127.0.0.1` 回环地址，需先添加别名（重启后失效）：`sudo ifconfig lo0 alias 127.0.0.2 up`
 

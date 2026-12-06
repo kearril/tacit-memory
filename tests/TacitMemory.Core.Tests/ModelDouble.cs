@@ -52,6 +52,10 @@ internal sealed class ModelDouble : IDisposable
 
     public int EmbeddingCalls => Volatile.Read(ref _embeddingCalls);
 
+    /// <summary>Probabilities for a choice question, given the state and the options by key; by default the last option, "none", certain.</summary>
+    public Func<string, IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, double>> Choose { get; set; } =
+        (_, options) => options.Keys.ToDictionary(key => key, key => key == options.Keys.Last() ? 1.0 : 0.0);
+
     /// <summary>Replies to the next embedding requests, in order, before the model answers as set.</summary>
     public void ScriptEmbedding(params ModelReply[] replies)
     {
@@ -91,17 +95,16 @@ internal sealed class ModelDouble : IDisposable
         return Results.Json(new JsonObject { ["data"] = data });
     }
 
-    /// <summary>Answers every choice question with its last option, "none", certain, so writes are never duplicates.</summary>
-    private static async Task<IResult> DecideAsync(HttpRequest request)
+    private async Task<IResult> DecideAsync(HttpRequest request)
     {
         var body = (await JsonNode.ParseAsync(request.Body))!.AsObject();
         var answers = new JsonObject();
         foreach (var (id, node) in body["questions"]!.AsObject())
         {
-            var keys = node!["criteria"]!.AsObject().Select(option => option.Key).ToList();
+            var options = node!["criteria"]!.AsObject().ToDictionary(option => option.Key, option => option.Value!.GetValue<string>());
             var probabilities = new JsonObject();
-            foreach (var key in keys)
-                probabilities[key] = key == keys[^1] ? 1.0 : 0.0;
+            foreach (var (key, probability) in Choose(body["state"]!.GetValue<string>(), options))
+                probabilities[key] = probability;
             answers[id] = new JsonObject { ["type"] = "choice", ["probabilities"] = probabilities };
         }
         return Results.Json(new JsonObject { ["model"] = "double-decision", ["answers"] = answers });

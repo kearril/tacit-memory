@@ -30,7 +30,7 @@ public static class BenchmarkApp
         return command switch
         {
             "perf" => await RunPerfAsync(options, output, error, cancellationToken),
-            "v2-eval" => await RunV2EvalAsync(options, output, error, cancellationToken),
+            "regress" => await RunRegressionAsync(options, output, error, cancellationToken),
             _ => Fail(error, $"Unknown command: {command}"),
         };
     }
@@ -59,25 +59,22 @@ public static class BenchmarkApp
         return await PerfRunner.RunAsync(runOptions, output, error, cancellationToken);
     }
 
-    private static async Task<int> RunV2EvalAsync(
+    private static async Task<int> RunRegressionAsync(
         Dictionary<string, string?> flags,
         TextWriter output,
         TextWriter error,
         CancellationToken cancellationToken)
     {
         var cacheDir = flags.GetValueOrDefault("--cache-dir") ?? BenchmarkPaths.DefaultCacheDir();
-        var datasetsDir = flags.GetValueOrDefault("--datasets-dir") ?? Path.Combine(cacheDir, "datasets");
-        var noCache = flags.ContainsKey("--no-cache");
-        var savePath = flags.GetValueOrDefault("--save");
-        var maxConcurrency = ParseInt(flags.GetValueOrDefault("--concurrency")) ?? 4;
-
-        var datasetsText = flags.GetValueOrDefault("--datasets") ?? "t2,longmemeval";
-        var datasets = datasetsText
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var thresholds = new List<double>();
+        foreach (var part in (flags.GetValueOrDefault("--abstain") ?? "0.75").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out var threshold) || threshold is <= 0 or > 1)
+                return Fail(error, $"Invalid abstain threshold: {part}");
+            thresholds.Add(threshold);
+        }
 
         ModelEndpoint? embedding = null;
-        ModelEndpoint? reranker = null;
         ModelEndpoint? decision = null;
         if (flags.GetValueOrDefault("--from-config") is { Length: > 0 } fromConfig)
         {
@@ -87,13 +84,20 @@ public static class BenchmarkApp
             (embedding, decision) = loaded.Value;
         }
 
-        embedding = ApplyExplicitOverrides(embedding, flags, "embedding");
-        reranker = ApplyExplicitOverrides(reranker, flags, "reranker");
-        decision = ApplyExplicitOverrides(decision, flags, "decision");
-
-        var runOptions = new V2EvalRunOptions(
-            datasetsDir, embedding, reranker, decision, cacheDir, noCache, savePath, datasets, maxConcurrency);
-        return await V2EvalRunner.RunAsync(runOptions, output, error, cancellationToken);
+        var runOptions = new RegressionOptions(
+            CorpusDir: flags.GetValueOrDefault("--corpus") ?? BenchmarkPaths.DefaultCorpusDir(),
+            DatasetsDir: flags.GetValueOrDefault("--datasets-dir") ?? Path.Combine(cacheDir, "datasets"),
+            Embedding: ApplyExplicitOverrides(embedding, flags, "embedding"),
+            Decision: ApplyExplicitOverrides(decision, flags, "decision"),
+            CacheDir: cacheDir,
+            NoCache: flags.ContainsKey("--no-cache"),
+            AbstainThresholds: thresholds,
+            Datasets: (flags.GetValueOrDefault("--datasets") ?? $"{RegressionRunner.Own},{RegressionRunner.LongMemEval}")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase),
+            SavePath: flags.GetValueOrDefault("--save"),
+            BaselinePath: flags.GetValueOrDefault("--baseline"));
+        return await RegressionRunner.RunAsync(runOptions, output, error, cancellationToken);
     }
 
     /// <summary>
@@ -189,10 +193,12 @@ public static class BenchmarkApp
 
     private static void PrintUsage(TextWriter output)
     {
-        output.WriteLine("Usage: TacitMemory.Benchmarks <perf|v2-eval> [options]");
+        output.WriteLine("Usage: TacitMemory.Benchmarks <perf|regress> [options]");
         output.WriteLine("  perf     Run scale and latency benchmarks across synthetic corpora");
         output.WriteLine("           --scales <500,2000,10000> --iterations <30> --warmup <5> --dimension <1024> --save <json>");
-        output.WriteLine("  v2-eval  Run the stage-0 A0/A/B retrieval + decision gating comparison on t2 and longmemeval");
-        output.WriteLine("           --from-config <path> --reranker-url <url> --reranker-model <name> --datasets <t2,longmemeval> --concurrency <4> --save <json>");
+        output.WriteLine("  regress  Run the v2 search on the built-in corpus and LongMemEval-S with real models and report recall and abstention");
+        output.WriteLine("           --from-config <path> | --embedding-url <url> --embedding-model <name> --decision-url <url> --decision-model <name>");
+        output.WriteLine("           --datasets <own,longmemeval> --abstain <0.6,0.75,0.9> --corpus <dir> --datasets-dir <dir> --cache-dir <dir> --no-cache");
+        output.WriteLine("           --baseline <json> --save <json>");
     }
 }

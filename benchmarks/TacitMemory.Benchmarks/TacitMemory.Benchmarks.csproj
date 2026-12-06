@@ -6,6 +6,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="TacitMemory.Benchmarks.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\TacitMemory.Core\TacitMemory.Core.csproj" />
   </ItemGroup>
 

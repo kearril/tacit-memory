@@ -9,8 +9,6 @@ using TacitMemory.Core;
 
 namespace TacitMemory.Benchmarks;
 
-internal sealed record RerankBatchResult(double[] Scores, double UpstreamMs, bool FromCache);
-
 internal sealed record DecisionBatchResult(
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>> Answers,
     double UpstreamMs,
@@ -19,14 +17,13 @@ internal sealed record DecisionBatchResult(
     bool FromCache);
 
 /// <summary>
-/// Direct cached client for embedding, reranker and decision (System One) endpoints used by v2 retrieval benchmarks.
+/// Cached client for the embedding and decision (System One) endpoints of the retrieval regression.
 /// Caches answers in <c>benchmarks/.cache/model-cache.db</c> and records uncached upstream latency and token usage
 /// alongside cached answers so threshold sweeps incur zero extra API calls.
 /// </summary>
 internal sealed class BenchmarkModelClient : IDisposable
 {
     private readonly ModelEndpoint? _embedding;
-    private readonly ModelEndpoint? _reranker;
     private readonly ModelEndpoint? _decision;
     private readonly bool _noCache;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(3) };
@@ -35,8 +32,6 @@ internal sealed class BenchmarkModelClient : IDisposable
 
     public int EmbeddingHits { get; private set; }
     public int EmbeddingMisses { get; private set; }
-    public int RerankHits { get; private set; }
-    public int RerankMisses { get; private set; }
     public int DecisionHits { get; private set; }
     public int DecisionMisses { get; private set; }
     public long DecisionInputTokens { get; private set; }
@@ -44,13 +39,11 @@ internal sealed class BenchmarkModelClient : IDisposable
 
     public BenchmarkModelClient(
         ModelEndpoint? embedding,
-        ModelEndpoint? reranker,
         ModelEndpoint? decision,
         string cacheDir,
         bool noCache)
     {
         _embedding = embedding;
-        _reranker = reranker;
         _decision = decision;
         _noCache = noCache;
 
@@ -65,14 +58,6 @@ internal sealed class BenchmarkModelClient : IDisposable
                 CREATE TABLE IF NOT EXISTS embedding_cache (
                     cache_key TEXT PRIMARY KEY,
                     vector BLOB NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS rerank_cache (
-                    cache_key TEXT PRIMARY KEY,
-                    score REAL NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS rerank_latency_cache (
-                    cache_key TEXT PRIMARY KEY,
-                    upstream_ms REAL NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS decision_cache (
                     cache_key TEXT PRIMARY KEY,
@@ -150,69 +135,6 @@ internal sealed class BenchmarkModelClient : IDisposable
         }
 
         return vectors;
-    }
-
-    public async Task<RerankBatchResult> RerankAsync(
-        string query,
-        IReadOnlyList<string> documents,
-        CancellationToken cancellationToken)
-    {
-        if (_reranker is null)
-            throw new InvalidOperationException("Reranker endpoint is not configured.");
-        if (documents.Count == 0)
-            return new RerankBatchResult([], 0, FromCache: true);
-
-        var batchKey = CacheKey([_reranker.Model, "batch", query, .. documents]);
-        var scores = new double?[documents.Count];
-        var missedDocs = new List<string>();
-        var missedIndexByDoc = new Dictionary<string, int>(StringComparer.Ordinal);
-
-        for (var i = 0; i < documents.Count; i++)
-        {
-            var key = CacheKey(_reranker.Model, query, documents[i]);
-            if (!_noCache && TryGetRerankScore(key) is { } cached)
-            {
-                scores[i] = cached;
-                RerankHits++;
-            }
-            else if (missedIndexByDoc.TryAdd(documents[i], missedDocs.Count))
-            {
-                missedDocs.Add(documents[i]);
-            }
-        }
-
-        if (missedDocs.Count == 0)
-        {
-            var cachedMs = !_noCache ? TryGetRerankLatency(batchKey) : null;
-            if (cachedMs is { } ms)
-                return new RerankBatchResult(scores.Select(s => s!.Value).ToArray(), ms, FromCache: true);
-
-            // Scores came from a previous run before latency tracking existed; measure once for accurate latency reporting.
-            var (_, measuredMs) = await FetchRerankAsync(_reranker, query, documents, cancellationToken);
-            if (!_noCache)
-                StoreRerankLatency(batchKey, measuredMs);
-            return new RerankBatchResult(scores.Select(s => s!.Value).ToArray(), measuredMs, FromCache: true);
-        }
-
-        RerankMisses += missedDocs.Count;
-        var (fetched, elapsedMs) = await FetchRerankAsync(_reranker, query, missedDocs, cancellationToken);
-        if (!_noCache)
-        {
-            var toStore = new List<(string Key, double Score)>(missedDocs.Count);
-            for (var i = 0; i < missedDocs.Count; i++)
-                toStore.Add((CacheKey(_reranker.Model, query, missedDocs[i]), fetched[i]));
-            StoreRerankScores(toStore);
-            if (missedDocs.Count == documents.Count)
-                StoreRerankLatency(batchKey, elapsedMs);
-        }
-
-        for (var i = 0; i < documents.Count; i++)
-        {
-            if (scores[i] is null)
-                scores[i] = fetched[missedIndexByDoc[documents[i]]];
-        }
-
-        return new RerankBatchResult(scores.Select(s => s!.Value).ToArray(), elapsedMs, FromCache: false);
     }
 
     public async Task<DecisionBatchResult> AskDecisionAsync(
@@ -338,51 +260,6 @@ internal sealed class BenchmarkModelClient : IDisposable
         return result;
     }
 
-    private async Task<(double[] Scores, double ElapsedMs)> FetchRerankAsync(
-        ModelEndpoint upstream,
-        string query,
-        IReadOnlyList<string> documents,
-        CancellationToken cancellationToken)
-    {
-        JsonObject payload = upstream.Provider == ModelProvider.Cloudflare
-            ? new JsonObject
-            {
-                ["query"] = query,
-                ["contexts"] = new JsonArray(documents.Select(doc => (JsonNode)new JsonObject { ["text"] = doc }).ToArray()),
-            }
-            : new JsonObject
-            {
-                ["model"] = upstream.Model,
-                ["query"] = query,
-                ["documents"] = new JsonArray(documents.Select(doc => JsonValue.Create(doc)).ToArray()),
-            };
-
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        using var response = await SendWithRetryAsync(upstream, payload.ToJsonString(JsonSerializerOptions.Default), cancellationToken);
-        var bodyText = await response.Content.ReadAsStringAsync(cancellationToken);
-        sw.Stop();
-        if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException($"Reranker API HTTP {(int)response.StatusCode}: {bodyText[..Math.Min(bodyText.Length, 400)]}");
-
-        var root = JsonNode.Parse(bodyText)?.AsObject();
-        var (items, indexKey, scoreKey) = upstream.Provider == ModelProvider.Cloudflare
-            ? (root?["result"]?["response"]?.AsArray(), "id", "score")
-            : (root?["results"]?.AsArray(), "index", "relevance_score");
-        if (items is null)
-            throw new InvalidOperationException("Reranker API response missing results.");
-
-        var scores = new double[documents.Count];
-        foreach (var item in items)
-        {
-            var index = item?[indexKey]?.GetValue<int>() ?? -1;
-            var score = item?[scoreKey]?.GetValue<double>()
-                ?? throw new InvalidOperationException("Reranker item missing score.");
-            if (index >= 0 && index < documents.Count)
-                scores[index] = score;
-        }
-        return (scores, sw.Elapsed.TotalMilliseconds);
-    }
-
     private async Task<HttpResponseMessage> SendWithRetryAsync(
         ModelEndpoint upstream,
         string serializedJson,
@@ -451,64 +328,6 @@ internal sealed class BenchmarkModelClient : IDisposable
                 cmd.ExecuteNonQuery();
             }
             tx.Commit();
-        }
-    }
-
-    private double? TryGetRerankScore(string key)
-    {
-        lock (_dbGate)
-        {
-            if (_db is null) return null;
-            using var cmd = _db.CreateCommand();
-            cmd.CommandText = "SELECT score FROM rerank_cache WHERE cache_key = $key";
-            cmd.Parameters.AddWithValue("$key", key);
-            return cmd.ExecuteScalar() is double score ? score : null;
-        }
-    }
-
-    private void StoreRerankScores(IReadOnlyList<(string Key, double Score)> items)
-    {
-        lock (_dbGate)
-        {
-            if (_db is null) return;
-            using var tx = _db.BeginTransaction();
-            using var cmd = _db.CreateCommand();
-            cmd.Transaction = tx;
-            cmd.CommandText = "INSERT INTO rerank_cache (cache_key, score) VALUES ($key, $val) ON CONFLICT(cache_key) DO UPDATE SET score = excluded.score";
-            var keyParam = cmd.Parameters.Add("$key", SqliteType.Text);
-            var valParam = cmd.Parameters.Add("$val", SqliteType.Real);
-            foreach (var (key, score) in items)
-            {
-                keyParam.Value = key;
-                valParam.Value = score;
-                cmd.ExecuteNonQuery();
-            }
-            tx.Commit();
-        }
-    }
-
-    private double? TryGetRerankLatency(string key)
-    {
-        lock (_dbGate)
-        {
-            if (_db is null) return null;
-            using var cmd = _db.CreateCommand();
-            cmd.CommandText = "SELECT upstream_ms FROM rerank_latency_cache WHERE cache_key = $key";
-            cmd.Parameters.AddWithValue("$key", key);
-            return cmd.ExecuteScalar() is double ms ? ms : null;
-        }
-    }
-
-    private void StoreRerankLatency(string key, double upstreamMs)
-    {
-        lock (_dbGate)
-        {
-            if (_db is null) return;
-            using var cmd = _db.CreateCommand();
-            cmd.CommandText = "INSERT INTO rerank_latency_cache (cache_key, upstream_ms) VALUES ($key, $ms) ON CONFLICT(cache_key) DO UPDATE SET upstream_ms = excluded.upstream_ms";
-            cmd.Parameters.AddWithValue("$key", key);
-            cmd.Parameters.AddWithValue("$ms", upstreamMs);
-            cmd.ExecuteNonQuery();
         }
     }
 
