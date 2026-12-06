@@ -1,0 +1,119 @@
+using System.Text;
+using TacitMemory.Core.Documents;
+
+namespace TacitMemory.Core.Injection;
+
+/// <summary>A client whose context file carries the managed block, as config.yaml names it.</summary>
+internal sealed record ContextClient(string Name, string ContextFile);
+
+/// <summary>
+/// The v2 managed block of a client's context file: the machine, the persona rules that apply on this machine and
+/// client (with their {...} prefix dropped), the trigger of each domain that keeps a rule here, the active workstreams,
+/// and the fixed memory principles. Candidates and transcripts never go in.
+/// </summary>
+internal static class ManagedBlock
+{
+    private const string BeginMarker = "<!-- tacit:begin managed by TacitMemory; edit memory via tacit, not here -->";
+
+    public static string Render(string machine, string? description, string client, PersonaText persona, IEnumerable<(string Slug, WorkstreamText Text)> workstreams)
+    {
+        bool Applies(PersonaRule rule) => rule.Tags is null || rule.Tags.Matches(machine, client);
+
+        var block = new StringBuilder();
+        block.Append(BeginMarker).Append('\n');
+        block.Append("Machine: ").Append(machine);
+        if (!string.IsNullOrWhiteSpace(description))
+            block.Append(" — ").Append(description.Trim());
+        block.Append('\n');
+
+        foreach (var name in PersonaText.SectionNames)
+        {
+            var rules = persona.Section(name)?.Rules.Where(Applies).ToList() ?? [];
+            if (rules.Count > 0)
+                Section(block, name, null, rules.Select(rule => Item(rule.Text)));
+        }
+
+        var domains = persona.Domains
+            .Where(domain => domain.Trigger is not null && domain.Sections.Any(section => section.Rules.Any(Applies)))
+            .Select(domain => $"- {domain.Slug}: {domain.Trigger}")
+            .ToList();
+        if (domains.Count > 0)
+            Section(block, "Domains", $"When one applies, run `tacit rules show <domain> --client {client}` and follow its rules.", domains);
+
+        var active = workstreams
+            .Where(workstream => workstream.Text.Status == "active")
+            .OrderBy(workstream => workstream.Slug, StringComparer.Ordinal)
+            .Select(workstream => $"- {workstream.Slug}: {workstream.Text.Summary}")
+            .ToList();
+        if (active.Count > 0)
+            Section(block, "Workstreams", "When the work enters one, run `tacit ws show <name>` first.", active);
+
+        Section(block, "Memory", null, [
+            "- Verify what files, commands or tools can show before acting on it.",
+            "- When the user corrects you, ask once whether to keep it as a rule, then `tacit rules add`. When a piece of work pauses, update its workstream. Keep decisions, lessons and references worth reusing as pages. When the user says to remember something, write it right away.",
+            $"- Read: `tacit search <query>`, `tacit ws show <name>`, `tacit rules show <domain> --client {client}`. Run `tacit guide` before writing, or when unsure how.",
+        ]);
+        block.Append(ResidentBlock.EndMarker);
+        return block.ToString();
+    }
+
+    // A rule that spans lines (an indented code block) keeps its lines under the bullet.
+    private static string Item(string text) => "- " + text.Replace("\n", "\n  ", StringComparison.Ordinal);
+
+    private static void Section(StringBuilder block, string title, string? guidance, IEnumerable<string> lines)
+    {
+        block.Append('\n').Append("## ").Append(title).Append('\n');
+        if (guidance is not null)
+            block.Append(guidance).Append('\n');
+        foreach (var line in lines)
+            block.Append(line).Append('\n');
+    }
+}
+
+/// <summary>
+/// Renders the managed block into each client's context file from memory/persona.md and memory/workstreams/. A file is
+/// written only when its block changes; text outside the block is kept byte for byte, and a missing file is created.
+/// </summary>
+internal sealed class ContextInjector(string memoryPath, string machine, string? description, IReadOnlyList<ContextClient> clients)
+{
+    /// <summary>
+    /// Renders every client's block; returns the context files that changed. While persona.md or a workstream is not
+    /// valid UTF-8, the blocks are left as they are rather than rendered without it.
+    /// </summary>
+    public IReadOnlyList<string> Refresh()
+    {
+        if (Read(Path.Combine(memoryPath, "persona.md")) is not { } personaText)
+            return [];
+        var persona = PersonaText.Parse(personaText);
+        var directory = Path.Combine(memoryPath, "workstreams");
+        var workstreams = new List<(string Slug, WorkstreamText Text)>();
+        foreach (var path in Directory.Exists(directory) ? Directory.EnumerateFiles(directory, "*.md") : [])
+        {
+            var slug = Path.GetFileNameWithoutExtension(path);
+            if (!Markdown.IsSlug(slug))
+                continue;
+            if (Read(path) is not { } text)
+                return [];
+            workstreams.Add((slug, WorkstreamText.Parse(text)));
+        }
+
+        var changed = new List<string>();
+        foreach (var client in clients)
+        {
+            var block = ManagedBlock.Render(machine, description, client.Name, persona, workstreams);
+            if (!File.Exists(client.ContextFile))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(client.ContextFile))!);
+                TextFile.Write(client.ContextFile, "", hasBom: false);
+            }
+
+            if (ContextFile.Put(client.ContextFile, block, MemoryLanguage.En))
+                changed.Add(client.ContextFile);
+        }
+
+        return changed;
+    }
+
+    // "" for a file not written yet, null for one that is not valid UTF-8.
+    private static string? Read(string path) => !File.Exists(path) ? "" : TextFile.Read(path)?.Text;
+}
