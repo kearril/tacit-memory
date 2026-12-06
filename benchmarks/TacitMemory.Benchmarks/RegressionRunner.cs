@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using TacitMemory.Core.Documents;
 using TacitMemory.Core.Search;
+using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
 namespace TacitMemory.Benchmarks;
@@ -10,8 +11,8 @@ namespace TacitMemory.Benchmarks;
 internal sealed record RegressionOptions(
     string CorpusDir,
     string DatasetsDir,
-    ModelEndpoint? Embedding,
-    ModelEndpoint? Decision,
+    ModelEndpoint Embedding,
+    ModelEndpoint Decision,
     string CacheDir,
     bool NoCache,
     IReadOnlyList<double> AbstainThresholds,
@@ -58,29 +59,31 @@ internal static class RegressionRunner
 
     public static async Task<int> RunAsync(RegressionOptions options, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        if (options.Embedding is null || options.Decision is null)
-        {
-            error.WriteLine("regress needs the embedding and decision endpoints (--from-config and/or explicit flags).");
-            return 1;
-        }
         if (options.Datasets.Except([Own, LongMemEval], StringComparer.OrdinalIgnoreCase).ToList() is [_, ..] unknown)
         {
             error.WriteLine($"Unknown dataset: {string.Join(", ", unknown)}. regress runs {Own} and {LongMemEval}.");
             return 1;
         }
+        RegressionReport? baseline = null;
+        if (options.BaselinePath is { } baselinePath)
+        {
+            try
+            {
+                baseline = JsonSerializer.Deserialize<RegressionReport>(File.ReadAllText(baselinePath), BenchmarkStats.JsonOptions);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+            {
+                error.WriteLine($"The baseline {baselinePath} cannot be read as a regress report: {e.Message}");
+                return 1;
+            }
+        }
 
-        using var models = new BenchmarkModelClient(options.Embedding, options.Decision, options.CacheDir, options.NoCache);
-        Embed embed = async (texts, ct) => await models.EmbedAllAsync(texts, ct);
-        Decide decide = async (state, instructions, choices, ct) =>
-            (await models.AskDecisionAsync(state, new Dictionary<string, (string, IReadOnlyDictionary<string, string>)> { ["q"] = (instructions, choices) }, ct)).Answers["q"];
-
-        var datasets = new List<DatasetReport>();
+        var runs = new List<(string Name, IReadOnlyList<RegressionQuery> Queries, bool Shared, Action<RegressionQuery, string> Fill)>();
         if (options.Datasets.Contains(Own))
         {
             if (Corpus(options.CorpusDir, error) is not { } queries)
                 return 1;
-            output.WriteLine($"=== {Own}: {queries.Count} queries over {options.CorpusDir} ===");
-            datasets.Add(await RunDatasetAsync(Own, options, queries, (_, root) => CopyCorpus(options.CorpusDir, root), embed, decide, output, cancellationToken));
+            runs.Add((Own, queries, true, (_, root) => CopyCorpus(options.CorpusDir, root)));
         }
         if (options.Datasets.Contains(LongMemEval))
         {
@@ -90,17 +93,43 @@ internal static class RegressionRunner
                 error.WriteLine($"LongMemEval-S sample not found: {path}");
                 return 1;
             }
-            var questions = LongMemEvalQuestions(path);
-            output.WriteLine($"=== {LongMemEval}: {questions.Count} questions, each over its own haystack ===");
-            datasets.Add(await RunDatasetAsync(
-                LongMemEval, options, questions.Select(question => question.Query).ToList(),
-                (query, root) => WriteHaystack(questions.First(question => question.Query.Id == query.Id), root), embed, decide, output, cancellationToken));
+            var (questions, skipped) = LongMemEvalQuestions(path);
+            foreach (var reason in skipped)
+                error.WriteLine("Skipped " + reason);
+            var byId = questions.ToDictionary(question => question.Query.Id, StringComparer.Ordinal);
+            runs.Add((LongMemEval, questions.Select(question => question.Query).ToList(), false, (query, root) => WriteHaystack(byId[query.Id], root)));
+        }
+
+        using var models = new BenchmarkModelClient(options.Embedding, options.Decision, options.CacheDir, options.NoCache);
+        // Like the service's adapters, a failed call answers null and the search notes that it ran without the model.
+        Embed embed = async (texts, ct) => await Answered(() => models.EmbedAsync(texts, ct));
+        Decide decide = async (state, instructions, choices, ct) => await Answered(() => models.ChooseAsync(state, instructions, choices, ct));
+        async Task<T?> Answered<T>(Func<Task<T>> call) where T : class
+        {
+            try
+            {
+                return await call();
+            }
+            catch (InvalidOperationException e)
+            {
+                error.WriteLine("Model call failed: " + e.Message);
+                return null;
+            }
+        }
+
+        var datasets = new List<DatasetReport>();
+        foreach (var (name, queries, shared, fill) in runs)
+        {
+            output.WriteLine($"=== {name}: {queries.Count} queries{(shared ? "" : ", each over its own haystack")} ===");
+            datasets.Add(await RunDatasetAsync(name, options, queries, shared, fill, embed, decide, output, cancellationToken));
         }
 
         var report = new RegressionReport(DateTimeOffset.UtcNow, options.Embedding.Model, options.Decision.Model, datasets);
         foreach (var dataset in datasets)
-            Print(output, dataset, Baseline(options.BaselinePath, dataset.Dataset));
+            Print(output, dataset, baseline?.Datasets.FirstOrDefault(old => old.Dataset == dataset.Dataset)?.Thresholds.ToDictionary(old => old.Abstain, old => old.Overall));
         output.WriteLine($"Model cache: embedding hit={models.EmbeddingHits} miss={models.EmbeddingMisses}; decision hit={models.DecisionHits} miss={models.DecisionMisses}");
+        if (models.DecisionMisses > 0)
+            output.WriteLine($"Decision calls made: average {models.DecisionMilliseconds / models.DecisionMisses:F0} ms (spec stop condition: above 2500 ms on average).");
 
         var savePath = options.SavePath ?? Path.Combine(BenchmarkPaths.DefaultResultsDir(), "regress-last.json");
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(savePath))!);
@@ -110,34 +139,36 @@ internal static class RegressionRunner
     }
 
     /// <summary>
-    /// Searches every query once per threshold. A query names the corpus it is searched in through
-    /// <paramref name="fill"/>: the built-in corpus is one index for all queries, LongMemEval one per question.
+    /// Searches every query once per threshold. <paramref name="fill"/> writes the corpus a query is searched in: once
+    /// for all queries when <paramref name="shared"/>, as for the built-in corpus, else once per query, as for
+    /// LongMemEval's haystacks.
     /// </summary>
     private static async Task<DatasetReport> RunDatasetAsync(
         string name,
         RegressionOptions options,
         IReadOnlyList<RegressionQuery> queries,
+        bool shared,
         Action<RegressionQuery, string> fill,
         Embed embed,
         Decide decide,
         TextWriter output,
         CancellationToken cancellationToken)
     {
-        var shared = name == Own;
         var outcomes = options.AbstainThresholds.ToDictionary(threshold => threshold, _ => new List<QueryOutcome>());
         var root = Path.Combine(Path.GetTempPath(), "tacit-bench-regress-" + Guid.NewGuid().ToString("N")[..8]);
+        SearchIndex? index = null;
         try
         {
-            SearchIndex? index = null;
             for (var i = 0; i < queries.Count; i++)
             {
                 var query = queries[i];
                 if (index is null || !shared)
                 {
                     index?.Dispose();
+                    index = null;
                     BenchmarkPaths.TryDeleteDirectory(root);
                     fill(query, root);
-                    index = new SearchIndex(Path.Combine(root, "cache", "index.db"), Path.Combine(root, "memory"), Path.Combine(root, "raw"), options.Embedding!.Model);
+                    index = new SearchIndex(Path.Combine(root, "cache", "index.db"), Path.Combine(root, "memory"), Path.Combine(root, "raw"), options.Embedding.Model);
                     index.SyncAll();
                     await index.FillVectorsAsync((texts, ct) => embed(texts, ct), cancellationToken, batch: 128);
                 }
@@ -152,10 +183,10 @@ internal static class RegressionRunner
                 if ((i + 1) % 10 == 0 || i + 1 == queries.Count)
                     output.WriteLine($"  searched {i + 1}/{queries.Count}");
             }
-            index?.Dispose();
         }
         finally
         {
+            index?.Dispose();
             BenchmarkPaths.TryDeleteDirectory(root);
         }
 
@@ -193,7 +224,7 @@ internal static class RegressionRunner
             negatives.Count == 0 ? 0 : negatives.Average(outcome => outcome.Returned.Count == 0 ? 1 : 0));
     }
 
-    /// <summary>The corpus queries, or null with the reason on <paramref name="error"/> when a page or query is not valid v2.</summary>
+    /// <summary>The corpus queries, or null with the reasons on <paramref name="error"/> when a page or query is not valid v2.</summary>
     internal static IReadOnlyList<RegressionQuery>? Corpus(string corpusDir, TextWriter error)
     {
         var problems = new List<string>();
@@ -203,51 +234,37 @@ internal static class RegressionRunner
         foreach (var page in pages)
             foreach (var problem in PageText.Parse(File.ReadAllText(page)).Problems)
                 problems.Add($"{Path.GetFileName(page)}: {problem.Location}: {problem.Description}");
-        var slugs = pages.Select(Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.Ordinal);
+        var slugs = pages.Select(page => Path.GetFileNameWithoutExtension(page)).ToHashSet(StringComparer.Ordinal);
+        // The index takes raw/<machine>/<client>/<YYYY-MM>/<session>.jsonl only, so a transcript elsewhere is never found.
         var raws = Directory.Exists(Path.Combine(corpusDir, "raw"))
             ? Directory.EnumerateFiles(Path.Combine(corpusDir, "raw"), "*.jsonl", SearchOption.AllDirectories)
                 .Select(file => Path.GetRelativePath(Path.Combine(corpusDir, "raw"), file).Replace('\\', '/')[..^".jsonl".Length])
+                .Where(id => id.Count(c => c == '/') == 3)
                 .ToHashSet(StringComparer.Ordinal)
             : [];
 
         var queries = new List<RegressionQuery>();
-        var yaml = new YamlStream();
-        using (var reader = new StreamReader(Path.Combine(corpusDir, "queries.yaml")))
-            yaml.Load(reader);
-        var root = (YamlMappingNode)yaml.Documents[0].RootNode;
-        foreach (var node in ((YamlSequenceNode)root.Children[new YamlScalarNode("queries")]).Children.Cast<YamlMappingNode>())
+        try
         {
-            string? Scalar(string key) => node.Children.TryGetValue(new YamlScalarNode(key), out var value) ? ((YamlScalarNode)value).Value : null;
-            var id = Scalar("id") ?? "?";
-            var targets = new List<string>();
-            if (node.Children.TryGetValue(new YamlScalarNode("targets"), out var list))
+            var yaml = new YamlStream();
+            using (var reader = new StreamReader(Path.Combine(corpusDir, "queries.yaml")))
+                yaml.Load(reader);
+            if (yaml.Documents is not [{ RootNode: YamlMappingNode root }] || !root.Children.TryGetValue(new YamlScalarNode("queries"), out var list) || list is not YamlSequenceNode items)
+                throw new InvalidDataException("queries.yaml must be a mapping with a queries list.");
+            foreach (var item in items)
             {
-                foreach (var target in ((YamlSequenceNode)list).Children.Cast<YamlMappingNode>().SelectMany(target => target.Children))
-                {
-                    var (kind, name) = (((YamlScalarNode)target.Key).Value, ((YamlScalarNode)target.Value).Value ?? "");
-                    if (kind == "page" ? !slugs.Contains(name) : kind != "raw" || !raws.Contains(name))
-                        problems.Add($"queries.yaml {id}: target {kind}: {name} is not in the corpus.");
-                    targets.Add(name);
-                }
-            }
-            var negative = Scalar("negative") == "true";
-            if (negative == targets.Count > 0)
-                problems.Add($"queries.yaml {id}: a negative query has no targets, a positive one has some.");
-            var scope = Scalar("scope") switch
-            {
-                null => SearchScope.All,
-                "pages" => SearchScope.Pages,
-                "raw" => SearchScope.Raw,
-                var other => Unknown(other),
-            };
-            queries.Add(new RegressionQuery(id, Scalar("category") ?? "uncategorized", Scalar("query") ?? "", scope, Scalar("tag"), targets));
-
-            SearchScope Unknown(string other)
-            {
-                problems.Add($"queries.yaml {id}: scope {other} is not pages or raw.");
-                return SearchScope.All;
+                if (item is not YamlMappingNode node)
+                    throw new InvalidDataException($"queries.yaml line {item.Start.Line}: a query must be a mapping.");
+                if (Query(node, slugs, raws, problems) is { } query)
+                    queries.Add(query);
             }
         }
+        catch (Exception e) when (e is IOException or YamlException or InvalidDataException)
+        {
+            problems.Add(e.Message);
+        }
+        foreach (var id in queries.GroupBy(query => query.Id).Where(group => group.Count() > 1).Select(group => group.Key))
+            problems.Add($"queries.yaml {id}: the id is used more than once.");
 
         if (problems.Count == 0)
             return queries;
@@ -255,6 +272,49 @@ internal static class RegressionRunner
         foreach (var problem in problems)
             error.WriteLine("  " + problem);
         return null;
+    }
+
+    private static RegressionQuery? Query(YamlMappingNode node, HashSet<string> slugs, HashSet<string> raws, List<string> problems)
+    {
+        var count = problems.Count;
+        string? Scalar(string key) => node.Children.TryGetValue(new YamlScalarNode(key), out var value) ? (value as YamlScalarNode)?.Value : null;
+        var id = Scalar("id") ?? $"line {node.Start.Line}";
+        void Problem(string text) => problems.Add($"queries.yaml {id}: {text}");
+
+        var targets = new List<string>();
+        if (node.Children.TryGetValue(new YamlScalarNode("targets"), out var list))
+        {
+            foreach (var target in (list as YamlSequenceNode)?.Children ?? [])
+            {
+                if (target is not YamlMappingNode { Children: [var (key, value)] } || key is not YamlScalarNode { Value: "page" or "raw" } kind || value is not YamlScalarNode { Value: { } name })
+                {
+                    Problem("each target is one page: <slug> or raw: <id>.");
+                    continue;
+                }
+                if (!(kind.Value == "page" ? slugs : raws).Contains(name))
+                    Problem($"target {kind.Value}: {name} is not in the corpus.");
+                targets.Add(name);
+            }
+        }
+        if ((Scalar("negative") == "true") == targets.Count > 0)
+            Problem("a negative query has no targets, a positive one has some.");
+        var scope = Scalar("scope") switch
+        {
+            null => SearchScope.All,
+            "pages" => SearchScope.Pages,
+            "raw" => SearchScope.Raw,
+            var other => Unknown(other),
+        };
+        var query = new RegressionQuery(id, Scalar("category") ?? "uncategorized", Scalar("query") ?? "", scope, Scalar("tag"), targets);
+        if (new MemoryQuery(query.Query, query.Scope, query.Tag).Problem is { } invalid)
+            Problem(invalid);
+        return problems.Count == count ? query : null;
+
+        SearchScope Unknown(string other)
+        {
+            Problem($"scope {other} is not pages or raw.");
+            return SearchScope.All;
+        }
     }
 
     private static void CopyCorpus(string corpusDir, string root)
@@ -281,52 +341,67 @@ internal static class RegressionRunner
     /// <summary>
     /// The LongMemEval-S questions with their haystacks as transcripts: each session becomes
     /// raw/lme/user/&lt;YYYY-MM&gt;/&lt;session&gt;.jsonl, and the answer sessions are the targets. Abstention questions
-    /// are the negative ones.
+    /// are the negative ones. A question whose haystack cannot be written faithfully is skipped, with the reason.
     /// </summary>
-    internal static IReadOnlyList<Haystack> LongMemEvalQuestions(string path)
+    internal static (IReadOnlyList<Haystack> Questions, IReadOnlyList<string> Skipped) LongMemEvalQuestions(string path)
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         var questions = new List<Haystack>();
+        var skipped = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in doc.RootElement.EnumerateArray())
         {
+            var questionId = item.GetProperty("question_id").GetString()!;
             var abstention = item.GetProperty("is_abstention").GetBoolean();
             var ids = item.GetProperty("haystack_session_ids").EnumerateArray().Select(e => Safe(e.GetString()!)).ToList();
             var months = item.GetProperty("haystack_dates").EnumerateArray().Select(e => Month(e.GetString()!)).ToList();
             var sessions = item.GetProperty("haystack_sessions").EnumerateArray()
-                .Select((session, i) => (ids[i], months[i], (IReadOnlyList<(string, string)>)session.EnumerateArray()
+                .Select((session, i) => (ids[i], months[i] ?? "", (IReadOnlyList<(string, string)>)session.EnumerateArray()
                     .Select(turn => (turn.GetProperty("role").GetString() ?? "user", turn.GetProperty("content").GetString() ?? ""))
                     .Where(turn => turn.Item2.Trim().Length > 0)
                     .ToList()))
                 .ToList();
-            var monthOf = ids.Zip(months).GroupBy(pair => pair.First).ToDictionary(group => group.Key, group => group.First().Second, StringComparer.Ordinal);
-            var targets = abstention
-                ? []
-                : item.GetProperty("answer_session_ids").EnumerateArray().Select(e => Safe(e.GetString()!)).Where(monthOf.ContainsKey)
-                    .Select(id => $"lme/user/{monthOf[id]}/{id}").Distinct().ToList();
+            var answers = abstention ? [] : item.GetProperty("answer_session_ids").EnumerateArray().Select(e => Safe(e.GetString()!)).Distinct().ToList();
+
+            string? reason =
+                !seen.Add(questionId) ? "the question id is used more than once"
+                : ids.Count != ids.Distinct().Count() ? "two haystack sessions have the same id (after replacing characters a file name cannot hold)"
+                : months.Contains(null) ? "a haystack date is not yyyy/MM/dd"
+                : !abstention && answers.Count == 0 ? "a positive question names no answer session"
+                : answers.FirstOrDefault(answer => sessions.All(session => session.Item1 != answer || session.Item3.Count == 0)) is { } lost
+                    ? $"the answer session {lost} is not in the haystack or has no text"
+                : null;
+            if (reason is not null)
+            {
+                skipped.Add($"{questionId}: {reason}.");
+                continue;
+            }
+
+            var monthOf = sessions.ToDictionary(session => session.Item1, session => session.Item2, StringComparer.Ordinal);
             var query = new RegressionQuery(
-                item.GetProperty("question_id").GetString()!,
+                questionId,
                 abstention ? "abstention" : item.GetProperty("question_type").GetString() ?? "unknown",
                 item.GetProperty("question").GetString()!,
                 SearchScope.Raw,
                 null,
-                targets);
+                answers.Select(id => $"lme/user/{monthOf[id]}/{id}").ToList());
             questions.Add(new Haystack(query, sessions));
         }
-        return questions;
+        return (questions, skipped);
 
         static string Safe(string id) => string.Concat(id.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
     }
 
-    /// <summary>The month of a LongMemEval date such as "2023/05/20 (Sat) 02:21".</summary>
-    internal static string Month(string date) =>
+    /// <summary>The month of a LongMemEval date such as "2023/05/20 (Sat) 02:21", or null when it is not one.</summary>
+    internal static string? Month(string date) =>
         date.Length >= 10 && DateOnly.TryParseExact(date[..10], "yyyy/MM/dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
             ? day.ToString("yyyy-MM", CultureInfo.InvariantCulture)
-            : "0000-00";
+            : null;
 
     private static void WriteHaystack(Haystack haystack, string root)
     {
         Directory.CreateDirectory(Path.Combine(root, "memory", "pages"));
-        foreach (var (id, month, turns) in haystack.Sessions)
+        foreach (var (id, month, turns) in haystack.Sessions.Where(session => session.Turns.Count > 0))
         {
             var folder = Path.Combine(root, "raw", "lme", "user", month);
             Directory.CreateDirectory(folder);
@@ -335,14 +410,6 @@ internal static class RegressionRunner
                 lines.Append(JsonSerializer.Serialize(new Dictionary<string, string> { ["ts"] = $"{month}-01T00:00:00Z", ["role"] = role, ["text"] = text.Trim() })).Append('\n');
             File.WriteAllText(Path.Combine(folder, id + ".jsonl"), lines.ToString(), new UTF8Encoding(false));
         }
-    }
-
-    private static Dictionary<double, RegressionMetrics>? Baseline(string? path, string dataset)
-    {
-        if (path is null || !File.Exists(path))
-            return null;
-        var baseline = JsonSerializer.Deserialize<RegressionReport>(File.ReadAllText(path), BenchmarkStats.JsonOptions);
-        return baseline?.Datasets.FirstOrDefault(report => report.Dataset == dataset)?.Thresholds.ToDictionary(report => report.Abstain, report => report.Overall);
     }
 
     private static void Print(TextWriter output, DatasetReport dataset, Dictionary<double, RegressionMetrics>? baseline)

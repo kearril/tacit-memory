@@ -262,7 +262,7 @@ Reference measurements on Apple Silicon (Release build, `1024`-dim vectors, excl
 | 2,000 | 95.6 ms | 5.4 ms | 0.23 ms | 1.60 ms / 33.2 KB | 2.64 ms |
 | 10,000 | 544.5 ms | 34.6 ms | 0.74 ms | 7.66 ms / 33.4 KB | 9.95 ms |
 
-The repository ships a reproducible benchmark suite (`benchmarks/TacitMemory.Benchmarks`) with both `perf` and `recall` modes—including a built-in 38-page / 92-query de-personalized corpus and local model response cache—so you can benchmark embedding/reranker models or your own private corpus. With local `Qwen3-Embedding-0.6B` + `Qwen3-Reranker-0.6B` under default settings, the 92-query suite achieves **100.0% Recall@5**, **93.3% Hit@1**, **100.0% All@5**, **0.967 MRR**, and **52.9% negative abstention**. See [`docs/benchmarks.md`](docs/benchmarks.md) for usage and category breakdowns.
+The repository ships a reproducible benchmark suite (`benchmarks/TacitMemory.Benchmarks`): `perf` measures index and search latency on synthetic corpora, and `regress` runs the v2 search with your embedding and decision models on a built-in 38-page / 92-query de-personalized corpus and on LongMemEval-S, with a local model response cache. v2 baselines are not measured yet. See [`docs/benchmarks.md`](docs/benchmarks.md) for usage and categories.
 
 ## Documentation
 

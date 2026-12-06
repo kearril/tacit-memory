@@ -103,7 +103,28 @@ public sealed class RegressionTests : IDisposable
         var corpus = Path.Combine(_root, "corpus");
         Directory.CreateDirectory(Path.Combine(corpus, "pages"));
         await File.WriteAllTextAsync(Path.Combine(corpus, "pages", "old.md"), "---\ntitle: Old\ntype: incident\naliases: [a]\n---\nBody\n");
-        await File.WriteAllTextAsync(Path.Combine(corpus, "queries.yaml"), "queries:\n  - id: q1\n    category: c\n    query: old\n    negative: false\n    targets:\n      - page: missing\n");
+        await File.WriteAllTextAsync(Path.Combine(corpus, "queries.yaml"), """
+            queries:
+              - id: q1
+                category: c
+                query: old
+                negative: false
+                targets:
+                  - page: missing
+              - id: q2
+                query: old
+                negative: false
+                targets:
+                  - [old]
+              - id: q3
+                query: old
+                scope: raw
+                tag: my-app
+                negative: true
+              - id: q3
+                query: older
+                negative: true
+            """);
         var stderr = new StringWriter();
 
         var exit = await BenchmarkApp.RunAsync(Args("--datasets", "own", "--corpus", corpus), new StringWriter(), stderr);
@@ -112,19 +133,79 @@ public sealed class RegressionTests : IDisposable
         Assert.Contains("old.md", stderr.ToString(), StringComparison.Ordinal);
         Assert.Contains("aliases", stderr.ToString(), StringComparison.Ordinal);
         Assert.Contains("target page: missing is not in the corpus", stderr.ToString(), StringComparison.Ordinal);
+        Assert.Contains("q2: each target is one page: <slug> or raw: <id>.", stderr.ToString(), StringComparison.Ordinal);
+        Assert.Contains("q3: Tag and type filter pages", stderr.ToString(), StringComparison.Ordinal);
         Assert.False(File.Exists(Path.Combine(_root, "report.json")));
     }
 
     [Fact]
-    public async Task An_unknown_dataset_or_threshold_is_refused()
+    public async Task Bad_options_are_refused_before_any_search()
     {
         var stderr = new StringWriter();
 
         Assert.Equal(1, await BenchmarkApp.RunAsync(Args("--datasets", "t2"), new StringWriter(), stderr));
         Assert.Equal(1, await BenchmarkApp.RunAsync(Args("--abstain", "1.5"), new StringWriter(), stderr));
+        Assert.Equal(1, await BenchmarkApp.RunAsync(Args("--abstain", ","), new StringWriter(), stderr));
+        Assert.Equal(1, await BenchmarkApp.RunAsync(Args("--baseline", Path.Combine(_root, "missing.json")), new StringWriter(), stderr));
+        Assert.Equal(1, await BenchmarkApp.RunAsync(["regress", "--decision-url", _models.DecisionUrl.ToString()], new StringWriter(), stderr));
 
-        Assert.Contains("Unknown dataset: t2", stderr.ToString(), StringComparison.Ordinal);
-        Assert.Contains("Invalid abstain threshold: 1.5", stderr.ToString(), StringComparison.Ordinal);
+        var text = stderr.ToString();
+        Assert.Contains("Unknown dataset: t2", text, StringComparison.Ordinal);
+        Assert.Contains("Invalid abstain threshold: 1.5", text, StringComparison.Ordinal);
+        Assert.Contains("Give at least one abstain threshold.", text, StringComparison.Ordinal);
+        Assert.Contains("missing.json cannot be read", text, StringComparison.Ordinal);
+        Assert.Contains("regress needs the embedding and decision endpoints", text, StringComparison.Ordinal);
+        Assert.Equal(0, _models.EmbeddingCalls);
+    }
+
+    [Fact]
+    public async Task A_failed_model_call_is_reported_and_the_search_goes_on_without_it()
+    {
+        var stderr = new StringWriter();
+
+        // Nothing answers there but a 404, which is not retried.
+        var exit = await BenchmarkApp.RunAsync(
+            Args("--datasets", "own", "--abstain", "0.8,0.8", "--decision-url", new Uri(_models.DecisionUrl, "/missing").ToString()), new StringWriter(), stderr);
+
+        Assert.Equal(0, exit);
+        Assert.Contains("Model call failed:", stderr.ToString(), StringComparison.Ordinal);
+        var thresholds = (await ReportAsync())["datasets"]![0]!["thresholds"]!.AsArray();
+        Assert.Single(thresholds);
+        Assert.All(thresholds[0]!["queries"]!.AsArray(), query => Assert.Contains("Note: unranked (decision model unavailable).", query!["notes"]!.AsArray().Select(note => note!.GetValue<string>())));
+    }
+
+    [Fact]
+    public async Task A_longmemeval_question_that_cannot_be_written_faithfully_is_skipped_with_its_reason()
+    {
+        var path = Path.Combine(_root, "lme.json");
+        await File.WriteAllTextAsync(path, """
+            [
+              {"question_id": "q1", "question_type": "t", "question": "Where?", "is_abstention": false, "answer_session_ids": ["gone"],
+               "haystack_session_ids": ["s1"], "haystack_dates": ["2023/04/02 (Sun) 10:00"],
+               "haystack_sessions": [[{"role": "user", "content": "Hello."}]]},
+              {"question_id": "q2", "question_type": "t", "question": "When?", "is_abstention": false, "answer_session_ids": ["s/1"],
+               "haystack_session_ids": ["s/1", "s_1"], "haystack_dates": ["2023/04/02 (Sun) 10:00", "2023/04/03 (Mon) 10:00"],
+               "haystack_sessions": [[{"role": "user", "content": "A."}], [{"role": "user", "content": "B."}]]},
+              {"question_id": "q3", "question_type": "t", "question": "Who?", "is_abstention": false, "answer_session_ids": ["s1"],
+               "haystack_session_ids": ["s1"], "haystack_dates": ["someday"],
+               "haystack_sessions": [[{"role": "user", "content": "C."}]]},
+              {"question_id": "q4", "question_type": "t", "question": "What?", "is_abstention": false, "answer_session_ids": ["s1"],
+               "haystack_session_ids": ["s1"], "haystack_dates": ["2023/04/02 (Sun) 10:00"],
+               "haystack_sessions": [[{"role": "user", "content": "D."}]]}
+            ]
+            """);
+
+        var (questions, skipped) = RegressionRunner.LongMemEvalQuestions(path);
+
+        Assert.Equal(["q4"], questions.Select(question => question.Query.Id));
+        Assert.Equal(["lme/user/2023-04/s1"], questions[0].Query.Targets);
+        Assert.Equal(
+            [
+                "q1: the answer session gone is not in the haystack or has no text.",
+                "q2: two haystack sessions have the same id (after replacing characters a file name cannot hold).",
+                "q3: a haystack date is not yyyy/MM/dd.",
+            ],
+            skipped);
     }
 
     [Fact]

@@ -71,8 +71,11 @@ public static class BenchmarkApp
         {
             if (!double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out var threshold) || threshold is <= 0 or > 1)
                 return Fail(error, $"Invalid abstain threshold: {part}");
-            thresholds.Add(threshold);
+            if (!thresholds.Contains(threshold))
+                thresholds.Add(threshold);
         }
+        if (thresholds.Count == 0)
+            return Fail(error, "Give at least one abstain threshold.");
 
         ModelEndpoint? embedding = null;
         ModelEndpoint? decision = null;
@@ -84,11 +87,16 @@ public static class BenchmarkApp
             (embedding, decision) = loaded.Value;
         }
 
+        embedding = ApplyExplicitOverrides(embedding, flags, "embedding");
+        decision = ApplyExplicitOverrides(decision, flags, "decision");
+        if (embedding is null || decision is null)
+            return Fail(error, "regress needs the embedding and decision endpoints (--from-config and/or explicit flags).");
+
         var runOptions = new RegressionOptions(
             CorpusDir: flags.GetValueOrDefault("--corpus") ?? BenchmarkPaths.DefaultCorpusDir(),
             DatasetsDir: flags.GetValueOrDefault("--datasets-dir") ?? Path.Combine(cacheDir, "datasets"),
-            Embedding: ApplyExplicitOverrides(embedding, flags, "embedding"),
-            Decision: ApplyExplicitOverrides(decision, flags, "decision"),
+            Embedding: embedding,
+            Decision: decision,
             CacheDir: cacheDir,
             NoCache: flags.ContainsKey("--no-cache"),
             AbstainThresholds: thresholds,
