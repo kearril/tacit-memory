@@ -200,4 +200,78 @@ public sealed class TacitServiceTests : IAsyncDisposable
 
         Assert.Equal("manual: persona.md", Remote("memory", "log", "-1", "--format=%s").Trim());
     }
+
+    private void WriteSession(string name, string text)
+    {
+        var session = Path.Combine(Sessions, "my-app", name + ".jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(session)!);
+        File.WriteAllText(session, $$$"""{"type":"user","timestamp":"2026-10-30T09:00:00Z","message":{"role":"user","content":"{{{text}}}"}}""" + "\n");
+        File.SetLastWriteTimeUtc(session, _home.Clock.GetUtcNow().UtcDateTime.AddMinutes(-10));
+    }
+
+    [Fact]
+    public async Task Start_captures_sessions_already_on_disk()
+    {
+        WriteSession("s1", "Why does the cache miss?");
+
+        var service = Start("box-a");
+        await service.IdleAsync();
+
+        Assert.NotEmpty(service.Index.Search(Layers.Raw, "cache miss", null, new SearchFilter()));
+    }
+
+    [Fact]
+    public async Task Transcripts_pulled_before_a_scan_are_indexed()
+    {
+        WriteSession("s1", "Why does the cache miss?");
+        var b = Start("box-b");
+        await b.IdleAsync();
+        File.Delete(Path.Combine(Sessions, "my-app", "s1.jsonl"));
+        var a = Start("box-a");
+        await a.IdleAsync();
+        // B pushed first, so A's start pulled it already.
+        Assert.NotEmpty(a.Index.Search(Layers.Raw, "cache miss", null, new SearchFilter()));
+
+        WriteSession("s2", "Where is the queue config?");
+        await b.ScanAsync(dryRun: false, CancellationToken.None);
+        await b.IdleAsync();
+        File.Delete(Path.Combine(Sessions, "my-app", "s2.jsonl"));
+
+        await a.ScanAsync(dryRun: false, CancellationToken.None);
+        await a.IdleAsync();
+
+        Assert.NotEmpty(a.Index.Search(Layers.Raw, "queue config", null, new SearchFilter()));
+    }
+
+    [Fact]
+    public async Task Pages_pulled_before_a_refused_write_are_indexed()
+    {
+        var a = Start("box-a");
+        var b = Start("box-b");
+        await a.Writes.NewPageAsync(new Writing.PageInput("cache", "Cache", "decision", "Use Valkey.\n", Force: true), CancellationToken.None);
+        await a.IdleAsync();
+        await b.IdleAsync();
+
+        var refused = await b.Writes.NewPageAsync(new Writing.PageInput("cache", "Cache", "decision", "Use Redis.\n", Force: true), CancellationToken.None);
+        await b.IdleAsync();
+
+        Assert.Equal(Writing.WriteStatus.Refused, refused.Status);
+        Assert.Single(b.Index.Pages(["cache"]));
+    }
+
+    [Fact]
+    public async Task Editor_leftovers_are_not_committed()
+    {
+        var service = Start("box-a");
+        await service.IdleAsync();
+        var memory = Path.Combine(_home.PathFor("box-a"), "memory");
+        File.WriteAllText(Path.Combine(memory, ".persona.md.swp"), "unsaved");
+        File.WriteAllText(Path.Combine(memory, "persona.md~"), "backup");
+
+        service.OnFileChanged(Path.Combine(memory, ".persona.md.swp"));
+        _home.Clock.Elapse(TacitService.HandEditDelay);
+        await service.IdleAsync();
+
+        Assert.Equal("init", Remote("memory", "log", "-1", "--format=%s").Trim());
+    }
 }

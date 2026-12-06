@@ -45,6 +45,8 @@ internal sealed class TacitService : IAsyncDisposable
     private readonly Background _scan;
     private readonly Background _vectors;
     private readonly TimeProvider _time;
+    private readonly ContextInjector _injector;
+    private readonly TranscriptCollector _collector;
     private FileSystemWatcher? _watcher;
 
     public TacitService(TacitSettings settings, TimeProvider time, ILogger logger, Embed embed, Decide decide)
@@ -52,23 +54,24 @@ internal sealed class TacitService : IAsyncDisposable
         _settings = settings;
         _time = time;
         _logger = logger;
+        _injector = new ContextInjector(settings.MemoryPath, settings.Machine.Name, settings.Machine.Description,
+            settings.Clients.Select(client => new ContextClient(client.Name, client.ContextFile)).ToList());
+        _collector = new TranscriptCollector(settings.RawPath, settings.StatePath, settings.Machine.Name,
+            TimeSpan.FromMinutes(settings.IdleMinutes), time, logger);
+        // Built last of what holds a resource: an argument refused above leaves no open database behind.
         Index = new SearchIndex(settings.IndexPath, settings.MemoryPath, settings.RawPath, settings.Embedding.Model);
         _journal = new WriteJournal(Path.Combine(settings.StatePath, "journal-memory.json"));
-        Memory = new RepoSync("memory", settings.MemoryPath, settings.StatePath, logger, _journal, ReplayAsync);
-        Raw = new RepoSync("raw", settings.RawPath, settings.StatePath, logger);
+        Memory = new RepoSync("memory", settings.MemoryPath, settings.StatePath, logger, _journal, ReplayAsync, OnMemoryPulled);
+        Raw = new RepoSync("raw", settings.RawPath, settings.StatePath, logger, pulled: OnRawPulled);
         Writes = new MemoryWrites(settings.MemoryPath, settings.Machine.Name, time, Index, new Gatekeeper(Index, embed, decide),
             new WriteHooks((write, ct) => Memory.WriteAsync(write, ct), OnCommitted));
         Search = new MemorySearch(Index, embed, decide, settings.AbstainThreshold);
-        Injector = new ContextInjector(settings.MemoryPath, settings.Machine.Name, settings.Machine.Description,
-            settings.Clients.Select(client => new ContextClient(client.Name, client.ContextFile)).ToList());
-        Collector = new TranscriptCollector(settings.RawPath, settings.StatePath, settings.Machine.Name,
-            TimeSpan.FromMinutes(settings.IdleMinutes), time, logger);
 
         _vectors = new Background("Embedding", logger, () => Index.FillVectorsAsync(embed.Invoke, _stopping.Token));
         _memoryChanged = new Background("Refreshing after a change to memory/", logger, OnMemoryChangedAsync);
         _rawChanged = new Background("Indexing raw/", logger, OnRawChangedAsync);
-        _pushMemory = new Background("Syncing memory/", logger, () => SyncOneAsync(Memory, manual: false));
-        _pushRaw = new Background("Syncing raw/", logger, () => SyncOneAsync(Raw, manual: false));
+        _pushMemory = new Background("Syncing memory/", logger, () => Memory.SyncAsync(manual: false, _stopping.Token));
+        _pushRaw = new Background("Syncing raw/", logger, () => Raw.SyncAsync(manual: false, _stopping.Token));
         _handEdits = new Background("Committing hand edits", logger, CommitHandEditsAsync);
         _pull = new Background("Pulling", logger, PullAsync);
         _scan = new Background("Capturing sessions", logger, () => ScanAsync(dryRun: false, _stopping.Token));
@@ -80,10 +83,6 @@ internal sealed class TacitService : IAsyncDisposable
     public MemoryWrites Writes { get; }
 
     public MemorySearch Search { get; }
-
-    public ContextInjector Injector { get; }
-
-    public TranscriptCollector Collector { get; }
 
     public RepoSync Memory { get; }
 
@@ -120,6 +119,9 @@ internal sealed class TacitService : IAsyncDisposable
         Every(_settings.PullMinutes, _pull);
         Every(_settings.ScanMinutes, _scan);
         _pull.Request();
+        // Sessions already on disk are captured now, not a scan period after every start.
+        if (_settings.ScanMinutes > 0)
+            _scan.Request();
     }
 
     /// <summary>Syncs now, as `tacit sync` asks: a pause the user resolved with git is cleared.</summary>
@@ -133,7 +135,7 @@ internal sealed class TacitService : IAsyncDisposable
         };
         var statuses = new List<RepoStatus>();
         foreach (var repo in repos)
-            statuses.Add(await SyncOneAsync(repo, manual: true, cancellationToken));
+            statuses.Add(await repo.SyncAsync(manual: true, cancellationToken));
         return statuses;
     }
 
@@ -145,8 +147,8 @@ internal sealed class TacitService : IAsyncDisposable
             .OfType<TranscriptSource>()
             .ToList();
         if (dryRun)
-            return await Collector.ScanAsync(sources, dryRun: true, cancellationToken);
-        var scan = await Raw.WriteAsync(() => Collector.ScanAsync(sources, dryRun: false, cancellationToken), cancellationToken);
+            return await _collector.ScanAsync(sources, dryRun: true, cancellationToken);
+        var scan = await Raw.WriteAsync(() => _collector.ScanAsync(sources, dryRun: false, cancellationToken), cancellationToken);
         if (scan.Added + scan.Updated > 0)
         {
             _rawChanged.Request();
@@ -198,28 +200,28 @@ internal sealed class TacitService : IAsyncDisposable
 
     private async Task CommitHandEditsAsync()
     {
+        // The index and blocks follow the files on disk; they need not wait for git, nor for git to succeed.
+        _memoryChanged.Request();
         if (await Memory.CommitHandEditsAsync(_stopping.Token))
             _pushMemory.Request();
-        _memoryChanged.Request();
     }
 
     private async Task PullAsync()
     {
-        await SyncOneAsync(Memory, manual: false);
-        await SyncOneAsync(Raw, manual: false);
+        await Memory.SyncAsync(manual: false, _stopping.Token);
+        await Raw.SyncAsync(manual: false, _stopping.Token);
     }
 
-    private Task<RepoStatus> SyncOneAsync(RepoSync repo, bool manual) => SyncOneAsync(repo, manual, _stopping.Token);
-
-    private async Task<RepoStatus> SyncOneAsync(RepoSync repo, bool manual, CancellationToken cancellationToken)
+    // Under the sync lock: a write that follows this pull checks for duplicates against the pages it brought in.
+    private void OnMemoryPulled()
     {
-        var status = await repo.SyncAsync(manual, cancellationToken);
-        if (status.Pulled)
-            (repo == Memory ? _memoryChanged : _rawChanged).Request();
-        return status;
+        Index.SyncLayer(Layers.Page);
+        _memoryChanged.Request();
     }
 
-    // Runs under the write lock: the work it starts runs after the write is done.
+    private void OnRawPulled() => _rawChanged.Request();
+
+    // Runs under the write lock; the push it asks for waits for that lock, so it follows the write.
     private void OnCommitted(WriteOp op, string commit)
     {
         _journal.Add(commit, op);
@@ -229,7 +231,7 @@ internal sealed class TacitService : IAsyncDisposable
 
     private void Refresh()
     {
-        var result = Injector.Refresh();
+        var result = _injector.Refresh();
         foreach (var file in result.Failed)
             _logger.LogWarning("The managed block of {File} was not updated: its markers are broken or it is not UTF-8.", file);
     }

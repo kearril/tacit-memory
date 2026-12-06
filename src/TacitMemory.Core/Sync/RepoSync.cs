@@ -90,6 +90,7 @@ internal sealed class WriteJournal(string path)
 /// of the remote; otherwise the repository is paused until the user resolves it with git and runs `tacit sync`.
 /// A failed fetch or push never fails a write: the commits wait for the next sync. Syncs, hand-edit commits and the
 /// writes given to <see cref="WriteAsync{T}"/> share one lock, so a replay never runs beside a write.
+/// <c>pulled</c> is told, under the lock, whenever a sync brought in commits, whichever sync it was.
 /// </summary>
 internal sealed class RepoSync(
     string name,
@@ -97,7 +98,8 @@ internal sealed class RepoSync(
     string stateDirectory,
     ILogger logger,
     WriteJournal? journal = null,
-    Func<WriteOp, CancellationToken, Task<(WriteResult Result, string? Commit)>>? replay = null)
+    Func<WriteOp, CancellationToken, Task<(WriteResult Result, string? Commit)>>? replay = null,
+    Action? pulled = null)
 {
     /// <summary>Where the commits dropped for a replay stay reachable, so a write that cannot be redone is not lost.</summary>
     public const string ReplayedRef = "refs/tacit/replayed";
@@ -168,6 +170,8 @@ internal sealed class RepoSync(
 
         if (_replayNote is not null)
             _last = _last with { Message = _last.Message is null ? _replayNote : _last.Message + " " + _replayNote };
+        if (_last.Pulled)
+            pulled?.Invoke();
         return _last;
     }
 
@@ -359,7 +363,7 @@ internal sealed class RepoSync(
         }
 
         var committed = false;
-        foreach (var paths in changes.DistinctBy(paths => paths[0]))
+        foreach (var paths in changes.Where(paths => !IsEditorLeftover(paths[0])).DistinctBy(paths => paths[0]))
         {
             await _git.RunAsync(cancellationToken, "add", "--all", "--", paths[0]);
             if ((await _git.TryRunAsync(cancellationToken, ["diff", "--cached", "--quiet", "--", .. paths])).ExitCode == 0)
@@ -368,6 +372,15 @@ internal sealed class RepoSync(
             committed = true;
         }
         return committed;
+    }
+
+    // Swap, backup and lock files editors keep beside a file being edited: never memory, and may hold unsaved text.
+    private static bool IsEditorLeftover(string path)
+    {
+        var file = path[(path.LastIndexOf('/') + 1)..];
+        return file.EndsWith('~') || file.StartsWith(".#", StringComparison.Ordinal) || (file.StartsWith('#') && file.EndsWith('#'))
+            || file is ".DS_Store" or "Thumbs.db"
+            || (file.StartsWith('.') && (file.EndsWith(".swp", StringComparison.Ordinal) || file.EndsWith(".swo", StringComparison.Ordinal) || file.EndsWith(".swx", StringComparison.Ordinal)));
     }
 
     private RepoStatus Paused(string message)
