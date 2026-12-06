@@ -25,7 +25,7 @@ internal sealed record SearchFilter(string? Tag = null, string? Type = null, boo
 /// A chunk found by a search. <see cref="Source"/> is a page slug or a transcript id
 /// (&lt;machine&gt;/&lt;client&gt;/&lt;YYYY-MM&gt;/&lt;session&gt;).
 /// </summary>
-internal sealed record ChunkHit(long Id, string Layer, string Source, string Text, int? LineFrom, int? LineTo, double Rrf);
+internal sealed record ChunkHit(string Source, int Ordinal, string Text, int? LineFrom, int? LineTo, double Rrf);
 
 internal sealed record PageLink(string From, string To, string Kind);
 
@@ -88,8 +88,10 @@ internal sealed class SearchIndex : IDisposable
 
         lock (_gate)
         {
-            foreach (var gone in _connection.Query<string>("SELECT id FROM sources").Where(id => !seen.Contains(id)).ToList())
-                Remove(gone, null);
+            // A source written while this scan ran is not in seen but is on disk: keep it.
+            foreach (var (id, layer) in _connection.Query<(string, string)>("SELECT id, layer FROM sources").Where(row => !seen.Contains(row.Item1)).ToList())
+                if (!File.Exists(PathOf(id, layer)))
+                    Remove(id, null);
         }
     }
 
@@ -98,11 +100,10 @@ internal sealed class SearchIndex : IDisposable
     {
         if (!Markdown.IsSlug(slug))
             return null;
-        var path = Path.Combine(_memoryPath, "pages", slug + ".md");
-        return Sync(slug, Layers.Page, path, text =>
+        return Sync(slug, Layers.Page, text =>
         {
             var page = PageText.Parse(text);
-            return (new SourceRow(slug, Layers.Page, "", page.Title ?? slug, page.Type, string.Join(',', page.Tags), page.Deprecated ? 1 : 0),
+            return (new SourceFields(page.Title ?? slug, page.Type, string.Join(',', page.Tags), page.Deprecated ? 1 : 0),
                 Chunker.Page(text),
                 page.Links.Select(target => new PageLink(slug, target, LinkKinds.Wikilink))
                     .Concat(page.Supersedes.Select(target => new PageLink(slug, target, LinkKinds.Supersedes)))
@@ -117,14 +118,17 @@ internal sealed class SearchIndex : IDisposable
         if (!relative.EndsWith(".jsonl", StringComparison.Ordinal) || relative.Count(c => c == '/') != 3)
             return null;
         var id = relative[..^".jsonl".Length];
-        return Sync(id, Layers.Raw, Path.Combine(_rawPath, relative), text =>
-            (new SourceRow(id, Layers.Raw, "", id, null, "", 0), Chunker.Transcript(text.Split('\n')), []));
+        return Sync(id, Layers.Raw, text => (new SourceFields(id, null, "", 0), Chunker.Transcript(text.Split('\n')), []));
     }
 
-    private sealed record SourceRow(string Id, string Layer, string Hash, string Title, string? Type, string Tags, int Deprecated);
+    private string PathOf(string id, string layer) =>
+        layer == Layers.Page ? Path.Combine(_memoryPath, "pages", id + ".md") : Path.Combine(_rawPath, id + ".jsonl");
 
-    private string? Sync(string id, string layer, string path, Func<string, (SourceRow Source, List<Chunk> Chunks, List<PageLink> Links)> read)
+    private sealed record SourceFields(string Title, string? Type, string Tags, int Deprecated);
+
+    private string? Sync(string id, string layer, Func<string, (SourceFields Source, List<Chunk> Chunks, List<PageLink> Links)> read)
     {
+        var path = PathOf(id, layer);
         lock (_gate)
         {
             if (!File.Exists(path))
@@ -147,8 +151,8 @@ internal sealed class SearchIndex : IDisposable
             using var transaction = _connection.BeginTransaction();
             Remove(id, transaction);
             _connection.Execute(
-                "INSERT INTO sources (id, layer, hash, title, type, tags, deprecated) VALUES (@Id, @Layer, @Hash, @Title, @Type, @Tags, @Deprecated)",
-                source with { Hash = hash },
+                "INSERT INTO sources (id, layer, hash, title, type, tags, deprecated) VALUES (@id, @layer, @hash, @Title, @Type, @Tags, @Deprecated)",
+                new { id, layer, hash, source.Title, source.Type, source.Tags, source.Deprecated },
                 transaction);
             for (var i = 0; i < chunks.Count; i++)
             {
@@ -178,7 +182,7 @@ internal sealed class SearchIndex : IDisposable
     }
 
     /// <summary>Texts still waiting for a vector, by the hash they are stored under.</summary>
-    public IReadOnlyList<(string Hash, string Text)> PendingEmbeds(int limit)
+    internal IReadOnlyList<(string Hash, string Text)> PendingEmbeds(int limit)
     {
         lock (_gate)
             return _connection.Query<(string, string)>(
@@ -186,10 +190,18 @@ internal sealed class SearchIndex : IDisposable
                 new { limit }).ToList();
     }
 
-    public void StoreVectors(IReadOnlyList<(string Hash, float[] Vector)> vectors)
+    private void StoreVectors(IReadOnlyList<(string Hash, float[] Vector)> vectors)
     {
         lock (_gate)
         {
+            // Vectors of another length come from a reconfigured model and cannot be compared with the stored ones.
+            var dimensions = vectors[0].Vector.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (Meta("embedding_dimensions") != dimensions)
+            {
+                _connection.Execute("DELETE FROM vectors");
+                SetMeta("embedding_dimensions", dimensions);
+            }
+
             using var transaction = _connection.BeginTransaction();
             foreach (var (hash, vector) in vectors)
                 _connection.Execute("INSERT OR REPLACE INTO vectors (hash, vector) VALUES (@hash, @blob)",
@@ -206,7 +218,8 @@ internal sealed class SearchIndex : IDisposable
     {
         while (PendingEmbeds(batch) is { Count: > 0 } pending)
         {
-            if (await embed(pending.Select(item => item.Text).ToList(), cancellationToken) is not { } vectors || vectors.Length != pending.Count)
+            if (await embed(pending.Select(item => item.Text).ToList(), cancellationToken) is not { } vectors || vectors.Length != pending.Count
+                || vectors.Any(vector => vector.Length == 0 || vector.Length != vectors[0].Length))
                 return;
             StoreVectors(pending.Select((item, i) => (item.Hash, vectors[i])).ToList());
         }
@@ -225,7 +238,7 @@ internal sealed class SearchIndex : IDisposable
             {
                 var rank = 0;
                 foreach (var id in _connection.Query<long>(
-                    $"SELECT c.id FROM chunks_fts f JOIN chunks c ON c.id = f.rowid JOIN sources s ON s.id = c.source WHERE chunks_fts MATCH @match AND {Where} ORDER BY bm25(chunks_fts) LIMIT @candidates",
+                    $"SELECT c.id FROM chunks_fts f JOIN chunks c ON c.id = f.rowid JOIN sources s ON s.id = c.source WHERE chunks_fts MATCH @match AND {Where} ORDER BY bm25(chunks_fts), c.source, c.ordinal LIMIT @candidates",
                     Parameters(layer, filter, new { match, candidates })))
                     fused[id] = fused.GetValueOrDefault(id) + 1.0 / (RrfK + ++rank);
             }
@@ -239,19 +252,21 @@ internal sealed class SearchIndex : IDisposable
 
             if (fused.Count == 0)
                 return [];
-            var rows = _connection.Query<(long Id, string Layer, string Source, string Text, long? LineFrom, long? LineTo)>(
-                "SELECT c.id, s.layer, c.source, c.text, c.line_from, c.line_to FROM chunks c JOIN sources s ON s.id = c.source WHERE c.id IN @ids",
+            var rows = _connection.Query<(long Id, string Source, long Ordinal, string Text, long? LineFrom, long? LineTo)>(
+                "SELECT id, source, ordinal, text, line_from, line_to FROM chunks WHERE id IN @ids",
                 new { ids = fused.Keys.ToArray() });
+            // Ties break by source and position, not by row id, so a rebuilt index answers in the same order.
             return rows
-                .Select(row => new ChunkHit(row.Id, row.Layer, row.Source, row.Text, (int?)row.LineFrom, (int?)row.LineTo, fused[row.Id]))
+                .Select(row => new ChunkHit(row.Source, (int)row.Ordinal, row.Text, (int?)row.LineFrom, (int?)row.LineTo, fused[row.Id]))
                 .OrderByDescending(hit => hit.Rrf)
-                .ThenBy(hit => hit.Id)
+                .ThenBy(hit => hit.Source, StringComparer.Ordinal)
+                .ThenBy(hit => hit.Ordinal)
                 .ToList();
         }
     }
 
     private const string Where =
-        "s.layer = @layer AND (@tag IS NULL OR (',' || s.tags || ',') LIKE ('%,' || @tag || ',%')) AND (@type IS NULL OR s.type = @type) "
+        "s.layer = @layer AND (@tag IS NULL OR instr(',' || s.tags || ',', ',' || @tag || ',') > 0) AND (@type IS NULL OR s.type = @type) "
         + "AND (@activeOnly = 0 OR s.deprecated = 0) AND (@except IS NULL OR s.id <> @except)";
 
     private static DynamicParameters Parameters(string layer, SearchFilter filter, object extra)
@@ -267,17 +282,19 @@ internal sealed class SearchIndex : IDisposable
 
     private IEnumerable<long> Nearest(string layer, SearchFilter filter, float[] query, int count)
     {
-        var scored = new List<(long Id, double Similarity)>();
-        foreach (var (id, blob) in _connection.Query<(long, byte[])>(
-            $"SELECT c.id, v.vector FROM chunks c JOIN sources s ON s.id = c.source JOIN vectors v ON v.hash = c.embed_hash WHERE {Where}",
+        var scored = new List<(long Id, string Source, long Ordinal, double Similarity)>();
+        foreach (var (id, source, ordinal, blob) in _connection.Query<(long, string, long, byte[])>(
+            $"SELECT c.id, c.source, c.ordinal, v.vector FROM chunks c JOIN sources s ON s.id = c.source JOIN vectors v ON v.hash = c.embed_hash WHERE {Where}",
             Parameters(layer, filter, new { })))
-            scored.Add((id, Cosine(MemoryMarshal.Cast<byte, float>(blob), query)));
-        return scored.OrderByDescending(item => item.Similarity).ThenBy(item => item.Id).Take(count).Select(item => item.Id);
+            if (blob.Length == query.Length * sizeof(float))
+                scored.Add((id, source, ordinal, Cosine(MemoryMarshal.Cast<byte, float>(blob), query)));
+        return scored.OrderByDescending(item => item.Similarity).ThenBy(item => item.Source, StringComparer.Ordinal).ThenBy(item => item.Ordinal)
+            .Take(count).Select(item => item.Id);
     }
 
     private static double Cosine(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
     {
-        var length = Math.Min(a.Length, b.Length);
+        var length = a.Length;
         var width = Vector<float>.Count;
         var dot = Vector<float>.Zero;
         var normA = Vector<float>.Zero;
@@ -302,6 +319,12 @@ internal sealed class SearchIndex : IDisposable
 
         var denominator = Math.Sqrt(na) * Math.Sqrt(nb);
         return denominator > 0 ? d / denominator : 0;
+    }
+
+    public string? Title(string source)
+    {
+        lock (_gate)
+            return _connection.ExecuteScalar<string?>("SELECT title FROM sources WHERE id = @source", new { source });
     }
 
     /// <summary>Links between pages: outgoing ones of the given pages, or incoming ones when <paramref name="incoming"/> is set.</summary>
@@ -356,8 +379,17 @@ internal sealed class SearchIndex : IDisposable
     {
         // No pooling: a pooled handle would keep the file open after Dispose and block deleting it.
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = _databasePath, Pooling = false }.ToString());
-        connection.Open();
-        connection.Execute("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 30000;");
-        return connection;
+        try
+        {
+            connection.Open();
+            connection.Execute("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 30000;");
+            return connection;
+        }
+        catch
+        {
+            // An open handle would keep a corrupt file from being deleted and rebuilt.
+            connection.Dispose();
+            throw;
+        }
     }
 }

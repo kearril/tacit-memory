@@ -13,9 +13,9 @@ internal sealed record Chunk(string Text, int? LineFrom = null, int? LineTo = nu
 /// </summary>
 internal static class Chunker
 {
-    public const int WholePage = 2000;
-    public const int MaxPiece = 1500;
-    public const int TranscriptWindow = 1200;
+    private const int WholePage = 2000;
+    private const int MaxPiece = 1500;
+    private const int TranscriptWindow = 1200;
     private const int OverlapTurn = 300;
 
     public static List<Chunk> Page(string text)
@@ -65,7 +65,7 @@ internal static class Chunker
                 var carry = window[^1];
                 window.Clear();
                 length = 0;
-                if (carry.Text.Length <= OverlapTurn)
+                if (carry.Text.Length <= OverlapTurn && carry.Text.Length + 1 + turn.Text.Length <= MaxPiece)
                 {
                     window.Add(carry);
                     length = carry.Text.Length + 1;
@@ -100,7 +100,7 @@ internal static class Chunker
     }
 
     /// <summary>Packs paragraphs, then lines, into pieces of at most <paramref name="max"/> characters; cuts a longer line.</summary>
-    public static IEnumerable<string> Split(string text, int max)
+    private static IEnumerable<string> Split(string text, int max)
     {
         if (text.Length <= max)
         {
@@ -151,14 +151,19 @@ internal static class Chunker
         }
     }
 
-    // A line longer than a piece is cut at the last space before the limit, or at the limit.
+    // A line longer than a piece is cut into near-equal parts, so no tiny tail is left alone: each cut goes at the last
+    // space before its target, or at the target, moved back off a surrogate pair.
     private static IEnumerable<string> Cut(string line, int max)
     {
         var start = 0;
         while (line.Length - start > max)
         {
-            var space = line.LastIndexOf(' ', start + max - 1, max / 4);
-            var end = space > start ? space : start + max;
+            var remaining = line.Length - start;
+            var target = start + (int)Math.Ceiling(remaining / Math.Ceiling(remaining / (double)max));
+            var space = line.LastIndexOf(' ', target - 1, Math.Min(max / 4, target - start));
+            var end = space > start ? space : target;
+            if (char.IsHighSurrogate(line[end - 1]))
+                end--;
             yield return line[start..end];
             start = end;
             while (start < line.Length && line[start] == ' ')

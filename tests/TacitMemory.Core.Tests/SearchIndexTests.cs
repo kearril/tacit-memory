@@ -69,8 +69,8 @@ public sealed class SearchIndexTests : IDisposable
         Assert.Equal("## Decision\nUse Valkey.", Assert.Single(shortHits).Text);
 
         var chunks = Enumerable.Range(1, 30).Select(n => index.Search(Layers.Page, $"word{n}", null, new SearchFilter()).Single()).ToList();
-        Assert.All(chunks, hit => Assert.True(hit.Text.Length <= Chunker.MaxPiece, $"{hit.Text.Length} chars"));
-        Assert.True(chunks.Select(hit => hit.Id).Distinct().Count() > 1);
+        Assert.All(chunks, hit => Assert.True(hit.Text.Length <= 1500, $"{hit.Text.Length} chars"));
+        Assert.True(chunks.Select(hit => hit.Ordinal).Distinct().Count() > 1);
         Assert.StartsWith("Intro line.", index.Search(Layers.Page, "Intro", null, new SearchFilter()).Single().Text, StringComparison.Ordinal);
         Assert.StartsWith("## Sources", index.Search(Layers.Page, "raw", null, new SearchFilter()).Single().Text, StringComparison.Ordinal);
     }
@@ -93,7 +93,7 @@ public sealed class SearchIndexTests : IDisposable
         var overlap = index.Search(Layers.Raw, "make", null, new SearchFilter());
         Assert.Equal([(1, 6), (6, 11)], overlap.Select(hit => (hit.LineFrom, hit.LineTo)).Order());
         Assert.All(overlap, hit => Assert.Contains("[tool] Bash: make build", hit.Text, StringComparison.Ordinal));
-        Assert.All(index.Search(Layers.Raw, "xxxx", null, new SearchFilter(), candidates: 100), hit => Assert.True(hit.Text.Length <= Chunker.TranscriptWindow));
+        Assert.All(index.Search(Layers.Raw, "xxxx", null, new SearchFilter(), candidates: 100), hit => Assert.True(hit.Text.Length <= 1500));
     }
 
     [Fact]
@@ -108,7 +108,36 @@ public sealed class SearchIndexTests : IDisposable
         var hits = index.Search(Layers.Raw, "w1 w300 w600", null, new SearchFilter());
         Assert.True(hits.Count >= 2);
         Assert.All(hits, hit => Assert.Equal((1, 1), (hit.LineFrom, hit.LineTo)));
-        Assert.Contains(hits, hit => hit.Text.Contains("w600", StringComparison.Ordinal));
+        var text = string.Join(' ', hits.OrderBy(hit => hit.Ordinal).Select(hit => hit.Text));
+        Assert.Equal(("assistant: " + words).Split(' '), text.Split(' '));
+    }
+
+    [Fact]
+    public void Long_unspaced_turn_is_cut_into_even_pieces_without_splitting_a_surrogate_pair()
+    {
+        // 1201 characters: cut into two halves rather than 1200 + 1; the emoji sits across the halfway point.
+        var turn = new string('中', 589) + "😀" + new string('文', 599);
+        Transcript("workstation/claude/2026-10/s3", ("assistant", turn));
+        var index = Open();
+
+        index.SyncAll();
+
+        var hits = index.Search(Layers.Raw, "中中 文文", null, new SearchFilter()).OrderBy(hit => hit.Ordinal).ToList();
+        Assert.Equal(2, hits.Count);
+        Assert.All(hits, hit => Assert.InRange(hit.Text.Length, 550, 650));
+        Assert.Equal("assistant: " + turn, string.Concat(hits.Select(hit => hit.Text)));
+        Assert.All(hits, hit => Assert.False(char.IsHighSurrogate(hit.Text[^1])));
+    }
+
+    [Fact]
+    public void Overlap_turn_is_not_carried_when_the_window_would_pass_1500_characters()
+    {
+        Transcript("workstation/claude/2026-10/s4", ("user", "short " + new string('a', 288)), ("assistant", "long " + new string('b', 1184)));
+        var index = Open();
+
+        index.SyncAll();
+
+        Assert.All(index.Search(Layers.Raw, "short long", null, new SearchFilter()), hit => Assert.True(hit.Text.Length <= 1500, $"{hit.Text.Length} chars"));
     }
 
     [Fact]
@@ -125,6 +154,8 @@ public sealed class SearchIndexTests : IDisposable
         Assert.Equal(["workstation/claude/2026-10/s1"], index.Search(Layers.Raw, "缓存", null, new SearchFilter()).Select(hit => hit.Source));
         Assert.Equal(["redis-old", "valkey"], index.Search(Layers.Page, "缓存", null, new SearchFilter(Tag: "my-app")).Select(hit => hit.Source).Order());
         Assert.Equal(["lesson"], index.Search(Layers.Page, "缓存", null, new SearchFilter(Type: "lesson")).Select(hit => hit.Source));
+        Assert.Empty(index.Search(Layers.Page, "缓存", null, new SearchFilter(Tag: "my_app")));
+        Assert.Empty(index.Search(Layers.Page, "缓存", null, new SearchFilter(Tag: "%")));
         Assert.Equal(["lesson", "valkey"], index.Search(Layers.Page, "缓存", null, new SearchFilter(ActiveOnly: true)).Select(hit => hit.Source).Order());
         Assert.Equal(["lesson", "redis-old"], index.Search(Layers.Page, "缓存", null, new SearchFilter(Except: "valkey")).Select(hit => hit.Source).Order());
     }
@@ -170,6 +201,51 @@ public sealed class SearchIndexTests : IDisposable
 
         Assert.Equal(before.Item1, after.Item1);
         Assert.Equal(before.Item2, after.Item2);
+    }
+
+    [Fact]
+    public async Task Rebuild_after_incremental_updates_keeps_the_order_of_tied_hits()
+    {
+        Page("alpha", Header("Same") + "Identical body about cache eviction.\n");
+        Page("zeta", Header("Same") + "Identical body about cache eviction.\n");
+        var index = Open();
+        index.SyncAll();
+        Page("zeta", Header("Same") + "Changed for a moment.\n");
+        index.SyncPage("zeta");
+        Page("zeta", Header("Same") + "Identical body about cache eviction.\n");
+        index.SyncPage("zeta");
+        await index.FillVectorsAsync(StubEmbed, CancellationToken.None);
+        var query = Embed("cache eviction");
+        var before = index.Search(Layers.Page, "cache eviction", query, new SearchFilter());
+        index.Dispose();
+        _indexes.Remove(index);
+        File.Delete(Database);
+
+        var rebuilt = Open();
+        rebuilt.SyncAll();
+        await rebuilt.FillVectorsAsync(StubEmbed, CancellationToken.None);
+
+        Assert.Equal(["alpha", "zeta"], before.Select(hit => hit.Source));
+        Assert.Equal(before, rebuilt.Search(Layers.Page, "cache eviction", query, new SearchFilter()));
+    }
+
+    [Fact]
+    public async Task Vectors_of_another_length_replace_the_stored_ones()
+    {
+        Page("valkey", Header("Valkey") + "Use Valkey.\n");
+        Page("backup", Header("Backups") + "Nightly snapshot.\n");
+        var index = Open();
+        index.SyncAll();
+        await index.FillVectorsAsync(StubEmbed, CancellationToken.None);
+
+        Page("lesson", Header("Lesson", "lesson") + "Warm the cache.\n");
+        index.SyncPage("lesson");
+        await index.FillVectorsAsync((texts, _) => Task.FromResult<float[][]?>(texts.Select(_ => new float[] { 1, 0, 0 }).ToArray()), CancellationToken.None);
+
+        // Every page now has a 3-dimension vector; none of the old 64-dimension ones is compared with the query.
+        Assert.Empty(index.PendingEmbeds(10));
+        Assert.Empty(index.Search(Layers.Page, "zzz", Embed("snapshot"), new SearchFilter()));
+        Assert.Equal(3, index.Search(Layers.Page, "zzz", [1, 0, 0], new SearchFilter()).Count);
     }
 
     [Fact]
