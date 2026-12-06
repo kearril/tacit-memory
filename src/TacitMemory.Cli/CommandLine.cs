@@ -14,6 +14,12 @@ public static class CommandLine
         if (args.Length == 0)
             args = ["-h"];
         args = WithCanonicalWords(args);
+        // A noun alone names no command; the framework would show the root help and exit 0.
+        if (args.Length == 1 && Words.TryGetValue(args[0], out var verbs) && verbs.Length > 0 && !NounCommands.Contains(args[0]))
+        {
+            console.Error.WriteLine($"tacit {args[0]} needs one of: {string.Join(", ", verbs)}.");
+            return 2;
+        }
         // The framework shows the help, and exits 0, for a command given nothing at all; a missing argument is a usage error.
         if (NeedArguments.Contains(string.Join(' ', args)))
         {
@@ -58,6 +64,9 @@ public static class CommandLine
         ["raw"] = ["list", "show", "scan"],
         ["review"] = ["list", "approve", "reject"],
     };
+
+    // Nouns that are also commands of their own.
+    private static readonly HashSet<string> NounCommands = ["probe", "review"];
 
     private static readonly HashSet<string> NeedArguments =
     [

@@ -29,6 +29,22 @@ internal static class SettingsLoader
         return Read(options, path, File.ReadAllText(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)));
     }
 
+    /// <summary>
+    /// The port the CLI calls: only server.port is read, so a config whose models are not filled in yet still lets the
+    /// CLI say that the service is not running.
+    /// </summary>
+    public static int Port(TacitOptions options)
+    {
+        var path = Path.Combine(options.TacitHome, "config.yaml");
+        if (!File.Exists(path))
+            throw new TacitException(TacitError.NotInitialized, $"No config at {path}. Run `tacit init` first.");
+        var reader = new Reader();
+        var server = reader.Mapping(Parse(File.ReadAllText(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)), path), "", "server");
+        var port = reader.Integer(server, "server", "port", DefaultPort, 1, 65535);
+        return reader.Problems.Count == 0 ? port
+            : throw new TacitException(TacitError.ConfigInvalid, $"{path} has problems:\n" + string.Join('\n', reader.Problems.Select(problem => "- " + problem)));
+    }
+
     public static TacitSettings Read(TacitOptions options, string path, string text)
     {
         var reader = new Reader();

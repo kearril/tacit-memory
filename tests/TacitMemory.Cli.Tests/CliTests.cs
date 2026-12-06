@@ -32,6 +32,17 @@ public sealed class CliTests : IAsyncLifetime
         Assert.Contains($"tacit serve is not running on 127.0.0.1:{_cli.Port}", result.Stderr, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_config_without_models_still_says_the_service_is_not_running()
+    {
+        File.WriteAllText(Path.Combine(_cli.Home.TacitHome, "config.yaml"), $"server:\n  port: {_cli.Port}\n");
+
+        var result = await _cli.RunAsync("search", "foo");
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("tacit serve is not running", result.Stderr, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("nonsense")]
     [InlineData("page", "new", "x", "--title", "X", "--body", "text")]
@@ -39,6 +50,7 @@ public sealed class CliTests : IAsyncLifetime
     [InlineData("sync", "--repo", "elsewhere")]
     [InlineData("search")]
     [InlineData("page", "get", "..")]
+    [InlineData("page")]
     [InlineData("ws", "status")]
     [InlineData("ws", "status", "app")]
     public async Task Usage_errors_exit_with_2(params string[] args)

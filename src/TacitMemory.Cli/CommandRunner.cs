@@ -33,7 +33,7 @@ internal sealed class CommandRunner(TacitOptions options, CliConsole console)
 
     public Task<int> WithService(Func<ServiceClient, Task<int>> call) => Execute(async () =>
     {
-        using var api = new ServiceClient(() => SettingsLoader.Load(options).Port);
+        using var api = new ServiceClient(() => SettingsLoader.Port(options));
         return await call(api);
     });
 
