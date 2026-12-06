@@ -118,13 +118,9 @@ internal sealed class RepoSync(
         File.Exists(PausePath) ? new RepoStatus(name, repoPath, RepoState.Paused, _last?.Ahead ?? 0, File.ReadAllText(PausePath))
         : _last ?? new RepoStatus(name, repoPath, RepoState.Synced, 0, null);
 
-    /// <summary>Commits each changed file the user edited by hand as "manual: &lt;path&gt;".</summary>
-    public Task CommitHandEditsAsync(CancellationToken cancellationToken) =>
-        LockedAsync(async () =>
-        {
-            await CommitHandEditsLockedAsync(cancellationToken);
-            return true;
-        }, cancellationToken);
+    /// <summary>Commits each changed file the user edited by hand as "manual: &lt;path&gt;"; true when any was committed.</summary>
+    public Task<bool> CommitHandEditsAsync(CancellationToken cancellationToken) =>
+        LockedAsync(() => CommitHandEditsLockedAsync(cancellationToken), cancellationToken);
 
     /// <summary>Pulls and pushes. <paramref name="manual"/> (`tacit sync`) also clears a pause once the user resolved it.</summary>
     public Task<RepoStatus> SyncAsync(bool manual, CancellationToken cancellationToken) =>
@@ -338,10 +334,10 @@ internal sealed class RepoSync(
                 journal.Replace(entry.Commit, null);
     }
 
-    private async Task CommitHandEditsLockedAsync(CancellationToken cancellationToken)
+    private async Task<bool> CommitHandEditsLockedAsync(CancellationToken cancellationToken)
     {
         if (await OperationInProgressAsync(cancellationToken) || await BranchAsync(cancellationToken) is null)
-            return;
+            return false;
         var entries = (await _git.RunAsync(cancellationToken, "status", "--porcelain", "-z", "--untracked-files=all"))
             .Split('\0', StringSplitOptions.RemoveEmptyEntries);
         var changes = new List<string[]>();
@@ -362,12 +358,16 @@ internal sealed class RepoSync(
             }
         }
 
+        var committed = false;
         foreach (var paths in changes.DistinctBy(paths => paths[0]))
         {
             await _git.RunAsync(cancellationToken, "add", "--all", "--", paths[0]);
-            if ((await _git.TryRunAsync(cancellationToken, ["diff", "--cached", "--quiet", "--", .. paths])).ExitCode != 0)
-                await _git.RunAsync(cancellationToken, ["commit", "--quiet", "-m", $"manual: {paths[0]}", "--", .. paths]);
+            if ((await _git.TryRunAsync(cancellationToken, ["diff", "--cached", "--quiet", "--", .. paths])).ExitCode == 0)
+                continue;
+            await _git.RunAsync(cancellationToken, ["commit", "--quiet", "-m", $"manual: {paths[0]}", "--", .. paths]);
+            committed = true;
         }
+        return committed;
     }
 
     private RepoStatus Paused(string message)

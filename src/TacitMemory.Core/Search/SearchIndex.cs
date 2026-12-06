@@ -78,13 +78,20 @@ internal sealed class SearchIndex : IDisposable
     /// <summary>Brings every page and transcript up to date and drops what is gone from disk.</summary>
     public void SyncAll()
     {
-        var pages = Path.Combine(_memoryPath, "pages");
+        SyncLayer(Layers.Page);
+        SyncLayer(Layers.Raw);
+    }
+
+    /// <summary>Brings one layer (<see cref="Layers"/>) up to date and drops its sources that are gone from disk.</summary>
+    public void SyncLayer(string layer)
+    {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        if (Directory.Exists(pages))
+        var pages = Path.Combine(_memoryPath, "pages");
+        if (layer == Layers.Page && Directory.Exists(pages))
             foreach (var file in Directory.EnumerateFiles(pages, "*.md"))
                 if (SyncPage(Path.GetFileNameWithoutExtension(file)) is { } id)
                     seen.Add(id);
-        if (Directory.Exists(_rawPath))
+        if (layer == Layers.Raw && Directory.Exists(_rawPath))
             foreach (var file in Directory.EnumerateFiles(_rawPath, "*.jsonl", SearchOption.AllDirectories))
                 if (SyncTranscript(Path.GetRelativePath(_rawPath, file)) is { } id)
                     seen.Add(id);
@@ -92,7 +99,7 @@ internal sealed class SearchIndex : IDisposable
         lock (_gate)
         {
             // A source written while this scan ran is not in seen but is on disk: keep it.
-            foreach (var (id, layer) in _connection.Query<(string, string)>("SELECT id, layer FROM sources").Where(row => !seen.Contains(row.Item1)).ToList())
+            foreach (var id in _connection.Query<string>("SELECT id FROM sources WHERE layer = @layer", new { layer }).Where(id => !seen.Contains(id)).ToList())
                 if (!File.Exists(PathOf(id, layer)))
                     Remove(id, null);
         }
