@@ -1,0 +1,70 @@
+# Supplementary Layer 0 raw conversation queries for v2 retrieval benchmark (10 queries:
+# 6 raw-only positive, 2 C-page-vs-raw priority positive, 2 raw-style negative).
+queries:
+  - id: raw-01
+    category: raw-only
+    query: "Vite 通过 Caddy 反向代理局域网访问时 HMR WebSocket 报 1006 怎么修的"
+    negative: false
+    targets:
+      - raw: "workstation/claude/2026-10/session-01-vite-hmr"
+
+  - id: raw-02
+    category: raw-only
+    query: "dev-box 内存还剩很多但跑 bun test 报 exit code 137 被强杀是什么原因，怎么改的"
+    negative: false
+    targets:
+      - raw: "dev-box/omp/2026-10/session-02-systemd-oom"
+
+  - id: raw-03
+    category: raw-only
+    query: "desktop-tool Web UI 最后为什么决定删掉内嵌中文字体而不是做 pyftsubset 子集化"
+    negative: false
+    targets:
+      - raw: "workstation/agy/2026-10/session-03-font-subset"
+
+  - id: raw-04
+    category: raw-only
+    query: "DuckDB 导出 CSV 给 Windows Excel 双击打开中文乱码和逗号分列错乱怎么解决的"
+    negative: false
+    targets:
+      - raw: "build-node/claude/2026-10/session-04-duckdb-csv-export"
+
+  - id: raw-05
+    category: raw-only
+    query: "SSH 重连 attach 回旧 tmux 会话后 SSH_AUTH_SOCK 失效没法 git push 怎么一劳永逸修的"
+    negative: false
+    targets:
+      - raw: "dev-box/omp/2026-10/session-05-ssh-agent-tmux"
+
+  - id: raw-06
+    category: raw-only
+    query: "How did we stabilize flaky Playwright visual regression screenshots between macOS and Linux CI?"
+    negative: false
+    targets:
+      - raw: "workstation/agy/2026-10/session-06-playwright-flake"
+
+  - id: raw-07
+    category: c-vs-raw
+    query: "my-app 前端打包构建 OOM 内存溢出是怎么解决的"
+    negative: false
+    targets:
+      - page: "my-app/frontend-build-oom"
+
+  - id: raw-08
+    category: c-vs-raw
+    query: "PgBouncer 连接池模式和预处理语句兼容怎么调优的"
+    negative: false
+    targets:
+      - page: "ops-infra/pgbouncer-pool-tuning"
+
+  - id: raw-09
+    category: raw-negative
+    query: "Docker Buildx 跨架构 QEMU 编译 ARM64 镜像卡在 apt-get 怎么解决的"
+    negative: true
+    targets: []
+
+  - id: raw-10
+    category: raw-negative
+    query: "macOS Keychain 弹窗重复要求输入登录密码解锁 codesign 的命令是什么"
+    negative: true
+    targets: []

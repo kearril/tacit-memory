@@ -51,6 +51,7 @@ internal sealed class QueryTarget
     public string? Summary { get; set; }
     public string? Code { get; set; }
     public string? Contains { get; set; }
+    public string? Raw { get; set; }
 
     private TargetKind Kind =>
         !string.IsNullOrEmpty(Page) ? TargetKind.Page

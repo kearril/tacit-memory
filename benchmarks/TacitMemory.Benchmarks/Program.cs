@@ -30,6 +30,7 @@ public static class BenchmarkApp
         {
             "recall" => await RunRecallAsync(options, output, error, cancellationToken),
             "perf" => await RunPerfAsync(options, output, error, cancellationToken),
+            "v2-eval" => await RunV2EvalAsync(options, output, error, cancellationToken),
             _ => Fail(error, $"Unknown command: {command}"),
         };
     }
@@ -83,7 +84,7 @@ public static class BenchmarkApp
             var loaded = TryLoadModelsFromConfig(fromConfig, error);
             if (loaded is null)
                 return 1;
-            (embedding, reranker) = loaded.Value;
+            (embedding, reranker, _) = loaded.Value;
         }
 
         embedding = ApplyExplicitOverrides(embedding, flags, "embedding");
@@ -99,11 +100,49 @@ public static class BenchmarkApp
         return await RecallRunner.RunAsync(runOptions, output, error, cancellationToken);
     }
 
+    private static async Task<int> RunV2EvalAsync(
+        Dictionary<string, string?> flags,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        var corpusDir = flags.GetValueOrDefault("--corpus") ?? BenchmarkPaths.DefaultCorpusDir();
+        var cacheDir = flags.GetValueOrDefault("--cache-dir") ?? BenchmarkPaths.DefaultCacheDir();
+        var datasetsDir = flags.GetValueOrDefault("--datasets-dir") ?? Path.Combine(cacheDir, "datasets");
+        var noCache = flags.ContainsKey("--no-cache");
+        var savePath = flags.GetValueOrDefault("--save");
+        var maxConcurrency = ParseInt(flags.GetValueOrDefault("--concurrency")) ?? 4;
+
+        var datasetsText = flags.GetValueOrDefault("--datasets") ?? "own,t2,longmemeval";
+        var datasets = datasetsText
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        ModelEndpoint? embedding = null;
+        ModelEndpoint? reranker = null;
+        ModelEndpoint? decision = null;
+        if (flags.GetValueOrDefault("--from-config") is { Length: > 0 } fromConfig)
+        {
+            var loaded = TryLoadModelsFromConfig(fromConfig, error);
+            if (loaded is null)
+                return 1;
+            (embedding, reranker, decision) = loaded.Value;
+        }
+
+        embedding = ApplyExplicitOverrides(embedding, flags, "embedding");
+        reranker = ApplyExplicitOverrides(reranker, flags, "reranker");
+        decision = ApplyExplicitOverrides(decision, flags, "decision");
+
+        var runOptions = new V2EvalRunOptions(
+            corpusDir, datasetsDir, embedding, reranker, decision, cacheDir, noCache, savePath, datasets, maxConcurrency);
+        return await V2EvalRunner.RunAsync(runOptions, output, error, cancellationToken);
+    }
+
     /// <summary>
-    /// Reads only the embedding and reranker model endpoints from an existing <c>config.yaml</c> without modifying the
+    /// Reads only the model endpoints from an existing <c>config.yaml</c> without modifying the
     /// source directory or opening the memory repository configured in it.
     /// </summary>
-    private static (ModelEndpoint? Embedding, ModelEndpoint? Reranker)? TryLoadModelsFromConfig(string path, TextWriter error)
+    private static (ModelEndpoint? Embedding, ModelEndpoint? Reranker, ModelEndpoint? Decision)? TryLoadModelsFromConfig(string path, TextWriter error)
     {
         var expanded = ExpandHome(path);
         var configFile = Directory.Exists(expanded) ? Path.Combine(expanded, "config.yaml") : expanded;
@@ -121,7 +160,7 @@ public static class BenchmarkApp
             var env = TacitOptions.FromEnvironment();
             var options = env with { TacitHome = tempHome };
             var config = new Tacit(options).LoadConfigFile();
-            return (ToEndpoint(config.Models.Embedding), ToEndpoint(config.Models.Reranker));
+            return (ToEndpoint(config.Models.Embedding), ToEndpoint(config.Models.Reranker), ToEndpoint(config.Models.Decision));
         }
         catch (Exception ex) when (ex is TacitException or IOException or UnauthorizedAccessException)
         {
@@ -204,13 +243,15 @@ public static class BenchmarkApp
 
     private static void PrintUsage(TextWriter output)
     {
-        output.WriteLine("Usage: TacitMemory.Benchmarks <recall|perf> [options]");
-        output.WriteLine("  recall  Run retrieval recall evaluation via TraceRecallAsync");
-        output.WriteLine("          --corpus <dir> --from-config <path> --baseline <json> --save <json>");
-        output.WriteLine("          --embedding-url <url> --embedding-model <name> --embedding-key <key>");
-        output.WriteLine("          --reranker-url <url> --reranker-model <name> --reranker-key <key> --reranker-provider <generic|cloudflare>");
-        output.WriteLine("          --top-k <n> --candidates <n> --min-rerank-score <f> --cache-dir <dir> --no-cache --strict-corpus");
-        output.WriteLine("  perf    Run scale and latency benchmarks across synthetic corpora");
-        output.WriteLine("          --scales <500,2000,10000> --iterations <30> --warmup <5> --dimension <1024> --save <json>");
+        output.WriteLine("Usage: TacitMemory.Benchmarks <recall|perf|v2-eval> [options]");
+        output.WriteLine("  recall   Run retrieval recall evaluation via TraceRecallAsync");
+        output.WriteLine("           --corpus <dir> --from-config <path> --baseline <json> --save <json>");
+        output.WriteLine("           --embedding-url <url> --embedding-model <name> --embedding-key <key>");
+        output.WriteLine("           --reranker-url <url> --reranker-model <name> --reranker-key <key> --reranker-provider <generic|cloudflare>");
+        output.WriteLine("           --top-k <n> --candidates <n> --min-rerank-score <f> --cache-dir <dir> --no-cache --strict-corpus");
+        output.WriteLine("  perf     Run scale and latency benchmarks across synthetic corpora");
+        output.WriteLine("           --scales <500,2000,10000> --iterations <30> --warmup <5> --dimension <1024> --save <json>");
+        output.WriteLine("  v2-eval  Run A0/A/B retrieval + decision gating benchmark across own, t2, and longmemeval datasets");
+        output.WriteLine("           --from-config <path> --datasets <own,t2,longmemeval> --concurrency <4> --save <json>");
     }
 }
