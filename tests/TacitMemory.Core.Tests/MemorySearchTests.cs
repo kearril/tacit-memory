@@ -74,7 +74,7 @@ public sealed class MemorySearchTests : IDisposable
         options.Where(option => option.Key != "none").Select(option => option.Value.Split(' ', 3)[1].TrimEnd(']')).ToList();
 
     private Task<SearchAnswer> Ask(string query, SearchScope scope = SearchScope.All, string? tag = null) =>
-        Search.SearchAsync(new SearchRequest(query, scope, tag), CancellationToken.None);
+        Search.SearchAsync(new MemoryQuery(query, scope, tag), CancellationToken.None);
 
     [Fact]
     public async Task Likely_none_returns_no_memory()
@@ -292,5 +292,56 @@ public sealed class MemorySearchTests : IDisposable
         Assert.Equal(16, options.Count);
         Assert.All(options.Take(8), text => Assert.StartsWith("[page ", text, StringComparison.Ordinal));
         Assert.All(options.Skip(8), text => Assert.StartsWith("[raw ", text, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Replacement_chain_is_followed_to_the_active_page()
+    {
+        Page("cache-c", "Memcached", "Memcached for sessions.", "deprecated: true\n");
+        Page("cache-b", "Redis", "Redis for sessions.", "supersedes: [cache-c]\ndeprecated: true\n");
+        Page("cache-a", "Valkey", "Valkey for sessions.", "supersedes: [cache-b, cache-a]\n");
+        await Index();
+        _embedDown = true;
+        _answer = Answer(0.1, ("Memcached", 0.9));
+
+        var answer = await Ask("Memcached");
+
+        Assert.Equal(["cache-a", "cache-c"], PageSlugs(_asked.Single()));
+        Assert.Contains("Deprecated; replaced by cache-a.", answer.Render(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Links_hint_names_only_other_existing_pages()
+    {
+        Page("incident-a", "Incident A", "Outage. See [[incident-a]], [[missing-page]] and [[cert-runbook]].");
+        Page("cert-runbook", "Cert runbook", "Run certbot renew.");
+        await Index();
+        _answer = Answer(0.1, ("Outage", 0.9));
+
+        var answer = await Ask("outage");
+
+        Assert.Equal(["cert-runbook"], answer.Items.Single().Links);
+    }
+
+    [Fact]
+    public async Task Page_without_type_or_date_renders_cleanly()
+    {
+        Directory.CreateDirectory(Path.Combine(Memory, "pages"));
+        File.WriteAllText(Path.Combine(Memory, "pages", "bare.md"), "---\ntitle: Bare\n---\nOutage notes.\n");
+        await Index();
+        _answer = Answer(0.1, ("Outage", 0.9));
+
+        Assert.StartsWith("[page bare] Bare\nOutage notes.", (await Ask("outage")).Render(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("  ", false, null, 5)]
+    [InlineData("cache", false, null, 0)]
+    [InlineData("cache", true, "my-app", 5)]
+    public async Task Invalid_query_is_refused_before_any_model_call(string query, bool rawScope, string? tag, int topK)
+    {
+        var request = new MemoryQuery(query, rawScope ? SearchScope.Raw : SearchScope.All, tag, TopK: topK);
+        await Assert.ThrowsAsync<ArgumentException>(() => Search.SearchAsync(request, CancellationToken.None));
+        Assert.Empty(_asked);
     }
 }

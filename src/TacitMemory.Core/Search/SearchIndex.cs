@@ -326,6 +326,16 @@ internal sealed class SearchIndex : IDisposable
         return denominator > 0 ? d / denominator : 0;
     }
 
+    /// <summary>The length of the stored vectors, or null before any is stored.</summary>
+    public int? Dimensions
+    {
+        get
+        {
+            lock (_gate)
+                return Meta("embedding_dimensions") is { } value ? int.Parse(value, System.Globalization.CultureInfo.InvariantCulture) : null;
+        }
+    }
+
     public string? Title(string source)
     {
         lock (_gate)
