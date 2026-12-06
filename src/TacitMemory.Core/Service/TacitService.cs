@@ -66,6 +66,7 @@ internal sealed class TacitService : IAsyncDisposable
         Writes = new MemoryWrites(settings.MemoryPath, settings.Machine.Name, time, Index, new Gatekeeper(Index, embed, decide),
             new WriteHooks((write, ct) => Memory.WriteAsync(write, ct), OnCommitted));
         Search = new MemorySearch(Index, embed, decide, settings.AbstainThreshold);
+        Reads = new MemoryReads(settings.MemoryPath, settings.RawPath, settings.Machine.Name);
 
         _vectors = new Background("Embedding", logger, () => Index.FillVectorsAsync(embed.Invoke, _stopping.Token));
         _memoryChanged = new Background("Refreshing after a change to memory/", logger, OnMemoryChangedAsync);
@@ -87,6 +88,38 @@ internal sealed class TacitService : IAsyncDisposable
     public RepoSync Memory { get; }
 
     public RepoSync Raw { get; }
+
+    public MemoryReads Reads { get; }
+
+    /// <summary>How many results a search returns when it does not say.</summary>
+    public int TopK => _settings.TopK;
+
+    public TacitStatus Status()
+    {
+        var transcripts = Path.Combine(_settings.RawPath, _settings.Machine.Name);
+        return new TacitStatus(
+            ProductVersion.Current,
+            _settings.Machine.Name,
+            _settings.Machine.Description,
+            [Memory.Status, Raw.Status],
+            Reads.Candidates()?.Count,
+            new ModelStatus(_settings.Embedding.Url.ToString(), _settings.Embedding.Model, _settings.Embedding.ApiKey?.Source),
+            new ModelStatus(_settings.Decision.Url.ToString(), _settings.Decision.Model, _settings.Decision.ApiKey?.Source),
+            Directory.Exists(transcripts) ? Directory.EnumerateFiles(transcripts, "*.jsonl", SearchOption.AllDirectories).Count() : 0,
+            _settings.Clients.Select(client => new ClientStatus(
+                client.Name, client.ContextFile, HasBlock(client.ContextFile), client is { SessionsDir: not null, Format: not null })).ToList());
+    }
+
+    /// <summary>Indexes everything again from the files, then fills missing vectors in the background.</summary>
+    public (int Pages, int Transcripts) Reindex()
+    {
+        var counts = Index.Rebuild();
+        _vectors.Request();
+        return counts;
+    }
+
+    private static bool HasBlock(string contextFile) =>
+        File.Exists(contextFile) && TextFile.Read(contextFile)?.Text.Contains(ResidentBlock.BeginMarker, StringComparison.Ordinal) == true;
 
     /// <summary>The models of the settings, called through the shared client: retries and a cool-down on failure.</summary>
     public static (Embed Embed, Decide Decide) Models(TacitSettings settings, HttpClient http, TimeProvider time, ILogger logger)

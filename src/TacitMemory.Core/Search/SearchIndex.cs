@@ -82,6 +82,21 @@ internal sealed class SearchIndex : IDisposable
         SyncLayer(Layers.Raw);
     }
 
+    /// <summary>
+    /// Indexes every page and transcript from scratch; vectors are kept, since they belong to chunk text, not to a
+    /// source. Returns how many pages and transcripts are indexed.
+    /// </summary>
+    public (int Pages, int Transcripts) Rebuild()
+    {
+        lock (_gate)
+            _connection.Execute("DELETE FROM sources; DELETE FROM chunks; DELETE FROM chunks_fts; DELETE FROM links;");
+        SyncAll();
+        lock (_gate)
+            return (
+                _connection.ExecuteScalar<int>("SELECT count(*) FROM sources WHERE layer = @layer", new { layer = Layers.Page }),
+                _connection.ExecuteScalar<int>("SELECT count(*) FROM sources WHERE layer = @layer", new { layer = Layers.Raw }));
+    }
+
     /// <summary>Brings one layer (<see cref="Layers"/>) up to date and drops its sources that are gone from disk.</summary>
     public void SyncLayer(string layer)
     {

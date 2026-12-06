@@ -1,0 +1,298 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
+using TacitMemory.Core;
+using TacitMemory.Core.Service;
+using TacitMemory.Core.Settings;
+using TacitMemory.Core.Tests;
+using TacitMemory.Core.Writing;
+using TacitMemory.Host.Api;
+
+namespace TacitMemory.Host.Tests;
+
+public sealed class TacitApiTests : IAsyncLifetime
+{
+    private const string UpdateVariable = "TACIT_UPDATE_OPENAPI";
+    private const string Config = """
+        machine:
+          name: workstation
+        models:
+          embedding:
+            url: http://localhost:9/v1
+            model: stub
+            apiKey: embed-secret
+          decision:
+            url: http://localhost:9/v1
+            model: stub
+        clients:
+          - name: claude
+            contextFile: ~/CLAUDE.md
+        """;
+
+    private readonly TestHome _home = new();
+    private readonly HttpClient _local = PeerClients.Local();
+    private readonly HttpClient _remote = PeerClients.Remote();
+    private TacitService _service = null!;
+    private TacitHost _host = null!;
+
+    private TacitOptions Options => new() { TacitHome = _home.TacitHome, UserHome = _home.UserHome, HostName = "workstation" };
+
+    private string Memory => Path.Combine(_home.TacitHome, "memory");
+
+    private string Raw => Path.Combine(_home.TacitHome, "raw");
+
+    public async Task InitializeAsync()
+    {
+        foreach (var repo in new[] { Memory, Raw })
+        {
+            Directory.CreateDirectory(repo);
+            TestHome.Git(repo, "init", "-q", "-b", "main");
+        }
+        File.WriteAllText(Path.Combine(Memory, "persona.md"), "## Must\n- Answer in English.\n\n## Domain: linux\nTrigger: when working on Linux boxes\n\n### Must\n- {workstation} Use apt.\n- {server-box} Use dnf.\n- {omp} Keep output short.\n");
+        var session = Path.Combine(Raw, "workstation", "claude", "2026-10", "s1.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(session)!);
+        File.WriteAllText(session, string.Join('\n', Enumerable.Range(1, 60).Select(n => $$"""{"ts":"2026-10-30T09:{{n % 60:00}}:00Z","role":"user","text":"line {{n}}"}""")) + "\n");
+        foreach (var repo in new[] { Memory, Raw })
+        {
+            TestHome.Git(repo, "add", ".");
+            TestHome.Git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+        }
+        File.WriteAllText(Path.Combine(_home.TacitHome, "config.yaml"), Config);
+
+        var settings = SettingsLoader.Load(Options);
+        _service = new TacitService(settings, _home.Clock, NullLogger.Instance,
+            (_, _) => Task.FromResult<float[][]?>(null), (_, _, _, _) => Task.FromResult<IReadOnlyDictionary<string, double>?>(null));
+        _service.Start(watch: false);
+        _host = await TacitHost.TryStartAsync(_service, Options, 0, null, NullLoggerProvider.Instance, PeerClients.OnlyLoopbackIsLocal)
+            ?? throw new InvalidOperationException("Port 0 is never in use.");
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _host.DisposeAsync();
+        await _service.DisposeAsync();
+        _local.Dispose();
+        _remote.Dispose();
+        _home.Dispose();
+    }
+
+    private Uri Url(string path) => new(_host.Endpoint, path);
+
+    private static StringContent Json(object body) =>
+        new(JsonSerializer.Serialize(body, new JsonSerializerOptions(JsonSerializerDefaults.Web)), Encoding.UTF8, "application/json");
+
+    private static async Task<JsonNode> Node(HttpResponseMessage response) => JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+
+    private async Task<JsonNode> GetAsync(string path)
+    {
+        using var response = await _local.GetAsync(Url(path));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await Node(response);
+    }
+
+    private async Task<(HttpStatusCode Status, JsonNode Body)> SendAsync(HttpMethod method, string path, object body, HttpClient? client = null)
+    {
+        using var request = new HttpRequestMessage(method, Url(path)) { Content = Json(body) };
+        using var response = await (client ?? _local).SendAsync(request);
+        return (response.StatusCode, await Node(response));
+    }
+
+    [Fact]
+    public async Task Status_answers_without_a_login_from_another_device()
+    {
+        using var response = await _remote.GetAsync(Url("/api/status"));
+        var status = await Node(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("workstation", status["machine"]!.GetValue<string>());
+        Assert.Equal(["memory", "raw"], status["repos"]!.AsArray().Select(repo => repo!["repo"]!.GetValue<string>()));
+        Assert.Equal("configFile", status["embedding"]!["key"]!.GetValue<string>());
+        Assert.True(status["clients"]![0]!["injected"]!.GetValue<bool>());
+        Assert.DoesNotContain("embed-secret", status.ToJsonString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Guards_refuse_other_origins_foreign_hosts_and_non_json_writes()
+    {
+        using var origin = new HttpRequestMessage(HttpMethod.Get, Url("/api/status"));
+        origin.Headers.TryAddWithoutValidation("Origin", "https://evil.example");
+        using var refusedOrigin = await _local.SendAsync(origin);
+        Assert.Equal(HttpStatusCode.Forbidden, refusedOrigin.StatusCode);
+
+        using var host = new HttpRequestMessage(HttpMethod.Get, Url("/api/status"));
+        host.Headers.Host = "evil.example";
+        using var refusedHost = await _local.SendAsync(host);
+        Assert.Equal(HttpStatusCode.Forbidden, refusedHost.StatusCode);
+
+        using var text = await _local.PostAsync(Url("/api/pages"), new StringContent("{}", Encoding.UTF8, "text/plain"));
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, text.StatusCode);
+    }
+
+    [Fact]
+    public async Task Removed_routes_are_not_found()
+    {
+        foreach (var path in new[] { "/mcp", "/api/session", "/api/backup", "/api/bindings" })
+        {
+            using var response = await _local.GetAsync(Url(path));
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Pages_are_written_read_updated_corroborated_and_listed()
+    {
+        var created = await SendAsync(HttpMethod.Post, "/api/pages", new { slug = "test-dec", type = "decision", title = "Test", tags = new[] { "app" }, body = "Use Valkey.", force = true });
+        Assert.Equal(HttpStatusCode.OK, created.Status);
+        Assert.Equal("written", created.Body["status"]!.GetValue<string>());
+
+        var appended = await SendAsync(HttpMethod.Put, "/api/pages/test-dec", new { body = "Extra note.", append = true });
+        Assert.Equal(HttpStatusCode.OK, appended.Status);
+        var corroborated = await SendAsync(HttpMethod.Post, "/api/pages/test-dec/corroborate", new { sources = new[] { "raw:box/omp/2026-12/s1" } });
+        Assert.Equal(HttpStatusCode.OK, corroborated.Status);
+
+        var page = (await GetAsync("/api/pages/test-dec"))["text"]!.GetValue<string>();
+        Assert.Contains("Use Valkey.", page, StringComparison.Ordinal);
+        Assert.Contains("Extra note.", page, StringComparison.Ordinal);
+        Assert.Contains("raw:box/omp/2026-12/s1", page, StringComparison.Ordinal);
+        Assert.Contains("page: new test-dec", (await GetAsync("/api/pages/test-dec/history"))["text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal("test-dec", (await GetAsync("/api/pages?tag=app"))["pages"]![0]!["slug"]!.GetValue<string>());
+
+        var again = await SendAsync(HttpMethod.Post, "/api/pages", new { slug = "test-dec", type = "decision", title = "Test", body = "Again." });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, again.Status);
+        Assert.Equal("refused", again.Body["status"]!.GetValue<string>());
+
+        using var missing = await _local.GetAsync(Url("/api/pages/missing"));
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
+    public async Task Workstreams_are_logged_shown_and_closed()
+    {
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/workstreams/app/log", new { body = "done X" })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Put, "/api/workstreams/app/status", new { status = "done" })).Status);
+
+        Assert.Contains("(workstation): done X", (await GetAsync("/api/workstreams/app"))["text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal("done", (await GetAsync("/api/workstreams?status=done"))["workstreams"]![0]!["status"]!.GetValue<string>());
+        Assert.Empty((await GetAsync("/api/workstreams?status=active"))["workstreams"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task Rules_go_through_review_and_show_by_machine_and_client()
+    {
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/rules", new { section = "defaults", body = "always use X", force = true })).Status);
+        var candidates = (await GetAsync("/api/candidates"))["candidates"]!.AsArray();
+        Assert.Equal(1, candidates.Single()!["number"]!.GetValue<int>());
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/candidates/approve", new { numbers = new[] { 1 } })).Status);
+        Assert.Contains("always use X", (await GetAsync("/api/persona"))["text"]!.GetValue<string>(), StringComparison.Ordinal);
+
+        static string[] Rules(JsonNode view) => view["sections"]![0]!["rules"]!.AsArray().Select(rule => rule!.GetValue<string>()).ToArray();
+        Assert.Equal(["Use apt.", "{omp} Keep output short."], Rules(await GetAsync("/api/rules/linux")));
+        Assert.Equal(["Use apt.", "Keep output short."], Rules(await GetAsync("/api/rules/linux?client=omp")));
+        Assert.Equal(["Use apt."], Rules(await GetAsync("/api/rules/linux?client=claude")));
+        Assert.Equal(3, Rules(await GetAsync("/api/rules/linux?all=true")).Length);
+        Assert.Equal("linux", (await GetAsync("/api/rules"))["domains"]![0]!["domain"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Transcripts_are_listed_and_read_in_pages()
+    {
+        var session = (await GetAsync("/api/raw?client=claude"))["sessions"]![0]!;
+        Assert.Equal(("workstation/claude/2026-10/s1", 60), (session["id"]!.GetValue<string>(), session["entries"]!.GetValue<int>()));
+
+        var first = await GetAsync("/api/raw/lines?id=workstation/claude/2026-10/s1&limit=10");
+        Assert.Equal(10, first["lines"]!.AsArray().Count);
+        var range = await GetAsync("/api/raw/lines?id=" + Uri.EscapeDataString("raw:workstation/claude/2026-10/s1#L40-52"));
+        Assert.Equal((40, 52), (range["from"]!.GetValue<int>(), range["to"]!.GetValue<int>()));
+        Assert.Contains("line 40", range["lines"]![0]!.GetValue<string>(), StringComparison.Ordinal);
+
+        using var missing = await _local.GetAsync(Url("/api/raw/lines?id=workstation/claude/2026-10/none"));
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
+    public async Task Search_answers_with_text_and_items()
+    {
+        await SendAsync(HttpMethod.Post, "/api/pages", new { slug = "cache", type = "decision", title = "Cache", body = "Use Valkey for the cache.", force = true });
+
+        var (status, answer) = await SendAsync(HttpMethod.Post, "/api/search", new { query = "Valkey cache" });
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("cache", answer["items"]![0]!["source"]!.GetValue<string>());
+        Assert.Contains("[page cache]", answer["text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(HttpMethod.Post, "/api/search", new { query = " " })).Status);
+    }
+
+    [Fact]
+    public async Task Config_hides_keys_keeps_them_on_save_and_is_changed_from_this_machine_only()
+    {
+        var config = await GetAsync("/api/config");
+        var text = config["text"]!.GetValue<string>();
+        Assert.DoesNotContain("embed-secret", text, StringComparison.Ordinal);
+        Assert.Contains(ConfigText.Mask, text, StringComparison.Ordinal);
+
+        var edited = text.Replace("name: workstation", "name: workstation\n  description: Main box", StringComparison.Ordinal);
+        var remote = await SendAsync(HttpMethod.Put, "/api/config", new { hash = config["hash"]!.GetValue<string>(), text = edited }, _remote);
+        Assert.Equal(HttpStatusCode.Forbidden, remote.Status);
+
+        var saved = await SendAsync(HttpMethod.Put, "/api/config", new { hash = config["hash"]!.GetValue<string>(), text = edited });
+        Assert.Equal(HttpStatusCode.OK, saved.Status);
+        Assert.Contains("Restart", saved.Body["message"]!.GetValue<string>(), StringComparison.Ordinal);
+        var file = File.ReadAllText(Path.Combine(_home.TacitHome, "config.yaml"));
+        Assert.Contains("apiKey: embed-secret", file, StringComparison.Ordinal);
+        Assert.Contains("description: Main box", file, StringComparison.Ordinal);
+
+        var stale = await SendAsync(HttpMethod.Put, "/api/config", new { hash = config["hash"]!.GetValue<string>(), text = edited });
+        Assert.Equal(HttpStatusCode.Conflict, stale.Status);
+        var invalid = await SendAsync(HttpMethod.Put, "/api/config", new { hash = saved.Body["hash"]!.GetValue<string>(), text = edited + "\nbackup:\n  keep: 3\n" });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.Status);
+    }
+
+    [Fact]
+    public async Task Sync_scan_and_reindex_answer()
+    {
+        var sync = await SendAsync(HttpMethod.Post, "/api/sync", new { repo = "memory" });
+        Assert.Equal("local", sync.Body["repos"]![0]!["state"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/raw/scan", new { dryRun = true })).Status);
+        var reindex = await SendAsync(HttpMethod.Post, "/api/reindex", new { });
+        Assert.Equal(1, reindex.Body["transcripts"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task The_document_matches_the_snapshot_and_has_no_v1_routes()
+    {
+        var json = await _local.GetStringAsync(Url("/api/openapi.json"));
+        var document = JsonNode.Parse(json)!;
+        var paths = document["paths"]!.AsObject().Select(path => path.Key).ToList();
+
+        Assert.Contains("/api/update-check", paths);
+        Assert.Contains("/api/pages/{slug}/supersede", paths);
+        foreach (var removed in new[] { "/api/session", "/api/access-password", "/api/backup", "/api/restore", "/api/consolidation", "/api/prompts", "/api/recall/trace", "/api/bindings", "/api/sync/preview", "/api/sync/side" })
+            Assert.DoesNotContain(paths, path => path.StartsWith(removed, StringComparison.Ordinal));
+        Assert.DoesNotContain("\"401\"", json, StringComparison.Ordinal);
+
+        var canonical = document.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).ReplaceLineEndings("\n");
+        var snapshot = Path.Combine(RepositoryRoot(), "web", "openapi.json");
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(UpdateVariable)))
+        {
+            File.WriteAllText(snapshot, canonical + "\n");
+            return;
+        }
+        Assert.True(
+            JsonNode.Parse(File.ReadAllText(snapshot))!.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).ReplaceLineEndings("\n") == canonical,
+            $"The API document no longer matches {snapshot}. If the change is intended, run this test with {UpdateVariable}=1.");
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "TacitMemory.slnx")))
+                return dir.FullName;
+        }
+        throw new InvalidOperationException("The solution folder was not found above the test assembly.");
+    }
+}
