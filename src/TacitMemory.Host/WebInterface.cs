@@ -48,7 +48,7 @@ internal static class WebInterface
             }
             if (!File.Exists(Path.Combine(root, EntryFile)))
             {
-                await Results.Text($"The web interface is not built: {root} has no {EntryFile}. Build it with `bun run build` in web/, or publish the CLI project.",
+                await Results.Text($"The web interface is not built: the web folder beside the executable has no {EntryFile}. Build it with `bun run build` in web/, or publish the CLI project.",
                     "text/plain; charset=utf-8", statusCode: StatusCodes.Status404NotFound).ExecuteAsync(context);
                 return;
             }

@@ -9,11 +9,11 @@ flowchart LR
     Agent[AI 客户端] -->|托管区块| Context[上下文文件]
     Agent -->|tacit CLI| Cli
     User[用户] -->|tacit CLI| Cli
-    Browser[浏览器] -->|/api| Host
+    Browser[浏览器] -->|/ui 网页 · /api| Host
     Cli -->|HTTP /api| Host
     Cli -->|init / check / guide / probe| Core
     subgraph Host["TacitMemory.Host（ASP.NET Core）"]
-        Api[TacitHost / TacitApi]
+        Api[TacitHost / TacitApi / WebInterface]
     end
     Api --> Service
     subgraph Core["TacitMemory.Core"]
@@ -38,7 +38,7 @@ flowchart LR
 | 程序集 | 职责 | 依赖 |
 | :--- | :--- | :--- |
 | `TacitMemory.Core` | 全部记忆、解析、写入、检索、采集、同步与配置规则；类型全部保持 `internal`，经 `InternalsVisibleTo` 只对 `Host`、`Cli`（`tacit`）、`Benchmarks` 与测试开放 | 无 |
-| `TacitMemory.Host` | 薄 HTTP 入口（`TacitHost`、`TacitApi`、`ApiJson`），负责 Kestrel 监听、安全护栏、JSON 源生成契约与 OpenAPI 文档，不含业务规则，同样只对 `Cli` 与测试开放 | `Core` |
+| `TacitMemory.Host` | 薄 HTTP 入口（`TacitHost`、`TacitApi`、`ApiJson`、`WebInterface`），负责 Kestrel 监听、安全护栏、JSON 源生成契约、OpenAPI 文档与 `/ui` 网页托管，不含业务规则，同样只对 `Cli` 与测试开放 | `Core` |
 | `TacitMemory.Cli` | 命令行入口（`Program`、`CommandLine`、`CommandRunner`、`Commands`、`MemoryCommands`、`ServiceClient`、`AgentGuide`）。除离线命令 `init`、`check`、`guide`、`probe` 与启动服务的 `serve` 外，全部经 HTTP 调用 `/api/*` | `Core`、`Host` |
 
 ### Core 代码地图与不变量
@@ -61,7 +61,8 @@ flowchart LR
 
   ```bash
   export TACIT_HOME=$(mktemp -d)/home
-  tacit init                                    # 然后在 $TACIT_HOME/config.yaml 中设置 server.port: 18990
+  tacit init                                    # 然后在 $TACIT_HOME/config.yaml 中设置 server.port: 18990，
+                                                # models.* 的 url / model 填任意占位值即可启动
   tacit serve                                   # 另开终端
   cd web && TACIT_SERVICE_PORT=18990 bun run dev
   ```

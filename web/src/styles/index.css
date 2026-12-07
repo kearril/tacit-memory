@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
-/* The design tokens of the hand-drawn notebook. Components use these names only: no colour, size or radius is
-   written anywhere else. */
+/* The design tokens of the hand-drawn notebook. Components take every colour, font and radius from these names. */
 @theme {
   --color-paper: #f2f4f0;
   --color-sheet: #fbfcfa;
+  --color-ink-on-forest: #ffffff;
   --color-dot: #d3dad2;
   --color-ink: #1f2a24;
   --color-ink-soft: #3c4842;

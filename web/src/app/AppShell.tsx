@@ -54,6 +54,12 @@ export function AppShell() {
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-(--page-width) flex-col px-5 desk:px-10">
+      <a
+        href="#content"
+        className="sr-only rounded-sketch bg-sheet px-4 py-2 text-forest focus:not-sr-only focus:absolute focus:top-3 focus:left-3"
+      >
+        {copy.skipToContent}
+      </a>
       <header className="flex items-center gap-6 py-5">
         <NavLink to={paths.today} className="flex items-center gap-2.5 text-ink no-underline">
           <BrandDoodle />
@@ -77,7 +83,7 @@ export function AppShell() {
             <SearchDoodle />
           </button>
           <label
-            className={`min-h-11 min-w-0 items-center gap-2 rounded-sketch border-pen border-pencil bg-sheet px-4 text-ink-muted focus-within:border-forest desk:flex desk:w-72 ${searchOpen ? "flex" : "hidden"}`}
+            className={`min-h-11 min-w-0 items-center gap-2 rounded-sketch border-pen border-pencil bg-sheet px-4 text-ink-muted focus-within:border-forest focus-within:outline-2 focus-within:outline-offset-3 focus-within:outline-forest desk:flex desk:w-72 ${searchOpen ? "flex" : "hidden"}`}
           >
             <SearchDoodle />
             <span className="sr-only">{copy.search.label}</span>
@@ -98,7 +104,7 @@ export function AppShell() {
           </label>
         </search>
       </header>
-      <main className="flex-1 pb-28 desk:pb-16">
+      <main id="content" tabIndex={-1} className="flex-1 pb-28 outline-none desk:pb-16">
         <Outlet />
       </main>
       <nav

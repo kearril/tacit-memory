@@ -5,6 +5,8 @@ export const zh = {
   brand: "TacitMemory",
   documentTitle: (page: string) => `${page} · TacitMemory`,
 
+  skipToContent: "跳到正文",
+
   nav: {
     label: "主导航",
     today: "今天",
@@ -56,7 +58,6 @@ export const zh = {
     marks: "记号",
     kept: "记住了",
     dropped: "划掉了",
-    squiggle: "波浪下划线",
     buttons: "按钮",
     primary: "记住它",
     secondary: "不用了",

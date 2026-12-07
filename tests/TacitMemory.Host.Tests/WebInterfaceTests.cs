@@ -90,8 +90,8 @@ public sealed class WebInterfaceTests : TacitApiTestBase
         using var response = await _local.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
 
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.DoesNotContain("secret", body, StringComparison.Ordinal);
-        Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]
