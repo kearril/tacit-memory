@@ -28,7 +28,7 @@ internal sealed record ActivityDay(DateOnly Date, IReadOnlyList<DaySession> Sess
 /// that day (by the commit that added each line). Read from the files and git, never from session text beyond each
 /// session's first user turn.
 /// </summary>
-internal sealed class ActivityReads(string memoryPath, string rawPath)
+internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvider time)
 {
     /// <summary>The most days one request for counts covers: eighteen weeks.</summary>
     public const int MaxDays = 18 * 7;
@@ -129,7 +129,9 @@ internal sealed class ActivityReads(string memoryPath, string rawPath)
             foreach (var clientFolder in Directory.EnumerateDirectories(machineFolder))
             {
                 var client = Path.GetFileName(clientFolder);
-                var newest = Directory.EnumerateDirectories(clientFolder).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal).LastOrDefault();
+                var newest = Directory.EnumerateDirectories(clientFolder).Select(Path.GetFileName).OfType<string>()
+                    .Where(name => DateOnly.TryParseExact(name, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                    .Order(StringComparer.Ordinal).LastOrDefault();
                 if (newest is null)
                     continue;
                 foreach (var file in Directory.EnumerateFiles(Path.Combine(clientFolder, newest), "*.jsonl"))
@@ -171,7 +173,8 @@ internal sealed class ActivityReads(string memoryPath, string rawPath)
             }
             return null;
         }
-        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        // InvalidOperationException: a line that is not an object, or a lone surrogate left by a client cutting text.
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             return null;
         }
@@ -180,7 +183,13 @@ internal sealed class ActivityReads(string memoryPath, string rawPath)
     private static string Cut(string text)
     {
         var line = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return line.Length <= FirstLength ? line : line[..(FirstLength - 1)] + "…";
+        if (line.Length <= FirstLength)
+            return line;
+        var length = FirstLength - 1;
+        // Never split a surrogate pair, which would leave half an emoji.
+        if (char.IsHighSurrogate(line[length - 1]))
+            length--;
+        return line[..length] + "…";
     }
 
     private async Task<IReadOnlyList<DayWrite>> WritesAsync(DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken)
@@ -188,11 +197,11 @@ internal sealed class ActivityReads(string memoryPath, string rawPath)
         var git = new GitCli(memoryPath);
         if (!git.IsRepositoryRoot())
             return [];
-        // git filters by commit date, which a rebase moves; the author date, when the write was made, decides the day.
+        // git filters by commit date, which a rebase moves later, even days later for writes made offline; the author
+        // date, when the write was made, decides the day. So only the start bounds the log, with room for clock skew.
         var since = start.AddDays(-2).ToString("O", CultureInfo.InvariantCulture);
-        var until = end.AddDays(2).ToString("O", CultureInfo.InvariantCulture);
         var (exitCode, output, _) = await git.TryRunAsync(cancellationToken,
-            "log", $"--since={since}", $"--until={until}", $"--format=%aI%x1f%s%x1f%(trailers:key={WriteOp.Trailer},valueonly,separator=%x2C)%x1e");
+            "log", $"--since={since}", $"--format=%aI%x1f%s%x1f%(trailers:key={WriteOp.Trailer},valueonly,separator=%x2C)%x1e");
         // A repository without commits has no log.
         if (exitCode != 0)
             return [];
@@ -243,7 +252,7 @@ internal sealed class ActivityReads(string memoryPath, string rawPath)
         if (list.Items.Count == 0)
             return [];
         var added = await LineTimesAsync(cancellationToken);
-        var now = DateTimeOffset.UtcNow;
+        var now = time.GetUtcNow();
         return list.Items
             .Select(item => new DayCandidate(item.Number, item.Section, item.Domain, item.Trigger, item.Tags?.ToString(), item.Text,
                 added.TryGetValue(item.Line, out var time) ? time : now))

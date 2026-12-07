@@ -1125,6 +1125,15 @@ export interface paths {
                         "application/json": components["schemas"]["WriteResult"];
                     };
                 };
+                /** @description Precondition Failed */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
                 /** @description Unsupported Media Type */
                 415: {
                     headers: {
@@ -1220,6 +1229,15 @@ export interface paths {
                 };
                 /** @description Conflict */
                 409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Precondition Failed */
+                412: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2401,6 +2419,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description Sessions per local day from `from` to `to`, both included. A range covers 1 to 126 days; a longer or reversed one is refused with 400. */
         get: {
             parameters: {
                 query: {
@@ -2902,7 +2921,7 @@ export interface components {
             similar: components["schemas"]["SimilarEntry"][];
         };
         /** @enum {unknown} */
-        WriteStatus: "written" | "refused" | "blocked" | "decisionDown";
+        WriteStatus: "written" | "refused" | "blocked" | "decisionDown" | "stale";
     };
     responses: never;
     parameters: never;

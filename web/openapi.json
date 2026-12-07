@@ -1027,6 +1027,16 @@
               }
             }
           },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteResult"
+                }
+              }
+            }
+          },
           "415": {
             "description": "Unsupported Media Type",
             "content": {
@@ -1118,6 +1128,16 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteResult"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -2355,6 +2375,7 @@
         "tags": [
           "tacit"
         ],
+        "description": "Sessions per local day from `from` to `to`, both included. A range covers 1 to 126 days; a longer or reversed one is refused with 400.",
         "parameters": [
           {
             "name": "from",
@@ -3958,7 +3979,8 @@
           "written",
           "refused",
           "blocked",
-          "decisionDown"
+          "decisionDown",
+          "stale"
         ]
       }
     }

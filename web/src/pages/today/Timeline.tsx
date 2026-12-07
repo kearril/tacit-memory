@@ -45,8 +45,8 @@ export function Timeline({
           vectorEffect="non-scaling-stroke"
         />
       </svg>
-      {entries.map((entry) => (
-        <li key={keyOf(entry)} className="relative flex gap-3.5 pb-10 desk:gap-4.5">
+      {entries.map((entry, i) => (
+        <li key={keyOf(entry, i)} className="relative flex gap-3.5 pb-10 desk:gap-4.5">
           <span className="w-14 flex-none pt-0.5 text-right text-sm text-ink-muted tabular-nums">
             {entry.kind === "chat" ? text.periods[entry.group.period] : text.clock(entry.at)}
           </span>
@@ -79,12 +79,13 @@ export function Timeline({
   );
 }
 
-function keyOf(entry: Entry): string {
+// Two writes can share their second, kind and target, so a write's key also carries its place in the list.
+function keyOf(entry: Entry, index: number): string {
   switch (entry.kind) {
     case "ask":
       return `ask:${candidateKey(entry.candidate)}`;
     case "note":
-      return `note:${entry.write.at}:${entry.write.kind}:${entry.write.target ?? ""}`;
+      return `note:${entry.write.at}:${entry.write.kind}:${entry.write.target ?? ""}:${index}`;
     case "chat":
       return `chat:${entry.group.period}:${entry.group.machine}`;
   }
@@ -172,7 +173,7 @@ function Chat({ group }: { readonly group: ChatGroup }) {
           width="14"
           height="14"
           viewBox="0 0 14 14"
-          className={`transition-transform ${open ? "rotate-180" : ""}`}
+          className={`transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
         >
           <path
             className="stroke-ink-muted"

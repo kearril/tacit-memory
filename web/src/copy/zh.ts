@@ -92,7 +92,6 @@ export const zh = {
 
     history: {
       heading: "近 18 周的对话",
-      heatmap: "近 18 周每天对话次数的热力图",
       days: "往日",
       yesterday: "昨天",
       sessions: (count: number) => (count === 0 ? "" : String(count)),
@@ -130,7 +129,10 @@ export const zh = {
 
   clients: {
     heading: "连着的客户端",
-    names: { claude: "Claude Code", omp: "omp", agy: "Antigravity" } as Record<string, string | undefined>,
+    names: { claude: "Claude Code", omp: "omp", agy: "Antigravity", antigravity: "Antigravity" } as Record<
+      string,
+      string | undefined
+    >,
     lastSeen: (machine: string, when: string) => `${machine}，${when}`,
     never: "还没有对话",
     none: "还没有接入客户端。",

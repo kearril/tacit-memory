@@ -19,6 +19,9 @@ internal enum WriteStatus
 
     /// <summary>The decision model did not answer, so the duplicate check could not run; nothing was written.</summary>
     DecisionDown,
+
+    /// <summary>A review named the candidates it saw, and the list no longer matches them; nothing was written.</summary>
+    Stale,
 }
 
 internal sealed record WriteResult(WriteStatus Status, string Message, IReadOnlyList<SimilarEntry> Similar)
@@ -453,6 +456,9 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
     /// <summary>The candidates waiting for review; null when candidates.md is not valid UTF-8.</summary>
     public CandidateList? Candidates() => Read(CandidatesPath) is { } text ? CandidateList.Parse(text) : null;
 
+    private static readonly WriteResult Stale = new(WriteStatus.Stale,
+        "candidates.md changed since it was read: a number no longer names the candidate shown. Read the candidates again.", []);
+
     // Candidates are named by number when asked and by their line when replayed, since numbers shift with other writes.
     private async Task<WriteResult> DoReviewAsync(WriteOp op, bool approve, CancellationToken cancellationToken)
     {
@@ -466,13 +472,15 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
             .Select(line => list.Items.FirstOrDefault(candidate => lines[candidate.Line] == line)?.Number ?? 0)
             .ToList();
         var unknown = numbers.Where(number => number < 1 || number > list.Items.Count).ToList();
+        if (op.Expected is not null && unknown.Count > 0)
+            return Stale;
         if (numbers.Count == 0 || unknown.Count > 0)
             return WriteResult.Refuse(op.Numbers is null
                 ? "Some reviewed candidates are no longer in candidates.md."
                 : $"No candidate {string.Join(", ", unknown)}; there are {list.Items.Count}.");
         if (op.Expected is { } expected
             && (expected.Count != numbers.Count || numbers.Where((number, i) => list.Items[number - 1].Text != expected[i]).Any()))
-            return WriteResult.Refuse("candidates.md changed since it was read: a number no longer names the candidate shown. Read the candidates again.");
+            return Stale;
         var chosen = numbers.Distinct().Order().Select(number => list.Items[number - 1]).ToList();
         _resolved = op with { Numbers = null, Expected = null, Candidates = chosen.Select(candidate => lines[candidate.Line]).ToList() };
         var label = string.Join(", ", chosen.Select(candidate => candidate.Number.ToString(CultureInfo.InvariantCulture)));

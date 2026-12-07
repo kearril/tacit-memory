@@ -15,7 +15,7 @@ public sealed class ActivityReadsTests : IDisposable
     {
         Directory.CreateDirectory(Memory);
         TestHome.Git(Memory, "init", "-q", "-b", "main");
-        Reads = new ActivityReads(Memory, Raw);
+        Reads = new ActivityReads(Memory, Raw, TimeProvider.System);
     }
 
     public void Dispose() => _home.Dispose();
@@ -29,14 +29,15 @@ public sealed class ActivityReadsTests : IDisposable
     private static DateTimeOffset Utc(int month, int day, int hour, int minute = 0) => new(2026, month, day, hour, minute, 0, TimeSpan.Zero);
 
     // A commit made at a given moment, as a write, a hand edit or a sync would make it.
-    private void Commit(string file, string text, string message, DateTimeOffset at, string? op = null)
+    private void Commit(string file, string text, string message, DateTimeOffset at, string? op = null, DateTimeOffset? committed = null)
     {
         var path = Path.Combine(Memory, file);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, text);
         TestHome.Git(Memory, "add", "--", file);
         var start = new ProcessStartInfo("git") { WorkingDirectory = Memory, RedirectStandardOutput = true, RedirectStandardError = true };
-        start.Environment["GIT_AUTHOR_DATE"] = start.Environment["GIT_COMMITTER_DATE"] = at.ToString("O");
+        start.Environment["GIT_AUTHOR_DATE"] = at.ToString("O");
+        start.Environment["GIT_COMMITTER_DATE"] = (committed ?? at).ToString("O");
         string[] args = ["-c", "user.name=tacit", "-c", "user.email=tacit@localhost", "commit", "-q", "-m", message];
         foreach (var arg in op is null ? args : [.. args, "-m", $"{WriteOp.Trailer}: {op}"])
             start.ArgumentList.Add(arg);
@@ -70,6 +71,29 @@ public sealed class ActivityReadsTests : IDisposable
         Assert.Equal(
             [(Utc(11, 2, 1), WriteOp.PageNew, "db-upgrade", "Database upgrade"), (Utc(11, 2, 4), WriteOp.WorkstreamLog, "my-app", null)],
             day.Writes.Select(write => (write.At.ToUniversalTime(), write.Kind, write.Target, write.Title)));
+    }
+
+    [Fact]
+    public async Task A_write_made_offline_and_rebased_days_later_stays_on_the_day_it_was_made()
+    {
+        Commit("pages/trip-notes.md", "---\ntitle: Trip notes\n---\n", "page: new trip-notes", Utc(11, 6, 18), op: "o1", committed: Utc(11, 9, 8));
+
+        var day = await Reads.DayAsync(new DateOnly(2026, 11, 6), TimeZoneInfo.Utc, CancellationToken.None);
+
+        Assert.Equal(["trip-notes"], day.Writes.Select(write => write.Target));
+    }
+
+    [Fact]
+    public async Task A_session_with_a_broken_opening_is_left_out_without_failing_the_day()
+    {
+        var at = Utc(11, 2, 10);
+        SessionLines("workstation", "claude", at, $$"""{"ts":"{{at:O}}","role":"user","text":"cut \ud83d"}""");
+        SessionLines("workstation", "claude", at, "[]");
+        Session("workstation", "omp", at, "Still counted.");
+
+        var day = await Reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None);
+
+        Assert.Equal(["Still counted."], day.Sessions.Select(session => session.First));
     }
 
     [Fact]
@@ -133,6 +157,16 @@ public sealed class ActivityReadsTests : IDisposable
         Assert.StartsWith("Fix the flaky test xxx", session.First, StringComparison.Ordinal);
         Assert.Equal(ActivityReads.FirstLength, session.First.Length);
         Assert.Equal([new DayCount(new DateOnly(2026, 11, 2), 1)], Reads.Days(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 2), TimeZoneInfo.Utc).Days);
+    }
+
+    [Fact]
+    public async Task A_first_turn_is_never_cut_through_an_emoji()
+    {
+        Session("workstation", "claude", Utc(11, 2, 10), new string('a', ActivityReads.FirstLength - 2) + "\ud83d\ude00 and more");
+
+        var first = (await Reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None)).Sessions.Single().First;
+
+        Assert.Equal(new string('a', ActivityReads.FirstLength - 2) + "…", first);
     }
 
     [Fact]

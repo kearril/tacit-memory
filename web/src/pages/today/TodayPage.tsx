@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useDocumentTitle } from "../../app/use-document-title";
 import { MoonDoodle, SunDoodle, TeacupDoodle } from "../../components/doodles";
@@ -36,19 +36,41 @@ const text = copy.today;
 /** The home page: today, or another day picked from the history, at /ui/ and /ui/day/YYYY-MM-DD. */
 export function TodayPage() {
   const { date } = useParams();
-  const now = useMemo(() => new Date(), []);
+  const now = useNow();
   const today = dateKey(now);
   const selected = date ?? today;
-  if (dateOf(selected) === null) {
+  const at = dateOf(selected);
+  if (at === null) {
     return <NotFound />;
   }
-  // Keyed by the day, so a filter or a decision on one day does not carry over to another.
-  return <Day key={selected} date={selected} today={today} now={now} />;
+  // Keyed by the day, so a filter or a decision on one day does not carry over to another; a page left open past
+  // midnight moves on to the new today.
+  return <Day key={selected} date={selected} at={at} today={today} now={now} />;
 }
 
-function Day({ date, today, now }: { readonly date: string; readonly today: string; readonly now: Date }) {
+/** The current time, moving on once a minute so "today" and "an hour ago" stay true on a page left open. */
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+function Day({
+  date,
+  at,
+  today,
+  now,
+}: {
+  readonly date: string;
+  readonly at: Date;
+  readonly today: string;
+  readonly now: Date;
+}) {
   const isToday = date === today;
-  useDocumentTitle(isToday ? text.title : text.dayTitle(dateOf(date)!));
+  useDocumentTitle(isToday ? text.title : text.dayTitle(at));
   const day = useDay(date);
   const history = useHistory(today);
   const status = useStatus();
@@ -72,7 +94,7 @@ function Day({ date, today, now }: { readonly date: string; readonly today: stri
             <StatusLine status={status.data} latest={latest} />
           </div>
         )}
-        <p className="m-0 mb-2.5 text-base text-ink-soft">{text.dateLine(dateOf(date)!)}</p>
+        <p className="m-0 mb-2.5 text-base text-ink-soft">{text.dateLine(at)}</p>
         {day.isPending ? (
           <p className="text-ink-muted">{text.loading}</p>
         ) : day.isError ? (

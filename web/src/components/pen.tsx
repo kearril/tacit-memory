@@ -105,7 +105,7 @@ export function SketchButton({ variant = "primary", className = "", type = "butt
   return (
     <button
       type={type}
-      className={`min-h-11 cursor-pointer rounded-sketch border-pen px-5 text-[15px] transition-transform active:scale-[0.97] ${look} ${className}`}
+      className={`min-h-11 cursor-pointer rounded-sketch border-pen px-5 text-[15px] transition-transform active:scale-[0.97] motion-reduce:transition-none ${look} ${className}`}
       {...rest}
     />
   );

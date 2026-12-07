@@ -40,6 +40,8 @@ public sealed class ActivityApiTests : TacitApiTestBase
     [InlineData("/api/activity/days?from=2026-11-02&to=2026-11-01")]
     [InlineData("/api/activity/2026-11-02?zone=Mars/Olympus")]
     [InlineData("/api/activity/yesterday")]
+    [InlineData("/api/activity/9999-12-31")]
+    [InlineData("/api/activity/days?from=9999-12-30&to=9999-12-31")]
     public async Task Requests_beyond_eighteen_weeks_or_with_a_bad_date_or_zone_are_refused(string path)
     {
         using var response = await _local.GetAsync(Url(path));
@@ -56,7 +58,7 @@ public sealed class ActivityApiTests : TacitApiTestBase
 
         var stale = await SendAsync(HttpMethod.Post, "/api/candidates/approve", new { numbers = new[] { 1 }, expected = new[] { "Something else." } });
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, stale.Status);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.Status);
         Assert.Equal(persona, (await GetAsync("/api/persona"))["text"]!.GetValue<string>());
         Assert.Single((await GetAsync("/api/candidates"))["candidates"]!.AsArray());
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/candidates/reject", new { numbers = new[] { 1 }, expected = new[] { "Prefer small commits." } })).Status);

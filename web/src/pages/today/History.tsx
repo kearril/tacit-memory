@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { copy } from "../../copy";
-import { dayPath } from "../../lib/routes";
-import { dateOf, daysBetween, shadeOf, shiftKey } from "../../lib/today";
+import { dayPath, paths } from "../../lib/routes";
+import { dayOf, daysBetween, shadeOf, shiftKey } from "../../lib/today";
 import { HISTORY_DAYS } from "./queries";
 
 const text = copy.today.history;
@@ -22,7 +22,7 @@ function dayLabel(key: string, today: string): string {
   if (distance === 1) {
     return text.yesterday;
   }
-  return copy.today.dayTitle(dateOf(key)!);
+  return copy.today.dayTitle(dayOf(key));
 }
 
 /**
@@ -40,15 +40,15 @@ export function History({
 }) {
   const cells = Array.from({ length: HISTORY_DAYS }, (_, i) => shiftKey(today, i + 1 - HISTORY_DAYS));
   const listed = Array.from({ length: LISTED_DAYS }, (_, i) => shiftKey(today, -i));
-  const to = (key: string) => (key === today ? "/" : dayPath(key));
+  const to = (key: string) => (key === today ? paths.today : dayPath(key));
 
   return (
     <nav aria-label={text.days}>
       <div className="hidden desk:block">
         <h2 className="m-0 mb-2.5 ml-0.5 text-sm font-medium text-ink-soft">{text.heading}</h2>
+        {/* A pointer's shortcut to any day: kept out of the tab order and from screen readers, which have the list. */}
         <div
-          role="img"
-          aria-label={text.heatmap}
+          aria-hidden="true"
           className="mb-7 grid grid-flow-col grid-cols-[repeat(18,minmax(0,1fr))] grid-rows-[repeat(7,9px)] gap-[3px]"
         >
           {cells.map((key, i) => {
@@ -56,7 +56,15 @@ export function History({
             const look = shade === 0 ? "border-[1.2px] border-pencil-soft" : shades[shade];
             const marked =
               key === today ? "rounded-full outline-[1.6px] outline-offset-2 outline-amber outline-solid" : "";
-            return <span key={key} className={`block ${corners[i % 3]} ${turns[i % 6]} ${look} ${marked}`} />;
+            return (
+              <Link
+                key={key}
+                to={to(key)}
+                tabIndex={-1}
+                title={text.sessionsLabel(dayLabel(key, today), counts.get(key) ?? 0)}
+                className={`block ${corners[i % 3]} ${turns[i % 6]} ${look} ${marked} hover:outline-[1.4px] hover:outline-offset-1 hover:outline-ink-muted hover:outline-solid`}
+              />
+            );
           })}
         </div>
       </div>

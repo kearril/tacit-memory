@@ -251,13 +251,13 @@ internal static class TacitApi
             var body = await Body<NumbersBody>(context);
             return Written(await writes.ApproveAsync(body.Numbers, context.RequestAborted, body.Expected));
         })
-            .Accepts<NumbersBody>("application/json").WritesProduce();
+            .Accepts<NumbersBody>("application/json").WritesProduce().Produces<WriteResult>(StatusCodes.Status412PreconditionFailed);
         api.MapPost("/candidates/reject", async Task<IResult> (HttpContext context) =>
         {
             var body = await Body<NumbersBody>(context);
             return Written(await writes.RejectAsync(body.Numbers, context.RequestAborted, body.Expected));
         })
-            .Accepts<NumbersBody>("application/json").WritesProduce();
+            .Accepts<NumbersBody>("application/json").WritesProduce().Produces<WriteResult>(StatusCodes.Status412PreconditionFailed);
 
         api.MapGet("/workstreams", (string? status) => Reply(new WorkstreamsReply(reads.Workstreams(status))))
             .Produces<WorkstreamsReply>().Errors();
@@ -312,7 +312,8 @@ internal static class TacitApi
 
         api.MapGet("/activity/days", (string from, string to, string? zone) =>
             Reply(service.Activity.Days(Date(from), Date(to), Zone(zone, options))))
-            .Produces<ActivityDays>().Errors(StatusCodes.Status400BadRequest);
+            .Produces<ActivityDays>().Errors(StatusCodes.Status400BadRequest)
+            .WithDescription($"Sessions per local day from `from` to `to`, both included. A range covers 1 to {ActivityReads.MaxDays} days; a longer or reversed one is refused with 400.");
         api.MapGet("/activity/{date}", async (string date, string? zone, HttpContext context) =>
             Reply(await service.Activity.DayAsync(Date(date), Zone(zone, options), context.RequestAborted)))
             .Produces<ActivityDay>().Errors(StatusCodes.Status400BadRequest);
@@ -335,7 +336,8 @@ internal static class TacitApi
         item.Page?.Title, item.Page?.Type, item.Page?.Verified, item.Page?.Deprecated ?? false, item.ReplacedBy, item.Links, item.Probability);
 
     private static DateOnly Date(string text) =>
-        DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+        // The last day is left out: its next midnight, which a day's reading needs, does not exist.
+        DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day < DateOnly.MaxValue
             ? day
             : throw new TacitException(TacitError.RequestInvalid, $"\"{text}\" is not a date (YYYY-MM-DD).");
 
@@ -358,12 +360,16 @@ internal static class TacitApi
 
     private static TacitException NotFound(string message) => new(TacitError.MemoryNotFound, message);
 
-    /// <summary>A write answers with its result: 200 written, 422 refused, 409 blocked as a likely duplicate, 503 when the decision model is down.</summary>
+    /// <summary>
+    /// A write answers with its result: 200 written, 422 refused, 409 blocked as a likely duplicate, 412 when a review's
+    /// candidates moved since they were read, 503 when the decision model is down.
+    /// </summary>
     private static IResult Written(WriteResult result) => Reply(result, result.Status switch
     {
         WriteStatus.Written => StatusCodes.Status200OK,
         WriteStatus.Blocked => StatusCodes.Status409Conflict,
         WriteStatus.DecisionDown => StatusCodes.Status503ServiceUnavailable,
+        WriteStatus.Stale => StatusCodes.Status412PreconditionFailed,
         _ => StatusCodes.Status422UnprocessableEntity,
     });
 

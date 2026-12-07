@@ -31,12 +31,18 @@ export function dateOf(key: string): Date | null {
   return dateKey(at) === key ? at : null;
 }
 
-/** The key of the day `days` after (or, negative, before) the given one. */
-export function shiftKey(key: string, days: number): string {
+/** Local midnight of a key already known to be a date. */
+export function dayOf(key: string): Date {
   const at = dateOf(key);
   if (!at) {
     throw new Error(`${key} is not a date.`);
   }
+  return at;
+}
+
+/** The key of the day `days` after (or, negative, before) the given one. */
+export function shiftKey(key: string, days: number): string {
+  const at = dayOf(key);
   at.setDate(at.getDate() + days);
   return dateKey(at);
 }
@@ -132,9 +138,9 @@ export interface Summary {
 }
 
 export function summarize(day: ActivityDay, waiting: number): Summary {
-  const workstreams = day.writes
-    .filter((write) => WORKSTREAM_WRITES.has(write.kind) && write.target !== null)
-    .map((write) => write.target!);
+  const workstreams = day.writes.flatMap((write) =>
+    WORKSTREAM_WRITES.has(write.kind) && write.target !== null ? [write.target] : [],
+  );
   return { sessions: day.sessions.length, writes: day.writes.length, workstreams: [...new Set(workstreams)], waiting };
 }
 

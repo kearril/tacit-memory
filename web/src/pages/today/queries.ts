@@ -56,14 +56,16 @@ export function useReview(date: string) {
           body: { numbers: [candidate.number], expected: [candidate.text] },
         }),
       ),
-    onSettled: () => {
-      void queries.invalidateQueries({ queryKey: ["activity", date] });
-      void queries.invalidateQueries({ queryKey: ["status"] });
-    },
+    // Returned, so the mutation stays pending until the day is read again: a second review then sends fresh numbers.
+    onSettled: () =>
+      Promise.all([
+        queries.invalidateQueries({ queryKey: ["activity", date] }),
+        queries.invalidateQueries({ queryKey: ["status"] }),
+      ]),
   });
 }
 
-/** Whether a review failed because the list changed under it, rather than for another reason. */
+/** Whether a review failed because the list changed under it (412), rather than for another reason. */
 export function isMovedList(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 422;
+  return error instanceof ApiError && error.status === 412;
 }

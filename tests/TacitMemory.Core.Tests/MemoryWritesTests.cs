@@ -369,8 +369,8 @@ public sealed class MemoryWritesTests : IDisposable
         var approved = await Writes.ApproveAsync([1], CancellationToken.None, expected: ["Prefer small commits."]);
         var rejected = await Writes.RejectAsync([1], CancellationToken.None, expected: ["Prefer small commits."]);
 
-        Assert.Equal(WriteStatus.Refused, approved.Status);
-        Assert.Equal(WriteStatus.Refused, rejected.Status);
+        Assert.Equal(WriteStatus.Stale, approved.Status);
+        Assert.Equal(WriteStatus.Stale, rejected.Status);
         Assert.Equal(persona, File("persona.md"));
         Assert.Equal(candidates, File("candidates.md"));
         Assert.Equal(WriteStatus.Written, (await Writes.ApproveAsync([1], CancellationToken.None, expected: ["Ask before deleting a branch."])).Status);

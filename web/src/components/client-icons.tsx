@@ -47,6 +47,7 @@ export function ClientIcon({
         </>,
       );
     case "agy":
+    case "antigravity":
       return svg(<path d={ANTIGRAVITY} className={mono ? "fill-current" : "fill-brand-antigravity"} />);
     default:
       return null;
