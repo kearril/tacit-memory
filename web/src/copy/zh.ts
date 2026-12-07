@@ -47,6 +47,7 @@ export const zh = {
       rules: (count: number) => `${count} 条规则`,
       waitingTail: "在等你点头。",
       allReviewed: "待确认的规则都处理完了。",
+      earlier: (count: number) => `另外还有 ${count} 条更早的规则在等你。`,
       nothingWritten: "没有记下新东西。",
       showAll: "看全部",
       period: "，",

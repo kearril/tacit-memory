@@ -27,6 +27,7 @@ import {
   useLatestRelease,
   useReview,
   useStatus,
+  useWaiting,
   type Verdict,
 } from "./queries";
 import { type Decided, Timeline } from "./Timeline";
@@ -76,12 +77,16 @@ function Day({
   const status = useStatus();
   const active = useActiveWorkstreams();
   const release = useLatestRelease();
+  const waiting = useWaiting();
 
   const counts = useMemo(
     () => new Map((history.data?.days ?? []).map((item) => [item.date, item.sessions] as const)),
     [history.data],
   );
   const latest = release.data?.latestVersion ?? null;
+  // Today also recalls the rules added on earlier days that still wait: they would otherwise sit unseen on their day.
+  const earlier =
+    isToday && waiting.data && day.data ? Math.max(0, waiting.data.candidates.length - day.data.candidates.length) : 0;
 
   return (
     <div className="flex flex-col gap-8 desk:flex-row desk:flex-wrap desk:items-start desk:gap-12 desk:pt-8">
@@ -105,7 +110,7 @@ function Day({
             </SketchButton>
           </div>
         ) : (
-          <DayStory day={day.data} isToday={isToday} night={!isDaytime(now)} />
+          <DayStory day={day.data} isToday={isToday} earlier={earlier} night={!isDaytime(now)} />
         )}
       </section>
       <aside className="flex min-w-0 flex-col gap-9 desk:flex-[0_0_280px] desk:pt-2.5">
@@ -128,10 +133,13 @@ function Day({
 function DayStory({
   day,
   isToday,
+  earlier,
   night,
 }: {
   readonly day: ActivityDay;
   readonly isToday: boolean;
+  /** Rules added on earlier days that still wait; counted on today only. */
+  readonly earlier: number;
   readonly night: boolean;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
@@ -165,6 +173,7 @@ function DayStory({
         <h1 id="day-heading" className="m-0 font-serif text-4xl leading-tight font-semibold desk:text-[50px]">
           {isToday ? text.quietTodayHeading : text.quietHeading}
         </h1>
+        {earlier > 0 && <p className="mt-4.5 mb-0 text-lg text-ink-soft">{text.summary.earlier(earlier)}</p>}
         <EmptyState
           picture={<TeacupDoodle />}
           message={text.quiet}
@@ -210,6 +219,7 @@ function DayStory({
         ) : (
           candidates.length > 0 && text.summary.allReviewed
         )}
+        {earlier > 0 && text.summary.earlier(earlier)}
         {filter !== "all" && (
           <button
             type="button"
