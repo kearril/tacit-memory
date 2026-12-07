@@ -9,6 +9,7 @@
 - `v2-02-write-and-gatekeeper.md`：写入把关规则、凭据硬检测、`jev` 1 步查重守门员与 Candidates 审阅流。
 - `v2-03-retrieval-and-injection.md`：索引切块、Top-8+Top-8 分层配额 + `wikilink`/`supersedes` 扩展、`jev` 17 选 1 精排门控、阶段 4 双回归复核、托管区块注入。
 - `v2-04-cli-api-and-migration.md`：现代 Noun-Verb CLI 契约、Host HTTP API 边界、冒烟验证与 v1 数据一次性迁移契约。
+- `v2-05-web-baseline.md`：Web 界面重写任务一：删除 v1 界面，按涂鸦手绘日记风格重建三页骨架、文案模块与设计令牌，并恢复 `/ui` 托管。
 
 ---
 
