@@ -46,7 +46,8 @@ internal sealed record RuleBody(
     string Section, string Body, string? Domain = null, string? Trigger = null, string? When = null, bool Confirmed = false, bool Force = false,
     bool ConfirmNoSecret = false);
 
-internal sealed record NumbersBody(IReadOnlyList<int> Numbers);
+/// <summary>Candidates by 1-based number; <see cref="Expected"/>, when sent, holds the text each number showed, and the review is refused if one changed.</summary>
+internal sealed record NumbersBody(IReadOnlyList<int> Numbers, IReadOnlyList<string>? Expected = null);
 
 internal sealed record SyncBody(SyncTarget Repo = SyncTarget.All);
 
@@ -246,10 +247,16 @@ internal static class TacitApi
         api.MapGet("/candidates", () => Reply(new CandidatesReply(reads.Candidates() ?? throw new TacitException(TacitError.FileNotUtf8, "candidates.md is not valid UTF-8."))))
             .Produces<CandidatesReply>().Errors(StatusCodes.Status409Conflict);
         api.MapPost("/candidates/approve", async Task<IResult> (HttpContext context) =>
-            Written(await writes.ApproveAsync((await Body<NumbersBody>(context)).Numbers, context.RequestAborted)))
+        {
+            var body = await Body<NumbersBody>(context);
+            return Written(await writes.ApproveAsync(body.Numbers, context.RequestAborted, body.Expected));
+        })
             .Accepts<NumbersBody>("application/json").WritesProduce();
         api.MapPost("/candidates/reject", async Task<IResult> (HttpContext context) =>
-            Written(await writes.RejectAsync((await Body<NumbersBody>(context)).Numbers, context.RequestAborted)))
+        {
+            var body = await Body<NumbersBody>(context);
+            return Written(await writes.RejectAsync(body.Numbers, context.RequestAborted, body.Expected));
+        })
             .Accepts<NumbersBody>("application/json").WritesProduce();
 
         api.MapGet("/workstreams", (string? status) => Reply(new WorkstreamsReply(reads.Workstreams(status))))
@@ -303,6 +310,13 @@ internal static class TacitApi
         api.MapGet("/raw/lines", (string id, int? from, int? limit) => Reply(reads.Raw(id, from, limit) ?? throw NotFound($"There is no transcript {id}.")))
             .Produces<RawLines>().Errors(StatusCodes.Status404NotFound);
 
+        api.MapGet("/activity/days", (string from, string to, string? zone) =>
+            Reply(service.Activity.Days(Date(from), Date(to), Zone(zone, options))))
+            .Produces<ActivityDays>().Errors(StatusCodes.Status400BadRequest);
+        api.MapGet("/activity/{date}", async (string date, string? zone, HttpContext context) =>
+            Reply(await service.Activity.DayAsync(Date(date), Zone(zone, options), context.RequestAborted)))
+            .Produces<ActivityDay>().Errors(StatusCodes.Status400BadRequest);
+
         app.MapOpenApi(Prefix + "/openapi.json");
     }
 
@@ -319,6 +333,26 @@ internal static class TacitApi
     private static SearchHit Hit(SearchItem item) => new(
         item.Label, item.Chunk.Source, item.Page is null ? Layers.Raw : Layers.Page, item.Chunk.LineFrom, item.Chunk.LineTo, item.Chunk.Text,
         item.Page?.Title, item.Page?.Type, item.Page?.Verified, item.Page?.Deprecated ?? false, item.ReplacedBy, item.Links, item.Probability);
+
+    private static DateOnly Date(string text) =>
+        DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+            ? day
+            : throw new TacitException(TacitError.RequestInvalid, $"\"{text}\" is not a date (YYYY-MM-DD).");
+
+    // The browser's time zone, as an IANA name such as Asia/Shanghai; the service's own when the request names none.
+    private static TimeZoneInfo Zone(string? zone, TacitOptions options)
+    {
+        if (zone is null)
+            return options.Time.LocalTimeZone;
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById(zone);
+        }
+        catch (Exception e) when (e is TimeZoneNotFoundException or InvalidTimeZoneException)
+        {
+            throw new TacitException(TacitError.RequestInvalid, $"\"{zone}\" is not a time zone (an IANA name such as Asia/Shanghai).");
+        }
+    }
 
     private static DateOnly Today(TacitOptions options) => DateOnly.FromDateTime(options.Time.GetLocalNow().DateTime);
 

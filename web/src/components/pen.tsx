@@ -112,7 +112,7 @@ export function SketchButton({ variant = "primary", className = "", type = "butt
 }
 
 /** A loop drawn around something picked, such as a number used as a filter. */
-export function Encircle() {
+export function Encircle({ tone = "forest" }: { readonly tone?: "forest" | "amber" }) {
   return (
     <svg
       aria-hidden="true"
@@ -121,7 +121,7 @@ export function Encircle() {
       preserveAspectRatio="none"
     >
       <path
-        className="stroke-forest"
+        className={tone === "amber" ? "stroke-amber" : "stroke-forest"}
         d="M60 4C30 1 4 8 3 20c-1 12 30 17 58 16 24-1 37-8 36-18C96 8 74 2 50 4"
         pathLength={1}
         fill="none"

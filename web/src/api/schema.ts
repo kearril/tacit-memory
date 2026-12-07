@@ -2394,10 +2394,157 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/activity/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    from: string;
+                    to: string;
+                    zone?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ActivityDays"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/activity/{date}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    zone?: string;
+                };
+                header?: never;
+                path: {
+                    date: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ActivityDay"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ActivityDay: {
+            /** Format: date */
+            date: string;
+            sessions: components["schemas"]["DaySession"][];
+            writes: components["schemas"]["DayWrite"][];
+            candidates: components["schemas"]["DayCandidate"][];
+        };
+        ActivityDays: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            days: components["schemas"]["DayCount"][];
+            clients: components["schemas"]["ClientLatest"][];
+        };
         ApiFailure: {
             error: components["schemas"]["TacitError"];
             message: string;
@@ -2413,6 +2560,12 @@ export interface components {
         };
         CandidatesReply: {
             candidates: components["schemas"]["CandidateItem"][];
+        };
+        ClientLatest: {
+            client: string;
+            machine: string;
+            /** Format: date-time */
+            started: string;
         };
         ClientStatus: {
             name: string;
@@ -2436,6 +2589,38 @@ export interface components {
             sources?: null | string[];
             /** @default false */
             confirmNoSecret: boolean;
+        };
+        DayCandidate: {
+            /** Format: int32 */
+            number: number;
+            section: string;
+            domain: null | string;
+            trigger: null | string;
+            tags: null | string;
+            text: string;
+            /** Format: date-time */
+            added: string;
+        };
+        DayCount: {
+            /** Format: date */
+            date: string;
+            /** Format: int32 */
+            sessions: number;
+        };
+        DaySession: {
+            id: string;
+            machine: string;
+            client: string;
+            /** Format: date-time */
+            started: string;
+            first: string;
+        };
+        DayWrite: {
+            /** Format: date-time */
+            at: string;
+            kind: string;
+            target: null | string;
+            title: null | string;
         };
         DomainItem: {
             domain: string;
@@ -2473,6 +2658,7 @@ export interface components {
         };
         NumbersBody: {
             numbers: number[];
+            expected?: null | string[];
         };
         PageBody: {
             slug?: null | string;

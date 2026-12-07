@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { NavLink, Outlet } from "react-router";
+import { Link, NavLink, Outlet, useMatch } from "react-router";
 import { BrandDoodle, GearDoodle, MoonDoodle, NotebookDoodle, SearchDoodle, SunDoodle } from "../components/doodles";
 import { copy } from "../copy";
 import { isDaytime } from "../lib/daytime";
-import { paths } from "../lib/routes";
+import { dayPath, paths } from "../lib/routes";
 import { isSearchShortcut } from "./search-shortcut";
 
 interface Page {
@@ -26,6 +26,10 @@ export function AppShell() {
   // On a phone the search box folds into a button until it is wanted.
   const [searchOpen, setSearchOpen] = useState(false);
   const items = pages(isDaytime(new Date()));
+  // Another day of the history is still the today page.
+  const onTodayIndex = useMatch({ path: paths.today, end: true });
+  const onOtherDay = useMatch(dayPath(":date"));
+  const onToday = onTodayIndex !== null || onOtherDay !== null;
 
   useEffect(() => {
     if (searchOpen) {
@@ -45,12 +49,18 @@ export function AppShell() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const link = (page: Page, look: string) => (
-    <NavLink key={page.path} to={page.path} end={page.path === paths.today} className={look}>
-      {page.icon}
-      <span>{page.label}</span>
-    </NavLink>
-  );
+  const link = (page: Page, look: string) =>
+    page.path === paths.today ? (
+      <Link key={page.path} to={page.path} aria-current={onToday ? "page" : undefined} className={look}>
+        {page.icon}
+        <span>{page.label}</span>
+      </Link>
+    ) : (
+      <NavLink key={page.path} to={page.path} className={look}>
+        {page.icon}
+        <span>{page.label}</span>
+      </NavLink>
+    );
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-(--page-width) flex-col px-5 desk:px-10">

@@ -9,3 +9,8 @@ export const paths = {
   settings: "/settings",
   kit: "/kit",
 } as const;
+
+/** The home page showing another day than today. */
+export function dayPath(date: string): string {
+  return `/day/${date}`;
+}

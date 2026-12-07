@@ -21,6 +21,12 @@
   --color-amber-wash: #fbf2e1;
   --color-amber-line: #c99a45;
   --color-tape: #e9ddbcb8;
+  /* The clients' own colours, used only for their marks in the clients card. */
+  --color-brand-claude: #d97757;
+  --color-brand-omp-start: #ec4c9c;
+  --color-brand-omp-middle: #8d5cf0;
+  --color-brand-omp-end: #2fcfe0;
+  --color-brand-antigravity: #3f6fd8;
 
   --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   --font-serif: "Noto Serif SC", "Songti SC", "SimSun", serif;

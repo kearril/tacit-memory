@@ -1,0 +1,84 @@
+import { Link } from "react-router";
+import { copy } from "../../copy";
+import { dayPath } from "../../lib/routes";
+import { dateOf, daysBetween, shadeOf, shiftKey } from "../../lib/today";
+import { HISTORY_DAYS } from "./queries";
+
+const text = copy.today.history;
+
+/** Days shown by name in the list beside the heatmap (and as chips on a phone). */
+const LISTED_DAYS = 8;
+
+const shades = ["", "bg-forest-wash", "bg-forest-mist", "bg-forest/70", "bg-forest"] as const;
+// Each square is drawn a little differently: three hand-cut corner sets, turned slightly.
+const corners = ["rounded-[3px_4px_2px_4px]", "rounded-[4px_2px_4px_3px]", "rounded-[2px_4px_3px_2px]"] as const;
+const turns = ["-rotate-3", "rotate-2", "-rotate-1", "rotate-3", "rotate-1", "-rotate-2"] as const;
+
+function dayLabel(key: string, today: string): string {
+  const distance = daysBetween(key, today);
+  if (distance === 0) {
+    return copy.today.title;
+  }
+  if (distance === 1) {
+    return text.yesterday;
+  }
+  return copy.today.dayTitle(dateOf(key)!);
+}
+
+/**
+ * The left column: eighteen weeks of conversations as a hand-drawn heatmap, then the latest days by name. On a phone
+ * only the days remain, as a row of chips to swipe through.
+ */
+export function History({
+  today,
+  selected,
+  counts,
+}: {
+  readonly today: string;
+  readonly selected: string;
+  readonly counts: ReadonlyMap<string, number>;
+}) {
+  const cells = Array.from({ length: HISTORY_DAYS }, (_, i) => shiftKey(today, i + 1 - HISTORY_DAYS));
+  const listed = Array.from({ length: LISTED_DAYS }, (_, i) => shiftKey(today, -i));
+  const to = (key: string) => (key === today ? "/" : dayPath(key));
+
+  return (
+    <nav aria-label={text.days}>
+      <div className="hidden desk:block">
+        <h2 className="m-0 mb-2.5 ml-0.5 text-sm font-medium text-ink-soft">{text.heading}</h2>
+        <div
+          role="img"
+          aria-label={text.heatmap}
+          className="mb-7 grid grid-flow-col grid-cols-[repeat(18,minmax(0,1fr))] grid-rows-[repeat(7,9px)] gap-[3px]"
+        >
+          {cells.map((key, i) => {
+            const shade = shadeOf(counts.get(key) ?? 0);
+            const look = shade === 0 ? "border-[1.2px] border-pencil-soft" : shades[shade];
+            const marked =
+              key === today ? "rounded-full outline-[1.6px] outline-offset-2 outline-amber outline-solid" : "";
+            return <span key={key} className={`block ${corners[i % 3]} ${turns[i % 6]} ${look} ${marked}`} />;
+          })}
+        </div>
+      </div>
+      <ul className="m-0 flex list-none gap-1.5 overflow-x-auto p-0 pb-1 desk:flex-col desk:gap-0.5 desk:overflow-visible">
+        {listed.map((key) => {
+          const count = counts.get(key) ?? 0;
+          const label = dayLabel(key, today);
+          return (
+            <li key={key} className="flex-none">
+              <Link
+                to={to(key)}
+                aria-current={key === selected ? "page" : undefined}
+                aria-label={text.sessionsLabel(label, count)}
+                className="flex min-h-11 items-center justify-between gap-4 rounded-sketch border-pen border-transparent px-3.5 text-[15px] whitespace-nowrap text-ink no-underline aria-[current=page]:border-forest aria-[current=page]:bg-sheet aria-[current=page]:font-medium desk:min-h-0 desk:py-2"
+              >
+                <span>{label}</span>
+                <span className="text-ink-muted tabular-nums">{text.sessions(count)}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
