@@ -41,7 +41,10 @@ public abstract class TacitApiTestBase : IAsyncLifetime
     private protected TacitService _service = null!;
     private protected TacitHost _host = null!;
 
-    private protected TacitOptions Options => new() { TacitHome = _home.TacitHome, UserHome = _home.UserHome, HostName = "workstation", Time = _home.Clock, LatestReleaseAddress = _releases.Address };
+    private protected TacitOptions Options => new() { TacitHome = _home.TacitHome, UserHome = _home.UserHome, HostName = "workstation", Time = _home.Clock, LatestReleaseAddress = _releases.Address, WebRoot = WebRoot };
+
+    /// <summary>The built web interface the host serves; empty until a test writes files into it.</summary>
+    private protected string WebRoot => Path.Combine(_home.TacitHome, "web-dist");
 
     private string Memory => Path.Combine(_home.TacitHome, "memory");
 

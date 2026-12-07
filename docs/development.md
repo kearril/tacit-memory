@@ -52,11 +52,19 @@ flowchart LR
 
 ### 前端工程约定（`web/`）
 
-> 当前分支聚焦 v2 后端，`web/` 界面将另行适配 v2 API；以下基础约定继续适用。
+- **契约**：`web/openapi.json` 为 `/api/openapi.json` 的快照，`bun run generate` 据此生成 `src/api/schema.ts`；所有请求经 `src/api/client.ts` 的 `api` 与 `call` 发出。
+- **页面**：今天（`/ui/`）、记忆、设置三页，路由集中在 `src/app/router.tsx`，路径常量在 `src/lib/routes.ts`；未知路径显示「页面不存在」。开发模式下另有 `/ui/kit` 展示全部手绘组件，构建产物不含此页。
+- **文案**：界面上的所有文字（含 `aria-label`、`placeholder`、`title`）只写在 `src/copy/` 中，组件不写中文字面量；带数字或日期的句子写成函数。新增语言时只需按 `zh.ts` 的结构新增一份文案，并在 `copy/index.ts` 中选用。结构词（Must、Defaults 等）保留英文原样。
+- **样式**：配色、字体、手绘圆角、线宽等设计令牌集中在 `src/styles/index.css` 的 `@theme` 中，组件只引用令牌类名，不写死色值。手绘元素（纸片卡片、和纸胶带、波浪下划线、标签、对勾与划线、手绘图标）统一由 `src/components/pen.tsx` 与 `doodles.tsx` 提供，保持同一种笔触。会自己动的效果放在 `prefers-reduced-motion: no-preference` 内。
+- **字体**：标题用 Noto Serif SC，手写用 Long Cang，均通过 `@fontsource` 本地分片按需加载（构建时只保留 WOFF2）；正文使用系统中文字体。运行时不请求任何外部域名。
+- **开发实例**：`bun run dev` 必须通过 `TACIT_SERVICE_PORT` 指向一个使用独立 `TACIT_HOME` 的开发实例，没有默认端口，以免开发页面误连存放真实记忆的服务：
 
-- `web/openapi.json` 为 `/api/openapi.json` 的契约快照，前端据此生成 `src/api/schema.ts`。
-- 路由收口在 `src/lib/routes.ts`，外观状态收口在 `src/lib/appearance.ts`；样式只引用 `web/src/styles/tokens.css` 暴露的令牌类名（不写死色值、字号、间距或圆角；禁止在 JS 中解析 CSS 时长令牌）。
-- 反馈控件语义统一：非法输入放字段旁错误；拒绝/失败用不自动消失的 Alert（不只用 Toast）；成功用 Toast；危险操作用明确动作名的确认框。
+  ```bash
+  export TACIT_HOME=$(mktemp -d)/home
+  tacit init                                    # 然后在 $TACIT_HOME/config.yaml 中设置 server.port: 18990
+  tacit serve                                   # 另开终端
+  cd web && TACIT_SERVICE_PORT=18990 bun run dev
+  ```
 
 ## 2. 测试接缝与常用命令
 
@@ -82,7 +90,7 @@ dotnet format TacitMemory.slnx
 TACIT_UPDATE_OPENAPI=1 dotnet test tests/TacitMemory.Host.Tests --filter "FullyQualifiedName~OpenApiTests"
 dotnet test tests/TacitMemory.Host.Tests --filter "FullyQualifiedName~OpenApiTests"
 
-# 前端检查（web/ 适配 v2 后启用）
+# 前端检查（类型、ESLint、Prettier、Vitest 与构建）
 cd web && bun run check
 
 # 裁剪发行包冒烟（发版前必验；需兼容 macOS 自带 bash 3.2）

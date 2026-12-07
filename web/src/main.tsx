@@ -3,6 +3,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router/dom";
 import { router } from "./app/router";
+// Headings and the few handwritten lines. Both packages split the Chinese glyphs into unicode-range slices, so a page
+// downloads only the slices its text uses. Body text uses the system's own Chinese sans-serif.
+import "@fontsource/noto-serif-sc/600.css";
+import "@fontsource/long-cang/400.css";
 import "./styles/index.css";
 
 const container = document.getElementById("root");

@@ -194,6 +194,17 @@ for removed in mcp api/session api/backup; do
 done
 echo "API: ok"
 
+# A publish that built the web interface serves it under /ui; one published without it has no web folder to check.
+if [ -f "$publish/web/index.html" ]; then
+    page=$(curl -sS -w '\n%{http_code}' "$base/ui/")
+    [ "${page##*$'\n'}" = 200 ] || fail "/ui/ answered ${page##*$'\n'}, not 200"
+    case $page in
+        *'<div id="root">'*) ;;
+        *) fail "/ui/ did not answer the web interface's index.html" ;;
+    esac
+    echo "Web: ok"
+fi
+
 cli() { "$tacit" "$@" || fail "tacit $* exited with $?"; }
 cli page new smoke-check --type reference --title "Smoke check" --tags release --body "The release package answers every kind of request." > /dev/null
 case $(cli page get smoke-check) in

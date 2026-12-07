@@ -101,4 +101,5 @@ TacitMemory 面向个人单用户本机或受信任私网（如 Tailscale）使�
 - **默认仅回环监听**：始终监听 `127.0.0.1:<port>`；配置 `server.host` 时额外监听该 IP，无登录密码鉴权，并在启动日志输出明确告警。
 - **防 CSRF 与 DNS 重绑定**：所有 `/api/*` 请求校验 `Origin` 同源；本机回环请求要求 `Host` 为 `127.0.0.1`、`localhost` 或 `[::1]`；其他设备的请求要求 `Host` 为监听 IP 或 `server.allowedHosts` 中显式声明的主机名；所有 `POST` / `PUT` 写请求强制 `Content-Type: application/json`。
 - **敏感配置隔离**：`GET /api/config` 始终屏蔽所有 `apiKey` 明文并附 `Cache-Control: no-store`；`PUT /api/config` 仅接受本机回环请求，保存时保留未改动的屏蔽密钥。
+- **Web 界面**：服务在 `/ui` 下托管可执行文件旁 `web` 目录中的构建产物，`/` 重定向到 `/ui/`，与 `/api` 遵守同一套 `Origin` / `Host` 校验；只响应 `GET` / `HEAD`，拒绝路径穿越，前端路由回落到 `index.html`（`no-store`），带哈希的 `assets/` 文件长期缓存，缺少构建产物时返回说明如何构建的纯文本 404。
 - **路径边界**：`/api/raw/lines`、Pages 与 Workstreams 读取均校验 slug / 相对路径，阻止目录穿越。
