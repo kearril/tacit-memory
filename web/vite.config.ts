@@ -3,15 +3,17 @@ import react from "@vitejs/plugin-react";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import license from "rollup-plugin-license";
+import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
-import { UI_BASE } from "./src/app/return-target.ts";
+import { UI_BASE } from "./src/lib/routes.ts";
 
-// The resident service the dev server forwards /api to. It listens on 127.0.0.1 at server.port, 18888 by default.
-const servicePort = process.env.TACIT_SERVICE_PORT ?? "18888";
+// The port of the service the dev server forwards /api to, on 127.0.0.1. There is no default: a development page must
+// never reach the service that holds real memory by accident, so the port of a throwaway instance is named each time.
+const servicePort = process.env.TACIT_SERVICE_PORT;
 
-// Packages that reach the build through a CSS @import, which the license plugin does not see: the Inter font files, and
-// the base styles Tailwind writes into the stylesheet.
-const CSS_PACKAGES = ["@fontsource-variable/inter", "tailwindcss"];
+// Packages that reach the build through a CSS @import, which the license plugin does not see: the font files, and the
+// base styles Tailwind writes into the stylesheet.
+const CSS_PACKAGES = ["@fontsource/noto-serif-sc", "@fontsource/long-cang", "tailwindcss"];
 
 function cssPackage(name: string) {
   const folder = fileURLToPath(new URL(`./node_modules/${name}/`, import.meta.url));
@@ -61,33 +63,48 @@ const thirdParty = license({
   },
 });
 
-export default defineConfig({
-  base: `${UI_BASE}/`,
-  plugins: [react(), tailwindcss(), thirdParty],
-  resolve: {
-    // The shadcn/ui command line writes its imports with the "@/" alias, as components.json names it; the alias keeps them resolving.
-    alias: {
-      "@": fileURLToPath(new URL("./src", import.meta.url)),
-    },
+// The font packages offer every slice as WOFF2 and, for browsers older than any this interface supports, as WOFF too.
+// Dropping the WOFF sources keeps those copies out of the build, where they would double the size of the release.
+const woff2Only: Plugin = {
+  name: "tacit-woff2-only",
+  enforce: "pre",
+  transform(code, id) {
+    if (!/[\\/]@fontsource[\\/].+\.css$/.test(id)) {
+      return null;
+    }
+    return code.replace(/,\s*url\([^)]+\.woff\)\s*format\('woff'\)/g, "");
   },
-  server: {
-    proxy: {
-      "/api": {
-        target: `http://127.0.0.1:${servicePort}`,
-        // The service refuses Host names other than loopback names, so the Host header is the target's.
-        changeOrigin: true,
-        // The service refuses any request that carries an Origin header which is not its own, and the dev page's Origin is not.
-        configure: (proxy) => {
-          proxy.on("proxyReq", (proxyReq) => {
-            proxyReq.removeHeader("origin");
-          });
+};
+
+export default defineConfig(({ command }) => {
+  if (command === "serve" && !process.env.VITEST && !servicePort) {
+    throw new Error(
+      "Set TACIT_SERVICE_PORT to the port of a development TacitMemory instance, for example " +
+        "`TACIT_SERVICE_PORT=18990 bun run dev`. See docs/development.md for starting one with its own TACIT_HOME.",
+    );
+  }
+  return {
+    base: `${UI_BASE}/`,
+    plugins: [woff2Only, react(), tailwindcss(), thirdParty],
+    server: {
+      proxy: {
+        "/api": {
+          target: `http://127.0.0.1:${servicePort}`,
+          // The service refuses Host names other than loopback names, so the Host header is the target's.
+          changeOrigin: true,
+          // The service refuses any request that carries an Origin header which is not its own, and the dev page's Origin is not.
+          configure: (proxy) => {
+            proxy.on("proxyReq", (proxyReq) => {
+              proxyReq.removeHeader("origin");
+            });
+          },
         },
       },
     },
-  },
-  test: {
-    environment: "node",
-    include: ["src/**/*.test.ts"],
-    setupFiles: ["src/test-setup.ts"],
-  },
+    test: {
+      environment: "node",
+      include: ["src/**/*.test.ts"],
+      setupFiles: ["src/test-setup.ts"],
+    },
+  };
 });

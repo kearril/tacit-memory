@@ -363,7 +363,7 @@ internal static class TacitApi
         }
     }
 
-    private static (TacitError Error, string Message, int Status)? Refusal(HttpContext context, bool local, HashSet<string> allowedHosts)
+    internal static (TacitError Error, string Message, int Status)? Refusal(HttpContext context, bool local, HashSet<string> allowedHosts)
     {
         if (context.Request.Headers.TryGetValue("Origin", out var origin)
             && !string.Equals(origin.ToString(), $"{context.Request.Scheme}://{context.Request.Headers.Host}", StringComparison.OrdinalIgnoreCase))

@@ -97,6 +97,7 @@ internal sealed class TacitHost : IAsyncDisposable
         var app = builder.Build();
         var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("TacitMemory.Api");
         var releases = new ReleaseCheck(options.LatestReleaseAddress, options.Time);
+        WebInterface.Map(app, options.WebRoot, isLocal, allowedHosts);
         TacitApi.Map(app, service, options, releases, isLocal, allowedHosts, logger);
         try
         {

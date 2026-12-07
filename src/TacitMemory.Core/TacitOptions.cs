@@ -16,6 +16,9 @@ internal sealed record TacitOptions
 
     internal Uri LatestReleaseAddress { get; init; } = Updates.ReleaseCheck.GitHubLatest;
 
+    /// <summary>The built web interface the service serves under /ui: the web folder beside the executable.</summary>
+    internal string WebRoot { get; init; } = Path.Combine(AppContext.BaseDirectory, "web");
+
     public static TacitOptions FromEnvironment()
     {
         var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

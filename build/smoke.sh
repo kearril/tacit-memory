@@ -9,7 +9,8 @@
 # and writes once through every kind of request: the API's reads, the config save, and the CLI's page, workstream, rule
 # and review commands. The release is trimmed, so this is where a part it lost would show. It stops the service and the
 # stub and removes the throwaway folder whatever happened. Without an expected version, any non-empty one passes.
-# Exits non-zero on the first failed check, after printing the service's output and log. Needs bash 3.2 or later, curl,
+# The web interface must be in the folder and served under /ui; set TACIT_SMOKE_SKIP_WEB=1 to check a folder published
+# with TacitSkipWebBuild=true. Exits non-zero on the first failed check, after printing the service's output and log. Needs bash 3.2 or later, curl,
 # jq and python3 (or python).
 set -euo pipefail
 
@@ -193,6 +194,17 @@ for removed in mcp api/session api/backup; do
     [ "$code" = 404 ] || fail "/$removed answered $code, not 404"
 done
 echo "API: ok"
+
+if [ "${TACIT_SMOKE_SKIP_WEB:-}" != 1 ]; then
+    [ -f "$publish/web/index.html" ] || fail "$publish/web/index.html is missing: the web interface was not published"
+    page=$(curl -sS -w '\n%{http_code}' "$base/ui/")
+    [ "${page##*$'\n'}" = 200 ] || fail "/ui/ answered ${page##*$'\n'}, not 200"
+    case $page in
+        *'<div id="root">'*) ;;
+        *) fail "/ui/ did not answer the web interface's index.html" ;;
+    esac
+    echo "Web: ok"
+fi
 
 cli() { "$tacit" "$@" || fail "tacit $* exited with $?"; }
 cli page new smoke-check --type reference --title "Smoke check" --tags release --body "The release package answers every kind of request." > /dev/null

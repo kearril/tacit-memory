@@ -1,2 +1,0 @@
-export const FIELD_TRIGGER =
-  "flex h-control w-full min-w-0 cursor-pointer items-center gap-sm rounded-md border-(length:--tk-border-thin) border-line bg-surface-raised px-md text-base text-ink transition-colors outline-none focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-(length:--tk-border-thick) focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-(--tk-opacity-disabled) aria-invalid:border-danger data-[state=open]:border-accent";

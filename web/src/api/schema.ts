@@ -26,16 +26,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["StatusReport"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["TacitStatus"];
                     };
                 };
                 /** @description Forbidden */
@@ -44,7 +35,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -53,7 +44,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
             };
@@ -66,14 +57,16 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/activity": {
+    "/api/probe": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: {
+        get?: never;
+        put?: never;
+        post: {
             parameters: {
                 query?: never;
                 header?: never;
@@ -88,16 +81,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ActivityReport"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ProbeReply"];
                     };
                 };
                 /** @description Forbidden */
@@ -106,7 +90,25 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -115,27 +117,27 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
             };
         };
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/consolidation": {
+    "/api/reindex": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: {
+        get?: never;
+        put?: never;
+        post: {
             parameters: {
                 query?: never;
                 header?: never;
@@ -150,16 +152,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ConsolidationDue"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ReindexReply"];
                     };
                 };
                 /** @description Forbidden */
@@ -168,7 +161,16 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -177,13 +179,161 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
         put?: never;
-        post?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SyncBody"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SyncReply"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/raw/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ScanBody"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TranscriptScan"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -217,22 +367,13 @@ export interface paths {
                         "application/json": components["schemas"]["LatestRelease"];
                     };
                 };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
                 /** @description Forbidden */
                 403: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -241,7 +382,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Bad Gateway */
@@ -250,7 +391,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
             };
@@ -288,22 +429,13 @@ export interface paths {
                         "application/json": components["schemas"]["ServiceLogDays"];
                     };
                 };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
                 /** @description Forbidden */
                 403: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -312,7 +444,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
             };
@@ -335,7 +467,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    after?: string;
+                    after?: number;
                 };
                 header?: never;
                 path: {
@@ -360,16 +492,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Forbidden */
@@ -378,7 +501,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Not Found */
@@ -387,7 +510,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -396,1055 +519,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/backups": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["BackupList"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/prompts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["PromptList"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/prompts/{name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    name: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["PromptSave"];
-                };
-            };
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["PromptSaved"];
-                    };
-                };
-                /** @description Bad Request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Not Found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unsupported Media Type */
-                415: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        post?: never;
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    name: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["PromptSaved"];
-                    };
-                };
-                /** @description Bad Request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Not Found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/prompts/{name}/check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    name: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["PromptDraft"];
-                };
-            };
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["PromptCheck"];
-                    };
-                };
-                /** @description Bad Request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Not Found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unsupported Media Type */
-                415: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/probe": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ProbeReport"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unsupported Media Type */
-                415: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/recall/trace": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["RecallTraceRequest"];
-                };
-            };
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["RecallTraceReport"];
-                    };
-                };
-                /** @description Bad Request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unsupported Media Type */
-                415: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/memory/persona": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["PersonaReport"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/memory/workstreams": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["WorkstreamList"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/memory/workstreams/{name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    name: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["WorkstreamBriefView"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Not Found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/memory/activity": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ActivityMonths"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/memory/activity/{month}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    month: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ActivityMonthView"];
-                    };
-                };
-                /** @description Bad Request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Not Found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/memory/pages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["PageList"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/memory/pages/{workstream}/{slug}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    workstream: string;
-                    slug: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["PageView"];
-                    };
-                };
-                /** @description Bad Request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Not Found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
             };
@@ -1479,16 +554,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ConfigView"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ConfigDocument"];
                     };
                 };
                 /** @description Forbidden */
@@ -1497,7 +563,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Conflict */
@@ -1506,7 +572,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -1515,7 +581,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
             };
@@ -1529,7 +595,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["ConfigSave"];
+                    "application/json": components["schemas"]["ConfigBody"];
                 };
             };
             responses: {
@@ -1539,7 +605,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ConfigSaved"];
+                        "application/json": components["schemas"]["ConfigWritten"];
                     };
                 };
                 /** @description Bad Request */
@@ -1548,16 +614,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Forbidden */
@@ -1566,7 +623,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Conflict */
@@ -1575,7 +632,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Unsupported Media Type */
@@ -1584,7 +641,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -1593,7 +650,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
             };
@@ -1605,7 +662,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/bindings": {
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SearchBody"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SearchReply"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/persona": {
         parameters: {
             query?: never;
             header?: never;
@@ -1627,16 +759,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["BindingList"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["PersonaReply"];
                     };
                 };
                 /** @description Forbidden */
@@ -1645,169 +768,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["ConnectRequest"];
-                };
-            };
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["BindingDone"];
-                    };
-                };
-                /** @description Bad Request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unsupported Media Type */
-                415: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/bindings/{client}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    client: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["BindingDone"];
-                    };
-                };
-                /** @description Bad Request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Not Found */
@@ -1816,16 +777,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -1834,17 +786,20 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
             };
         };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/session": {
+    "/api/rules": {
         parameters: {
             query?: never;
             header?: never;
@@ -1866,7 +821,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["SessionStatus"];
+                        "application/json": components["schemas"]["DomainsReply"];
                     };
                 };
                 /** @description Forbidden */
@@ -1875,7 +830,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -1884,7 +839,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
             };
@@ -1899,7 +854,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["PasswordBody"];
+                    "application/json": components["schemas"]["RuleBody"];
                 };
             };
             responses: {
@@ -1909,7 +864,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["SessionStatus"];
+                        "application/json": components["schemas"]["WriteResult"];
                     };
                 };
                 /** @description Bad Request */
@@ -1918,16 +873,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Forbidden */
@@ -1936,7 +882,16 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
                     };
                 };
                 /** @description Unsupported Media Type */
@@ -1945,18 +900,16 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
-                /** @description Too Many Requests */
-                429: {
+                /** @description Unprocessable Entity */
+                422: {
                     headers: {
-                        /** @description Seconds until logins from this address may be tried again. */
-                        "Retry-After"?: number;
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["WriteResult"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -1965,12 +918,101 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
                     };
                 };
             };
         };
-        delete: {
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/rules/{domain}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    client?: string;
+                    all?: boolean;
+                };
+                header?: never;
+                path: {
+                    domain: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DomainRules"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
             parameters: {
                 query?: never;
                 header?: never;
@@ -1985,7 +1027,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["SessionStatus"];
+                        "application/json": components["schemas"]["CandidatesReply"];
                     };
                 };
                 /** @description Forbidden */
@@ -1994,7 +1036,16 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -2003,17 +1054,343 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
             };
         };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/access-password": {
+    "/api/candidates/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NumbersBody"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidates/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NumbersBody"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workstreams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    status?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WorkstreamsReply"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workstreams/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WorkstreamDocument"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workstreams/{name}/section": {
         parameters: {
             query?: never;
             header?: never;
@@ -2025,12 +1402,14 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: never;
-                path?: never;
+                path: {
+                    name: string;
+                };
                 cookie?: never;
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["AccessPasswordBody"];
+                    "application/json": components["schemas"]["SectionBody"];
                 };
             };
             responses: {
@@ -2040,7 +1419,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["SessionStatus"];
+                        "application/json": components["schemas"]["WriteResult"];
                     };
                 };
                 /** @description Bad Request */
@@ -2049,16 +1428,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Forbidden */
@@ -2067,7 +1437,16 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
                     };
                 };
                 /** @description Unsupported Media Type */
@@ -2076,18 +1455,16 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
-                /** @description Too Many Requests */
-                429: {
+                /** @description Unprocessable Entity */
+                422: {
                     headers: {
-                        /** @description Seconds until logins from this address may be tried again. */
-                        "Retry-After"?: number;
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["WriteResult"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -2096,15 +1473,249 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
                     };
                 };
             };
         };
         post?: never;
-        delete: {
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workstreams/{name}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
             parameters: {
                 query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LogBody"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workstreams/{name}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["StatusBody"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    tag?: string;
+                    type?: string;
+                    deprecated?: boolean;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -2117,16 +1728,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["SessionStatus"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["PagesReply"];
                     };
                 };
                 /** @description Forbidden */
@@ -2135,16 +1737,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -2153,17 +1746,324 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
             };
         };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PageBody"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+            };
+        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/reindex": {
+    "/api/pages/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    slug: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PageDocument"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    slug: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PageBody"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pages/{slug}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    slug: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HistoryReply"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pages/{slug}/corroborate": {
         parameters: {
             query?: never;
             header?: never;
@@ -2175,6 +2075,216 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
+                header?: never;
+                path: {
+                    slug: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CorroborateBody"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pages/{slug}/supersede": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    slug: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PageBody"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteResult"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    machine?: string;
+                    client?: string;
+                    month?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -2187,16 +2297,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ReindexResult"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["RawSessionsReply"];
                     };
                 };
                 /** @description Forbidden */
@@ -2205,25 +2306,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unsupported Media Type */
-                415: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -2232,258 +2315,33 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
             };
         };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/backup": {
+    "/api/raw/lines": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        post: {
+        get: {
             parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["BackupBody"];
+                query: {
+                    id: string;
+                    from?: number;
+                    limit?: number;
                 };
-            };
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["BackupResult"];
-                    };
-                };
-                /** @description Bad Request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unsupported Media Type */
-                415: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/restore": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["RestoreBody"];
-                };
-            };
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            path: string;
-                            /** Format: date-time */
-                            generatedAt: null | string;
-                            tacitVersion: null | string;
-                            kind: null | string;
-                            memoryHead: string;
-                            memoryHeadSubject: null | string;
-                            /** Format: int32 */
-                            fileCount: number;
-                            config: boolean;
-                            replaces: string[];
-                            reportLines: {
-                                text: string;
-                                replaces: boolean;
-                            }[];
-                            prompt: string;
-                            cancelled: string;
-                            report?: string;
-                        } | {
-                            safetyBackup: string;
-                            memoryHead: string;
-                            reindex: {
-                                /** Format: int32 */
-                                files: number;
-                                /** Format: int32 */
-                                units: number;
-                                /** Format: int32 */
-                                vectors: number;
-                                skippedFiles: string[];
-                                vectorsPending: boolean;
-                                /** Format: int64 */
-                                elapsedMilliseconds: number;
-                                report: string;
-                            };
-                            notices: string[];
-                            restart: {
-                                /** @enum {unknown} */
-                                path: "server.port" | "server.host" | "memory.path" | "language" | "machine.name" | "machine.description" | "models.embedding.provider" | "models.embedding.url" | "models.embedding.model" | "models.embedding.apiKey" | "models.reranker.provider" | "models.reranker.url" | "models.reranker.model" | "models.reranker.apiKey" | "models.decision.provider" | "models.decision.url" | "models.decision.model" | "models.decision.apiKey" | "limits.brief" | "limits.page.minAliases" | "consolidation.remindAfterDays" | "consolidation.remindCandidates" | "consolidation.budgetSeconds" | "consolidation.maxConcurrency" | "consolidation.hintEntryLength" | "consolidation.hintResidentLength" | "decision.samePreference.certain" | "decision.samePreference.unlikely" | "decision.samePage.certain" | "decision.samePage.unlikely" | "decision.sameTopic.certain" | "decision.sameTopic.unlikely" | "decision.ruleConflict.certain" | "decision.ruleConflict.unlikely" | "retrieval.candidates" | "retrieval.topK" | "retrieval.minRerankScore" | "backup.keep" | "backup.webdav.url" | "backup.webdav.username" | "backup.webdav.password" | "backup.webdav.file" | "sync.remote" | "sync.pullMinutes";
-                                running: string;
-                                saved: string;
-                            }[];
-                            report: string;
-                        };
-                    };
-                };
-                /** @description Bad Request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unsupported Media Type */
-                415: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/sync": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -2496,16 +2354,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["SyncResult"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["RawLines"];
                     };
                 };
                 /** @description Forbidden */
@@ -2514,25 +2363,16 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
-                /** @description Conflict */
-                409: {
+                /** @description Not Found */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unsupported Media Type */
-                415: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Internal Server Error */
@@ -2541,197 +2381,13 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ApiError"];
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
             };
         };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/sync/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
         put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["SyncPreviewBody"];
-                };
-            };
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["SyncSidePreview"];
-                    };
-                };
-                /** @description Bad Request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unsupported Media Type */
-                415: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/sync/side": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["SyncSideChoice"];
-                };
-            };
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["SyncResult"];
-                    };
-                };
-                /** @description Bad Request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Unsupported Media Type */
-                415: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiError"];
-                    };
-                };
-            };
-        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2742,473 +2398,122 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        AccessPasswordBody: {
-            password: string;
-            current?: null | string;
-        };
-        ActivityDay: {
-            /** Format: date */
-            day: string;
-            workstreams: components["schemas"]["WorkstreamCount"][];
-            /** Format: int32 */
-            unlabeled: number;
-        };
-        ActivityDayView: {
-            date: string;
-            activities: components["schemas"]["ActivityItemView"][];
-        };
-        ActivityItemView: {
-            code: string;
-            workstream: null | string;
-            text: string;
-            machine: null | string;
-            lines: string[];
-            sources: components["schemas"]["SourceView"][];
-            /** Format: int64 */
-            uses: number;
-        };
-        ActivityMonths: {
-            months: string[];
-            current: string;
-        };
-        ActivityMonthView: {
-            month: string;
-            file: components["schemas"]["MemoryFileInfo"];
-            days: components["schemas"]["ActivityDayView"][];
-            summaries: components["schemas"]["ActivitySummaryView"][];
-        };
-        ActivityReport: {
-            /** Format: date */
-            from: string;
-            /** Format: date */
-            to: string;
-            days: components["schemas"]["ActivityDay"][];
-            consolidationDays: string[];
-            skippedFiles: string[];
-            historyUnreadable: boolean;
-        };
-        ActivitySummaryView: {
-            kind: string;
-            label: string;
-            first: string;
-            last: string;
-            text: string;
-        };
-        ApiError: {
+        ApiFailure: {
             error: components["schemas"]["TacitError"];
             message: string;
-            problems?: null | components["schemas"]["ConfigProblem"][];
         };
-        BackupBody: {
-            target: components["schemas"]["BackupTarget"];
-            to?: null | string;
-        };
-        BackupFile: {
+        CandidateItem: {
             /** Format: int32 */
-            keep?: null | number;
-            webDav?: null | components["schemas"]["WebDavFile"];
-        };
-        BackupList: {
-            local: components["schemas"]["LocalBackup"][];
-            remoteConfigured: boolean;
-            lastRemote: null | components["schemas"]["CloudBackupRecord"];
-        };
-        BackupResult: {
-            location: string;
-            /** Format: int64 */
-            bytes: number;
-            report: string;
-            notice: null | string;
-        };
-        BackupsStatus: {
-            title: string;
-            lines: string[];
-            latest: null | string;
-            /** Format: date-time */
-            latestAt: null | string;
-            lastRemote: null | components["schemas"]["CloudBackupRecord"];
-        };
-        /** @enum {unknown} */
-        BackupTarget: "local" | "remote";
-        BindingCheck: {
-            client: string;
-            contextFile: string;
-            skillsFolder: string;
-            problem: null | components["schemas"]["BindingProblem"];
-            skillLink: null | string;
-            sharedWith: string[];
-        };
-        BindingDone: {
-            client: string;
-            lines: string[];
-            mcp: null | components["schemas"]["McpServer"];
-            createdFolders: string[];
-        };
-        BindingList: {
-            items: components["schemas"]["BindingCheck"][];
-            mcp: components["schemas"]["McpServer"];
-        };
-        /** @enum {unknown} */
-        BindingProblem: "contextFileMissing" | "contextFileNotUtf8" | "contextFileUnreadable" | "markersIncomplete" | "skillLinkNotTacit";
-        BindingsStatus: {
-            title: string;
-            lines: string[];
-            items: components["schemas"]["BindingCheck"][];
-        };
-        BriefActivity: {
-            date: string;
-            code: string;
+            number: number;
+            section: string;
+            domain: null | string;
+            trigger: null | string;
+            tags: null | string;
             text: string;
         };
-        BriefPage: {
-            id: string;
-            title: string;
-            aliases: string[];
-            changed: null | string;
-            /** Format: int64 */
-            uses: number;
-            lastUse: null | string;
-        };
-        BriefPageGroup: {
-            type: null | components["schemas"]["PageType"];
-            pages: components["schemas"]["BriefPage"][];
-        };
-        BriefSummary: {
-            label: string;
-            first: string;
-            last: string;
-            text: string;
-        };
-        CandidateOccurrenceView: {
-            date: string;
-            quote: string;
-            rejected: boolean;
-        };
-        CandidateView: {
-            title: string;
-            section: components["schemas"]["PersonaSection"];
-            scope: string;
-            occurrences: components["schemas"]["CandidateOccurrenceView"][];
-        };
-        ClientsStatus: {
-            title: string;
-            lines: string[];
-            items: components["schemas"]["ClientStatus"][];
+        CandidatesReply: {
+            candidates: components["schemas"]["CandidateItem"][];
         };
         ClientStatus: {
             name: string;
-            /** Format: date */
-            lastSeen: string;
-            protocolVersion: string;
-            capabilities: string[];
-            extensions: string[];
+            contextFile: string;
+            injected: boolean;
+            captured: boolean;
         };
-        CloudBackupRecord: {
-            /** Format: date-time */
-            at: string;
-            succeeded: boolean;
-            error: null | string;
+        ConfigBody: {
+            hash: string;
+            text: string;
         };
-        ConfigFile: {
-            server: components["schemas"]["ServerFile"];
-            memory: components["schemas"]["MemoryFile"];
-            language?: null | string;
-            machine: components["schemas"]["MachineFile"];
-            models: components["schemas"]["ModelsFile"];
-            limits: components["schemas"]["LimitsFile"];
-            consolidation: components["schemas"]["ConsolidationFile"];
-            decision: components["schemas"]["DecisionFile"];
-            retrieval: components["schemas"]["RetrievalFile"];
-            backup: components["schemas"]["BackupFile"];
-            sync: components["schemas"]["SyncFile"];
+        ConfigDocument: {
+            hash: string;
+            text: string;
         };
-        ConfigKey: {
-            path: components["schemas"]["ConfigKeyPath"];
-            /** Format: double */
-            min: null | number;
-            /** Format: double */
-            max: null | number;
-            choices: null | string[];
-            restart: boolean;
-            readOnly: boolean;
-            secret: boolean;
-        };
-        /** @enum {unknown} */
-        ConfigKeyPath: "server.port" | "server.host" | "memory.path" | "language" | "machine.name" | "machine.description" | "models.embedding.provider" | "models.embedding.url" | "models.embedding.model" | "models.embedding.apiKey" | "models.reranker.provider" | "models.reranker.url" | "models.reranker.model" | "models.reranker.apiKey" | "models.decision.provider" | "models.decision.url" | "models.decision.model" | "models.decision.apiKey" | "limits.brief" | "limits.page.minAliases" | "consolidation.remindAfterDays" | "consolidation.remindCandidates" | "consolidation.budgetSeconds" | "consolidation.maxConcurrency" | "consolidation.hintEntryLength" | "consolidation.hintResidentLength" | "decision.samePreference.certain" | "decision.samePreference.unlikely" | "decision.samePage.certain" | "decision.samePage.unlikely" | "decision.sameTopic.certain" | "decision.sameTopic.unlikely" | "decision.ruleConflict.certain" | "decision.ruleConflict.unlikely" | "retrieval.candidates" | "retrieval.topK" | "retrieval.minRerankScore" | "backup.keep" | "backup.webdav.url" | "backup.webdav.username" | "backup.webdav.password" | "backup.webdav.file" | "sync.remote" | "sync.pullMinutes";
-        ConfigProblem: {
-            path: string;
+        ConfigWritten: {
+            hash: string;
             message: string;
         };
-        ConfigSave: {
-            hash: string;
-            config: components["schemas"]["ConfigFile"];
-            secrets?: null | {
-                [key: string]: null | string;
-            };
+        CorroborateBody: {
+            sources?: null | string[];
+            /** @default false */
+            confirmNoSecret: boolean;
         };
-        ConfigSaved: {
-            hash: string;
-            restart: components["schemas"]["RestartChange"][];
+        DomainItem: {
+            domain: string;
+            trigger: null | string;
         };
-        ConfigStatus: {
-            title: string;
-            lines: string[];
+        DomainRules: {
+            domain: string;
+            trigger: null | string;
+            sections: components["schemas"]["RuleGroup"][];
         };
-        ConfigView: {
-            hash: string;
-            file: components["schemas"]["ConfigFile"];
-            running: components["schemas"]["ConfigFile"];
-            defaults: components["schemas"]["ConfigFile"];
-            keys: components["schemas"]["ConfigKey"][];
-            secrets: components["schemas"]["SecretState"][];
+        DomainsReply: {
+            domains: components["schemas"]["DomainItem"][];
         };
-        ConnectRequest: {
-            client: string;
-            contextFile: string;
-            skillsFolder: string;
+        HistoryReply: {
+            slug: string;
+            text: string;
         };
-        ConsolidationDue: {
-            due: boolean;
-        };
-        ConsolidationFile: {
-            /** Format: int32 */
-            remindAfterDays?: null | number;
-            /** Format: int32 */
-            remindCandidates?: null | number;
-            /** Format: int32 */
-            budgetSeconds?: null | number;
-            /** Format: int32 */
-            maxConcurrency?: null | number;
-            /** Format: int32 */
-            hintEntryLength?: null | number;
-            /** Format: int32 */
-            hintResidentLength?: null | number;
-        };
-        ConsolidationStatus: {
-            title: string;
-            lines: string[];
-            /** Format: date */
-            lastConsolidationDay: null | string;
-            /** Format: int32 */
-            daysSince: null | number;
-        };
-        DecisionFile: {
-            samePreference?: null | components["schemas"]["ThresholdFile"];
-            samePage?: null | components["schemas"]["ThresholdFile"];
-            sameTopic?: null | components["schemas"]["ThresholdFile"];
-            ruleConflict?: null | components["schemas"]["ThresholdFile"];
-        };
-        ExtraListenerStatus: {
-            /** Format: uri */
-            address: string;
-            failureReason: null | string;
-        };
-        FileProblem: {
-            /** Format: int32 */
-            line: null | number;
-            location: string;
-            kind: string;
-            description: string;
-        };
-        /** @enum {unknown} */
-        FullTextMethod: "phrase" | "none";
-        /**
-         * @default none
-         * @enum {unknown}
-         */
-        GraphOrigin: "none" | "supersedes" | "related";
         LatestRelease: {
             latestVersion: string;
             releaseUrl: string;
             /** Format: date-time */
             checkedAt: string;
         };
-        LimitsFile: {
-            /** Format: int32 */
-            brief?: null | number;
-            page?: null | components["schemas"]["PageLimitsFile"];
-        };
-        LocalBackup: {
-            name: string;
-            path: string;
-            kind: components["schemas"]["LocalBackupKind"];
-            /** Format: date-time */
-            at: string;
-            /** Format: int64 */
-            bytes: number;
-        };
-        /** @enum {unknown} */
-        LocalBackupKind: "auto" | "manual" | "preRestore";
-        LogsStatus: {
-            title: string;
-            lines: string[];
-            directory: string;
-            /** Format: int32 */
-            warnings: null | number;
-            /** Format: int32 */
-            errors: null | number;
-        };
-        MachineFile: {
-            name?: null | string;
-            description?: null | string;
-        };
-        McpServer: {
-            /** Format: uri */
-            url: string;
-            transport: string;
-            name: string;
-        };
-        MemoryFile: {
-            path?: null | string;
-        };
-        MemoryFileInfo: {
-            path: string;
-            problems: components["schemas"]["FileProblem"][];
-        };
-        /** @enum {unknown} */
-        MemoryLanguage: "zh" | "en";
-        ModelFile: {
-            provider: null | string;
-            url: null | string;
-            model: null | string;
-            apiKey: null | string;
-        };
-        /** @enum {unknown} */
-        ModelRole: "embedding" | "reranker" | "decision";
-        ModelsFile: {
-            embedding?: null | components["schemas"]["ModelFile"];
-            reranker?: null | components["schemas"]["ModelFile"];
-            decision?: null | components["schemas"]["ModelFile"];
-        };
-        ModelsStatus: {
-            title: string;
-            lines: string[];
-            items: components["schemas"]["ModelStatus"][];
-        };
-        /** @enum {unknown} */
-        ModelState: "available" | "coolingDown" | "unconfigured";
-        ModelStatus: {
-            role: string;
-            state: components["schemas"]["ModelState"];
-            /** Format: int32 */
-            coolingSeconds: null | number;
-        };
-        OpenItemView: {
-            page: string;
-            lines: string[];
-        };
-        PageLimitsFile: {
-            /** Format: int32 */
-            minAliases?: null | number;
-        };
-        PageList: {
-            pages: components["schemas"]["PageListItem"][];
-        };
-        PageListItem: {
-            id: string;
-            workstream: string;
-            title: string;
-            aliases: string[];
-            type: null | components["schemas"]["PageType"];
-            writtenType: null | string;
-            first: null | string;
-            last: null | string;
-            changed: null | string;
-            /** Format: int64 */
-            uses: number;
-            /** @default false */
-            overturned: boolean;
-        };
-        PageSectionView: {
-            name: string;
-            code: string;
-            changed: null | string;
-            /** Format: int64 */
-            uses: number;
+        LogBody: {
             body: string;
-            sources: components["schemas"]["SourceCommentView"][];
-            recognized: null | components["schemas"]["RecognizedSection"];
+            /** @default false */
+            confirmNoSecret: boolean;
         };
         /** @enum {unknown} */
-        PageType: "incident" | "decision" | "entity" | "work";
-        PageView: {
-            id: string;
-            workstream: string;
-            title: string;
-            aliases: string[];
-            type: null | components["schemas"]["PageType"];
-            writtenType: null | string;
-            first: null | string;
-            last: null | string;
-            related: components["schemas"]["RelatedPage"][];
-            file: components["schemas"]["MemoryFileInfo"];
-            /** Format: int64 */
-            uses: number;
-            sections: components["schemas"]["PageSectionView"][];
-            supersedes: components["schemas"]["RelatedPage"][];
-            supersededBy: components["schemas"]["RelatedPage"][];
-            overturned: boolean;
+        ModelRole: "embedding" | "decision";
+        ModelStatus: {
+            url: string;
+            model: string;
+            key: null | components["schemas"]["SecretSource"];
         };
-        PasswordBody: {
-            password: string;
+        NumbersBody: {
+            numbers: number[];
         };
-        PendingStatus: {
-            title: string;
-            lines: string[];
-            /** Format: int32 */
-            candidates: null | number;
-            /** Format: int32 */
-            formatProblems: null | number;
-            workstreamEmpty: null | boolean;
-            /** Format: int32 */
-            unsummarizedWeeks?: null | number;
+        PageBody: {
+            slug?: null | string;
+            title?: null | string;
+            type?: null | string;
+            body?: null | string;
+            tags?: null | string[];
+            sources?: null | string[];
+            section?: null | string;
+            /** @default false */
+            append: boolean;
+            /** @default false */
+            force: boolean;
+            /** @default false */
+            confirmNoSecret: boolean;
         };
-        PersonaBlockView: {
-            name: string;
-            /** Format: int32 */
-            line: number;
-            trigger: null | string;
-            sections: components["schemas"]["PersonaSectionView"][];
-        };
-        PersonaEntryView: {
-            /** Format: int32 */
-            line: number;
-            code: null | string;
+        PageDocument: {
+            slug: string;
             text: string;
-            lines: string[];
-            sources: components["schemas"]["SourceView"][];
         };
-        PersonaReport: {
-            personaFile: components["schemas"]["MemoryFileInfo"];
-            global: components["schemas"]["PersonaSectionView"][];
-            domains: components["schemas"]["PersonaBlockView"][];
-            workstreams: components["schemas"]["PersonaBlockView"][];
-            candidatesFile: components["schemas"]["MemoryFileInfo"];
-            candidates: components["schemas"]["CandidateView"][];
-            rejectionList: components["schemas"]["CandidateView"][];
+        PageItem: {
+            slug: string;
+            title: string;
+            type: null | string;
+            tags: string[];
+            /** Format: date */
+            verified: null | string;
+            deprecated: boolean;
         };
-        /** @enum {unknown} */
-        PersonaSection: "redLines" | "workingRules" | "preferences" | "profile";
-        PersonaSectionView: {
-            section: null | components["schemas"]["PersonaSection"];
-            heading: null | string;
-            entries: components["schemas"]["PersonaEntryView"][];
+        PagesReply: {
+            pages: components["schemas"]["PageItem"][];
         };
-        PreviewLine: {
+        PersonaReply: {
             text: string;
-            replaces: boolean;
         };
         /** @enum {unknown} */
         ProbeFailure: "httpStatus" | "wrongFormat" | "network" | "timeout";
         /** @enum {unknown} */
-        ProbeOutcome: "succeeded" | "unconfigured" | "failed";
-        ProbeReport: {
+        ProbeOutcome: "succeeded" | "failed";
+        ProbeReply: {
             results: components["schemas"]["ProbeResult"][];
-            lines: components["schemas"]["ProbeReportLine"][];
-        };
-        ProbeReportLine: {
-            text: string;
-            level: null | components["schemas"]["StatusLevel"];
         };
         ProbeResult: {
             role: components["schemas"]["ModelRole"];
@@ -3220,165 +2525,109 @@ export interface components {
             /** Format: int64 */
             elapsedMilliseconds?: number;
         };
-        PromptCheck: {
-            measure: components["schemas"]["PromptMeasure"];
-            problems: string[];
-        };
-        PromptDocumentView: {
-            name: components["schemas"]["PromptName"];
-            text: string;
-            builtIn: boolean;
-            hash: null | string;
-            measure: components["schemas"]["PromptMeasure"];
-            problem: null | string;
-        };
-        PromptDraft: {
-            text: string;
-        };
-        PromptItems: {
-            /** Format: int32 */
-            worthRecording: number;
-            /** Format: int32 */
-            notRecorded: number;
-            /** Format: int32 */
-            limit: number;
-        };
-        PromptList: {
-            documents: components["schemas"]["PromptDocumentView"][];
-            residentSections: components["schemas"]["ResidentPart"][];
-        };
-        PromptMeasure: {
-            /** Format: int32 */
-            length: number;
-            /** Format: int32 */
-            limit: number;
-            /** Format: int32 */
-            activityRoom: null | number;
-            items: null | components["schemas"]["PromptItems"];
-        };
-        /** @enum {unknown} */
-        PromptName: "instructions" | "rules" | "resident" | "skill";
-        PromptProblem: {
-            name: components["schemas"]["PromptName"];
-            problem: string;
-        };
-        PromptSave: {
-            hash: null | string;
-            text: string;
-        };
-        PromptSaved: {
-            document: components["schemas"]["PromptDocumentView"];
-            notices: string[];
-        };
-        PromptsStatus: {
-            title: string;
-            lines: string[];
-            items: components["schemas"]["PromptProblem"][];
-        };
-        RecallTraceReport: {
-            settings: components["schemas"]["TraceSettings"];
-            fullText: components["schemas"]["FullTextMethod"];
-            embedding: components["schemas"]["TraceModel"];
-            reranker: components["schemas"]["TraceModel"];
-            counts: components["schemas"]["TraceCounts"];
-            results: components["schemas"]["TraceResult"][];
-            text: string;
-            notes: string[];
-            units: components["schemas"]["TraceUnit"][];
-        };
-        RecallTraceRequest: {
-            query: null | string;
-            workstream?: null | string;
-            from?: null | string;
-            to?: null | string;
-            kind?: null | string;
-            /** Format: double */
-            minRerankScore?: null | number;
-            /** Format: int32 */
-            topK?: null | number;
-            /** Format: int32 */
-            candidates?: null | number;
-        };
-        /** @enum {unknown} */
-        RecognizedSection: "lesson" | "overturned" | "leftovers";
-        ReindexResult: {
-            /** Format: int32 */
-            files: number;
-            /** Format: int32 */
-            units: number;
-            /** Format: int32 */
-            vectors: number;
-            skippedFiles: string[];
-            vectorsPending: boolean;
-            /** Format: int64 */
-            elapsedMilliseconds: number;
-            report: string;
-        };
-        RelatedPage: {
+        RawItem: {
             id: string;
-            exists: boolean;
+            started: null | string;
+            /** Format: int32 */
+            entries: number;
+        };
+        RawLines: {
+            id: string;
+            /** Format: int32 */
+            from: number;
+            /** Format: int32 */
+            to: number;
+            /** Format: int32 */
+            total: number;
+            lines: string[];
+        };
+        RawSessionsReply: {
+            sessions: components["schemas"]["RawItem"][];
+        };
+        ReindexReply: {
+            /** Format: int32 */
+            pages: number;
+            /** Format: int32 */
+            transcripts: number;
         };
         /** @enum {unknown} */
-        ResidentPart: "red_lines" | "working_rules" | "preferences" | "profile" | "situational_rules" | "workstreams";
-        RestartChange: {
-            path: components["schemas"]["ConfigKeyPath"];
-            running: string;
-            saved: string;
-        };
-        RestoreBody: {
-            path?: null | string;
-            remote?: boolean;
-            config?: boolean;
-            preview: boolean;
-        };
-        RestorePreview: {
+        RepoState: "synced" | "local" | "offline" | "paused";
+        RepoStatus: {
+            repo: string;
             path: string;
-            /** Format: date-time */
-            generatedAt: null | string;
-            tacitVersion: null | string;
-            kind: null | string;
-            memoryHead: string;
-            memoryHeadSubject: null | string;
+            state: components["schemas"]["RepoState"];
             /** Format: int32 */
-            fileCount: number;
-            config: boolean;
-            replaces: string[];
-            reportLines: components["schemas"]["PreviewLine"][];
-            prompt: string;
-            cancelled: string;
-            report: string;
+            ahead: number;
+            message: null | string;
+            /** @default false */
+            pulled: boolean;
         };
-        RetrievalFile: {
+        RuleBody: {
+            section: string;
+            body: string;
+            domain?: null | string;
+            trigger?: null | string;
+            when?: null | string;
+            /** @default false */
+            confirmed: boolean;
+            /** @default false */
+            force: boolean;
+            /** @default false */
+            confirmNoSecret: boolean;
+        };
+        RuleGroup: {
+            section: string;
+            rules: string[];
+        };
+        ScanBody: {
+            /** @default false */
+            dryRun: boolean;
+        };
+        SearchBody: {
+            query: string;
+            scope?: components["schemas"]["SearchScope"];
+            tag?: null | string;
+            type?: null | string;
             /** Format: int32 */
-            candidates?: null | number;
+            limit?: null | number;
+        };
+        SearchHit: {
+            label: string;
+            source: string;
+            layer: string;
             /** Format: int32 */
-            topK?: null | number;
+            lineFrom: null | number;
+            /** Format: int32 */
+            lineTo: null | number;
+            text: string;
+            title: null | string;
+            type: null | string;
+            /** Format: date */
+            verified: null | string;
+            deprecated: boolean;
+            replacedBy: string[];
+            links: string[];
             /** Format: double */
-            minRerankScore?: null | number;
+            probability: null | number;
         };
+        SearchReply: {
+            items: components["schemas"]["SearchHit"][];
+            notes: string[];
+            text: string;
+        };
+        /**
+         * @default all
+         * @enum {unknown}
+         */
+        SearchScope: "all" | "pages" | "raw";
         /** @enum {unknown} */
         SecretSource: "environment" | "configFile";
-        SecretsStatus: {
-            title: string;
-            lines: string[];
-            items: components["schemas"]["SecretStatus"][];
-        };
-        SecretState: {
-            path: components["schemas"]["ConfigKeyPath"];
-            source: null | components["schemas"]["SecretSource"];
-            variable: string;
-            value: null | string;
-        };
-        SecretStatus: {
-            key: string;
-            variable: string;
-            source: null | components["schemas"]["SecretSource"];
-            overridden: boolean;
-        };
-        ServerFile: {
-            /** Format: int32 */
-            port?: null | number;
-            host?: null | string;
+        SectionBody: {
+            section: string;
+            body: string;
+            summary?: null | string;
+            /** @default false */
+            confirmNoSecret: boolean;
         };
         ServiceLogDay: {
             /** Format: date */
@@ -3402,229 +2651,72 @@ export interface components {
         };
         /** @enum {unknown} */
         ServiceLogLevel: "information" | "warning" | "error";
-        ServiceStatus: {
-            title: string;
-            lines: string[];
-            running: boolean;
-            /** Format: uri */
-            endpoint: null | string;
-            version: null | string;
-            /** Format: int64 */
-            uptimeSeconds: null | number;
-            otherProgramAnswered: boolean;
-            /** Format: uri */
-            webAddress: string;
-            extraListener: null | components["schemas"]["ExtraListenerStatus"];
-        };
-        SessionStatus: {
-            local: boolean;
-            loggedIn: boolean;
-            passwordSet: boolean;
-            language: components["schemas"]["MemoryLanguage"];
-            version: string;
-            machineName: null | string;
-            machineDescription: null | string;
-        };
-        SourceCommentView: {
-            comment: string;
-            source: components["schemas"]["SourceView"];
-        };
-        SourceView: {
-            date: null | string;
-            quote: null | string;
-        };
-        /** @enum {unknown} */
-        StatusLevel: "ok" | "attention" | "problem";
-        StatusReport: {
-            config?: null | components["schemas"]["ConfigStatus"];
-            service?: null | components["schemas"]["ServiceStatus"];
-            models?: null | components["schemas"]["ModelsStatus"];
-            clients?: null | components["schemas"]["ClientsStatus"];
-            bindings?: null | components["schemas"]["BindingsStatus"];
-            prompts?: null | components["schemas"]["PromptsStatus"];
-            consolidation?: null | components["schemas"]["ConsolidationStatus"];
-            pending?: null | components["schemas"]["PendingStatus"];
-            backups?: null | components["schemas"]["BackupsStatus"];
-            sync?: null | components["schemas"]["SyncStatus"];
-            logs?: null | components["schemas"]["LogsStatus"];
-            secrets?: null | components["schemas"]["SecretsStatus"];
-        };
-        SyncFile: {
-            remote?: null | string;
-            /** Format: int32 */
-            pullMinutes?: null | number;
-        };
-        /** @enum {unknown} */
-        SyncOutcome: "synced" | "failed" | "handEdits" | "conflict" | "unrelated" | "restorePaused";
-        SyncPreviewBody: {
-            side: components["schemas"]["SyncSide"];
-        };
-        SyncRecord: {
-            /** Format: date-time */
-            at: string;
-            outcome: components["schemas"]["SyncOutcome"];
-            detail: null | string;
-        };
-        SyncResult: {
-            enabled: boolean;
-            record: null | components["schemas"]["SyncRecord"];
-            report: string;
-        };
-        /** @enum {unknown} */
-        SyncSide: "local" | "remote";
-        SyncSideChoice: {
-            side: components["schemas"]["SyncSide"];
-            remoteHead: null | string;
-        };
-        SyncSidePreview: {
-            side: components["schemas"]["SyncSide"];
-            remoteHead: null | string;
-            /** Format: int32 */
-            localOnly: number;
-            /** Format: int32 */
-            remoteOnly: number;
-            report: string;
-            prompt: string;
-            cancelled: string;
-        };
-        SyncStatus: {
-            title: string;
-            lines: string[];
-            remote: null | string;
-            last: null | components["schemas"]["SyncRecord"];
-            /** Format: int32 */
-            unpushed: null | number;
-        };
-        /** @enum {unknown} */
-        TacitError: "MemoryDirectoryNotEmpty" | "ConflictsWithConfig" | "RemoteEmpty" | "RemoteMoved" | "NotInitialized" | "ConfigInvalid" | "PromptInvalid" | "NoBuiltInText" | "MarkersBroken" | "FileNotUtf8" | "BindingsInvalid" | "SkillLinkRefused" | "ClientNameInvalid" | "BindingConflict" | "BindingNotFound" | "FolderIsAFile" | "GitFailed" | "BackupExists" | "RequestInvalid" | "CloudBackupNotConfigured" | "CloudBackupFailed" | "FileSystemFailed" | "InternalFailure" | "RestoreInvalid" | "RestoreFailed" | "ConfigRejected" | "ConfigChanged" | "ReloadFailed" | "PromptUnknown" | "PromptRejected" | "PromptChanged" | "LogDateNotFound" | "MemoryNotFound" | "ApiOriginRefused" | "ApiHostRefused" | "ApiContentTypeRefused" | "ApiUnauthorized" | "McpRemoteRefused" | "RemotePathRefused" | "PasswordTooShort" | "PasswordWrong" | "LoginLimited" | "PasswordClearRefused" | "PasswordClearRemoteRefused" | "UpdateCheckUnreachable" | "UpdateCheckRefused" | "UpdateCheckUnrecognized";
-        ThresholdFile: {
-            /** Format: double */
-            certain: null | number;
-            /** Format: double */
-            unlikely: null | number;
-        };
-        TraceCounts: {
-            /** Format: int32 */
-            fullText: number;
-            /** Format: int32 */
-            vector: number;
-            /** Format: int32 */
-            fused: number;
-            /** Format: int32 */
-            reranked: number;
-            /** Format: int32 */
-            passed: number;
-            /** Format: int32 */
-            results: number;
-        };
-        TraceModel: {
-            configured: boolean;
-            answered: boolean;
-            coolingDown: boolean;
-            /** Format: double */
-            milliseconds: null | number;
-        };
-        TraceResult: {
-            /** Format: int32 */
-            number: number;
-            kind: string;
-            page: null | string;
-            title: null | string;
-            date: null | string;
-            code: null | string;
-            period: null | string;
-            workstream: string;
-            sections: components["schemas"]["TraceSection"][];
-            text: null | string;
-            pageType?: null | components["schemas"]["PageType"];
-            /** @default false */
-            overturned: boolean;
-            supersededBy?: null | string[];
-        };
-        TraceSection: {
-            name: string;
-            recognized: null | components["schemas"]["RecognizedSection"];
-        };
-        TraceSetting: {
-            /** Format: double */
-            value: number;
-            /** Format: double */
-            configured: number;
-        };
-        TraceSettings: {
-            minRerankScore: components["schemas"]["TraceSetting"];
-            topK: components["schemas"]["TraceSetting"];
-            candidates: components["schemas"]["TraceSetting"];
-        };
-        TraceUnit: {
-            kind: string;
-            source: string;
-            section: null | string;
-            code: null | string;
-            date: null | string;
-            workstream: string;
+        SimilarEntry: {
+            label: string;
             text: string;
+            /** Format: double */
+            probability: number;
+        };
+        StatusBody: {
+            status: string;
+            summary?: null | string;
+        };
+        SyncBody: {
+            repo?: components["schemas"]["SyncTarget"];
+        };
+        SyncReply: {
+            repos: components["schemas"]["RepoStatus"][];
+        };
+        /**
+         * @default all
+         * @enum {unknown}
+         */
+        SyncTarget: "all" | "memory" | "raw";
+        /** @enum {unknown} */
+        TacitError: "MemoryDirectoryNotEmpty" | "ConflictsWithConfig" | "NotInitialized" | "ConfigInvalid" | "MarkersBroken" | "FileNotUtf8" | "GitFailed" | "RequestInvalid" | "FileSystemFailed" | "InternalFailure" | "ConfigChanged" | "LogDateNotFound" | "MemoryNotFound" | "ApiOriginRefused" | "ApiHostRefused" | "ApiContentTypeRefused" | "RemotePathRefused" | "UpdateCheckUnreachable" | "UpdateCheckRefused" | "UpdateCheckUnrecognized";
+        TacitStatus: {
+            version: string;
+            machine: string;
+            description: null | string;
+            repos: components["schemas"]["RepoStatus"][];
             /** Format: int32 */
-            fullTextRank: null | number;
-            /** Format: double */
-            bm25: null | number;
+            candidates: null | number;
+            embedding: components["schemas"]["ModelStatus"];
+            decision: components["schemas"]["ModelStatus"];
             /** Format: int32 */
-            vectorRank: null | number;
-            /** Format: double */
-            distance: null | number;
-            /** Format: double */
-            rrf: number;
+            transcripts: number;
+            clients: components["schemas"]["ClientStatus"][];
+            listener: null | string;
+        };
+        TranscriptScan: {
             /** Format: int32 */
-            fusedRank: number;
-            /** Format: double */
-            rerankScore: null | number;
-            fate: components["schemas"]["UnitFate"];
+            added: number;
             /** Format: int32 */
-            result: null | number;
-            graphOrigin?: components["schemas"]["GraphOrigin"];
-            /** Format: double */
-            finalScore?: null | number;
-            /** @default false */
-            overturned: boolean;
+            updated: number;
+            /** Format: int32 */
+            waiting: number;
+            /** Format: int32 */
+            redactions: number;
+        };
+        WorkstreamDocument: {
+            name: string;
+            text: string;
+        };
+        WorkstreamItem: {
+            name: string;
+            status: string;
+            summary: string;
+        };
+        WorkstreamsReply: {
+            workstreams: components["schemas"]["WorkstreamItem"][];
+        };
+        WriteResult: {
+            status: components["schemas"]["WriteStatus"];
+            message: string;
+            similar: components["schemas"]["SimilarEntry"][];
         };
         /** @enum {unknown} */
-        UnitFate: "shown" | "beyondTopK" | "belowRelativeFloor" | "beyondActivityCap" | "belowThreshold" | "beyondCandidates" | "unreadable";
-        WebDavFile: {
-            url: null | string;
-            username: null | string;
-            password: null | string;
-            file?: null | string;
-        };
-        WorkstreamBriefView: {
-            name: string;
-            established: boolean;
-            background: null | string;
-            recent: null | string;
-            conventions: components["schemas"]["PersonaSectionView"][];
-            openItems: components["schemas"]["OpenItemView"][];
-            groups: components["schemas"]["BriefPageGroup"][];
-            overturned: string[];
-            activities: components["schemas"]["BriefActivity"][];
-            summary: null | components["schemas"]["BriefSummary"];
-        };
-        WorkstreamCount: {
-            workstream: string;
-            /** Format: int32 */
-            count: number;
-        };
-        WorkstreamList: {
-            established: components["schemas"]["WorkstreamListItem"][];
-            unestablished: components["schemas"]["WorkstreamListItem"][];
-            file: components["schemas"]["MemoryFileInfo"];
-        };
-        WorkstreamListItem: {
-            name: string;
-            background: null | string;
-            recent: null | string;
-            /** Format: int32 */
-            pages: number;
-            lastActivity: null | string;
-        };
+        WriteStatus: "written" | "refused" | "blocked" | "decisionDown";
     };
     responses: never;
     parameters: never;
