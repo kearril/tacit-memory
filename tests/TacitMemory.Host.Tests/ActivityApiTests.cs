@@ -41,6 +41,7 @@ public sealed class ActivityApiTests : TacitApiTestBase
     [InlineData("/api/activity/2026-11-02?zone=Mars/Olympus")]
     [InlineData("/api/activity/yesterday")]
     [InlineData("/api/activity/9999-12-31")]
+    [InlineData("/api/activity/0001-01-01?zone=Asia/Shanghai")]
     [InlineData("/api/activity/days?from=9999-12-30&to=9999-12-31")]
     public async Task Requests_beyond_eighteen_weeks_or_with_a_bad_date_or_zone_are_refused(string path)
     {

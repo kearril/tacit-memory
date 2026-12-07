@@ -112,6 +112,19 @@ public sealed class ActivityReadsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_candidate_not_yet_committed_counts_from_the_service_clock()
+    {
+        Commit("candidates.md", "- [defaults] Prefer small commits.\n", "candidates: add", Utc(11, 1, 23), op: "c1");
+        File.AppendAllText(Path.Combine(Memory, "candidates.md"), "- [must] Ask before deleting a branch.\n");
+        var reads = new ActivityReads(Memory, Raw, new FixedTime(Utc(11, 2, 9, 30)));
+
+        var day = await reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None);
+
+        var added = Assert.Single(day.Candidates);
+        Assert.Equal(("Ask before deleting a branch.", Utc(11, 2, 9, 30)), (added.Text, added.Added.ToUniversalTime()));
+    }
+
+    [Fact]
     public async Task A_session_near_utc_midnight_falls_on_the_local_day_of_the_zone_asked()
     {
         // 2026-11-01 17:30 UTC is the 2nd in Shanghai (01:30) and still the 1st in New York (12:30).

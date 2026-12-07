@@ -336,8 +336,8 @@ internal static class TacitApi
         item.Page?.Title, item.Page?.Type, item.Page?.Verified, item.Page?.Deprecated ?? false, item.ReplacedBy, item.Links, item.Probability);
 
     private static DateOnly Date(string text) =>
-        // The last day is left out: its next midnight, which a day's reading needs, does not exist.
-        DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day < DateOnly.MaxValue
+        // The first and last years are left out: reading a day needs days on both sides of it, in any time zone.
+        DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day.Year is > 1 and < 9999
             ? day
             : throw new TacitException(TacitError.RequestInvalid, $"\"{text}\" is not a date (YYYY-MM-DD).");
 

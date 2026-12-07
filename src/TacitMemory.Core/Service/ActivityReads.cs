@@ -255,7 +255,7 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
         var now = time.GetUtcNow();
         return list.Items
             .Select(item => new DayCandidate(item.Number, item.Section, item.Domain, item.Trigger, item.Tags?.ToString(), item.Text,
-                added.TryGetValue(item.Line, out var time) ? time : now))
+                added.TryGetValue(item.Line, out var at) ? at : now))
             .ToList();
     }
 
