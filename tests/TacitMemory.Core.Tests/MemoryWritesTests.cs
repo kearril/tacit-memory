@@ -356,6 +356,28 @@ public sealed class MemoryWritesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_review_of_a_candidate_that_moved_is_refused_and_changes_nothing()
+    {
+        Seed("persona.md", "## Must\n- Never push to main without asking.\n");
+        Seed("candidates.md", "- [defaults] Prefer small commits.\n- [must] Ask before deleting a branch.\n");
+        // Read while both were waiting; then the first was dealt with elsewhere, so number 2 is gone and 1 is the other rule.
+        TestHome.Git(Memory, "rm", "-q", "candidates.md");
+        Seed("candidates.md", "- [must] Ask before deleting a branch.\n");
+        var persona = File("persona.md");
+        var candidates = File("candidates.md");
+
+        var approved = await Writes.ApproveAsync([1], CancellationToken.None, expected: ["Prefer small commits."]);
+        var rejected = await Writes.RejectAsync([1], CancellationToken.None, expected: ["Prefer small commits."]);
+
+        Assert.Equal(WriteStatus.Stale, approved.Status);
+        Assert.Equal(WriteStatus.Stale, rejected.Status);
+        Assert.Equal(persona, File("persona.md"));
+        Assert.Equal(candidates, File("candidates.md"));
+        Assert.Equal(WriteStatus.Written, (await Writes.ApproveAsync([1], CancellationToken.None, expected: ["Ask before deleting a branch."])).Status);
+        Assert.Contains("Ask before deleting a branch.", File("persona.md"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Confirmed_rule_in_a_new_domain_needs_a_trigger()
     {
         Seed("persona.md", "## Must\n- Never push to main without asking.\n");

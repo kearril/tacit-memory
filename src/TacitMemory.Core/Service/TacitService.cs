@@ -67,6 +67,7 @@ internal sealed class TacitService : IAsyncDisposable
             new WriteHooks((write, ct) => Memory.WriteAsync(write, ct), OnCommitted));
         Search = new MemorySearch(Index, embed, decide, settings.AbstainThreshold);
         Reads = new MemoryReads(settings.MemoryPath, settings.RawPath, settings.Machine.Name, settings.Clients.Select(client => client.Name).ToList());
+        Activity = new ActivityReads(settings.MemoryPath, settings.RawPath, time);
 
         _vectors = new Background("Embedding", logger, () => Index.FillVectorsAsync(embed.Invoke, _stopping.Token));
         _memoryChanged = new Background("Refreshing after a change to memory/", logger, OnMemoryChangedAsync);
@@ -90,6 +91,8 @@ internal sealed class TacitService : IAsyncDisposable
     public RepoSync Raw { get; }
 
     public MemoryReads Reads { get; }
+
+    public ActivityReads Activity { get; }
 
     /// <summary>Why the extra address config.yaml names is not listened on, when it is not; the host sets it.</summary>
     public string? ListenerProblem { get; set; }

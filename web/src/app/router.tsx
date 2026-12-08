@@ -4,13 +4,12 @@ import { paths, UI_BASE } from "../lib/routes";
 import { Kit } from "../pages/Kit";
 import { NotFound } from "../pages/NotFound";
 import { Placeholder } from "../pages/Placeholder";
+import { TodayPage } from "../pages/today/TodayPage";
 import { AppShell } from "./AppShell";
 
 const pages: RouteObject[] = [
-  {
-    index: true,
-    element: <Placeholder title={copy.today.title} heading={copy.today.heading} message={copy.today.placeholder} />,
-  },
+  { index: true, element: <TodayPage /> },
+  { path: "day/:date", element: <TodayPage /> },
   {
     path: `${paths.memory}/*`,
     element: <Placeholder title={copy.memory.title} heading={copy.memory.heading} message={copy.memory.placeholder} />,

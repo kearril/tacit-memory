@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { NavLink, Outlet } from "react-router";
+import { Link, NavLink, Outlet, useMatch } from "react-router";
 import { BrandDoodle, GearDoodle, MoonDoodle, NotebookDoodle, SearchDoodle, SunDoodle } from "../components/doodles";
+import { PaperHint } from "../components/pen";
 import { copy } from "../copy";
 import { isDaytime } from "../lib/daytime";
-import { paths } from "../lib/routes";
+import { dayPath, paths } from "../lib/routes";
 import { isSearchShortcut } from "./search-shortcut";
 
 interface Page {
@@ -26,6 +27,10 @@ export function AppShell() {
   // On a phone the search box folds into a button until it is wanted.
   const [searchOpen, setSearchOpen] = useState(false);
   const items = pages(isDaytime(new Date()));
+  // Another day of the history is still the today page.
+  const onTodayIndex = useMatch({ path: paths.today, end: true });
+  const onOtherDay = useMatch(dayPath(":date"));
+  const onToday = onTodayIndex !== null || onOtherDay !== null;
 
   useEffect(() => {
     if (searchOpen) {
@@ -45,12 +50,18 @@ export function AppShell() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const link = (page: Page, look: string) => (
-    <NavLink key={page.path} to={page.path} end={page.path === paths.today} className={look}>
-      {page.icon}
-      <span>{page.label}</span>
-    </NavLink>
-  );
+  const link = (page: Page, look: string) =>
+    page.path === paths.today ? (
+      <Link key={page.path} to={page.path} aria-current={onToday ? "page" : undefined} className={look}>
+        {page.icon}
+        <span>{page.label}</span>
+      </Link>
+    ) : (
+      <NavLink key={page.path} to={page.path} className={look}>
+        {page.icon}
+        <span>{page.label}</span>
+      </NavLink>
+    );
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-(--page-width) flex-col px-5 desk:px-10">
@@ -65,11 +76,14 @@ export function AppShell() {
           <BrandDoodle />
           <span className="font-serif text-xl font-semibold">{copy.brand}</span>
         </NavLink>
-        <nav aria-label={copy.nav.label} className="hidden gap-1 desk:flex">
+        <nav
+          aria-label={copy.nav.label}
+          className="slide-mark hidden gap-1 [--mark:--tab-mark] before:rounded-sketch before:border-pen before:border-ink-muted before:bg-sheet desk:flex"
+        >
           {items.map((page) =>
             link(
               page,
-              "flex min-h-11 items-center gap-2 rounded-sketch border-pen border-transparent px-4 text-[15px] text-ink-soft no-underline aria-[current=page]:border-ink-muted aria-[current=page]:bg-sheet aria-[current=page]:text-ink",
+              "flex min-h-11 items-center gap-2 rounded-sketch border-pen border-transparent px-4 text-[15px] text-ink-soft no-underline transition-colors not-supports-[anchor-name:--a]:aria-[current=page]:border-ink-muted not-supports-[anchor-name:--a]:aria-[current=page]:bg-sheet aria-[current=page]:text-ink motion-reduce:transition-none",
             ),
           )}
         </nav>
@@ -95,12 +109,12 @@ export function AppShell() {
               onBlur={(event) => setSearchOpen(event.currentTarget.value !== "")}
               className="w-full min-w-0 border-0 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-muted desk:w-56"
             />
-            <kbd
-              title={copy.search.shortcutHint}
-              className="hidden rounded-sketch border-pen border-pencil-soft px-1.5 font-sans text-xs desk:inline"
-            >
-              /
-            </kbd>
+            <span className="group relative hidden desk:inline">
+              <kbd className="rounded-sketch border-pen border-pencil-soft px-1.5 font-sans text-xs">/</kbd>
+              <PaperHint className="top-full right-0 mt-2 hidden group-hover:block">
+                {copy.search.shortcutHint}
+              </PaperHint>
+            </span>
           </label>
         </search>
       </header>
@@ -109,12 +123,12 @@ export function AppShell() {
       </main>
       <nav
         aria-label={copy.nav.label}
-        className="fixed inset-x-0 bottom-0 flex justify-around border-t-(length:--pen) border-pencil bg-sheet pb-[env(safe-area-inset-bottom)] desk:hidden"
+        className="slide-mark fixed inset-x-0 bottom-0 flex justify-around border-t-(length:--pen) border-pencil bg-sheet pb-[env(safe-area-inset-bottom)] [--mark-x:-1.25rem] [--mark:--bar-mark] before:bottom-auto before:h-[3px] before:rounded-full before:bg-forest desk:hidden"
       >
         {items.map((page) =>
           link(
             page,
-            "flex min-h-14 min-w-20 flex-col items-center justify-center gap-0.5 text-xs text-ink-muted no-underline aria-[current=page]:text-forest",
+            "flex min-h-14 min-w-20 flex-col items-center justify-center gap-0.5 text-xs text-ink-muted no-underline transition-colors aria-[current=page]:text-forest motion-reduce:transition-none",
           ),
         )}
       </nav>

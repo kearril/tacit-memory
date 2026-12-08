@@ -43,6 +43,16 @@ describe("call", () => {
     expect(failure).toMatchObject({ status: 404, error: "MemoryNotFound", message: "No such page." });
   });
 
+  it("throws a refused write's message without an error name", async () => {
+    answerWith(json({ status: "refused", message: "candidates.md has a broken line.", similar: [] }, 422));
+
+    const failure = await call(api.POST("/api/candidates/approve", { body: { numbers: [1] } })).catch(
+      (error: unknown) => error,
+    );
+
+    expect(failure).toMatchObject({ status: 422, error: null, message: "candidates.md has a broken line." });
+  });
+
   it("throws an unnamed error when the failure is not the service's", async () => {
     answerWith(new Response("Bad gateway", { status: 502 }));
 

@@ -1,0 +1,220 @@
+import { Link } from "react-router";
+import { ClientIcon } from "../../components/client-icons";
+import { WaveDoodle } from "../../components/doodles";
+import { CardHeading, PaperCard } from "../../components/pen";
+import { copy } from "../../copy";
+import { paths } from "../../lib/routes";
+import { isNewer, type Problem, problemOf, type TacitStatus } from "../../lib/today";
+import { clientName } from "./client-name";
+import type { components } from "../../api/schema";
+
+type ClientLatest = components["schemas"]["ClientLatest"];
+type WorkstreamItem = components["schemas"]["WorkstreamItem"];
+
+const text = copy.status;
+
+function repoName(repo: string): string {
+  return text.repoNames[repo] ?? repo;
+}
+
+function problemTitle(problem: Problem): string {
+  if (problem.kind === "model") {
+    return text.modelMissing(text.modelRoles[problem.role]);
+  }
+  return problem.state === "paused"
+    ? text.repoPaused(repoName(problem.repo))
+    : text.repoOffline(repoName(problem.repo));
+}
+
+function SmallTick() {
+  return (
+    <svg aria-hidden="true" width="16" height="14" viewBox="0 0 16 14" className="flex-none">
+      <path
+        className="stroke-forest"
+        d="M2 7.5c1.4 1 2.6 2.4 3.6 4 2.2-4 5.2-7.4 8.4-9.5"
+        fill="none"
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** The service's health line by line: a tick for what is fine, a wave for what merely waits. */
+function StatusLines({ status, latest }: { readonly status: TacitStatus; readonly latest: string | null }) {
+  const lines: { readonly wave: boolean; readonly words: string }[] = [];
+  if (problemOf(status)?.kind !== "model") {
+    lines.push({ wave: false, words: text.modelsConfigured });
+  }
+  for (const repo of status.repos) {
+    if (repo.state === "synced") {
+      lines.push({ wave: false, words: text.repoSynced(repoName(repo.repo)) });
+    } else if (repo.state === "local") {
+      lines.push({ wave: false, words: text.repoLocal(repoName(repo.repo)) });
+    }
+    if (repo.ahead > 0) {
+      lines.push({ wave: true, words: text.ahead(repoName(repo.repo), repo.ahead) });
+    }
+  }
+  lines.push({ wave: false, words: text.clients(status.clients.filter((client) => client.injected).length) });
+  lines.push(
+    latest !== null && isNewer(latest, status.version)
+      ? { wave: true, words: text.newVersion(latest) }
+      : { wave: false, words: text.version(status.version) },
+  );
+  return (
+    <ul className="m-0 flex list-none flex-col gap-3 p-0 text-[15px]">
+      {lines.map((line) => (
+        <li key={line.words} className="flex items-center gap-2.5">
+          {line.wave ? <WaveDoodle /> : <SmallTick />}
+          {line.words}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ProblemDetail({ problem }: { readonly problem: Problem }) {
+  return (
+    <>
+      <p className="m-0 text-[15px] leading-relaxed text-amber-ink">
+        {problem.kind === "model"
+          ? text.modelMissingWhy
+          : problem.state === "paused"
+            ? text.repoPausedWhy
+            : text.repoOfflineWhy}
+      </p>
+      {problem.kind === "repo" && (
+        <>
+          <code className="my-3 block rounded-lg bg-amber-fill/60 px-3 py-2 text-sm text-amber-ink">
+            {text.syncCommand}
+          </code>
+          {problem.message && (
+            <p className="m-0 mb-2 text-sm [overflow-wrap:anywhere] text-amber-ink">
+              {text.serviceSaid(problem.message)}
+            </p>
+          )}
+        </>
+      )}
+      <Link to={`${paths.settings}/logs`} className="mb-4 inline-block text-sm text-amber-ink">
+        {text.logs}
+      </Link>
+    </>
+  );
+}
+
+/** The status card: "all is well" with its lines, or, amber, the problem first with how to fix it. */
+export function StatusCard({ status, latest }: { readonly status: TacitStatus; readonly latest: string | null }) {
+  const problem = problemOf(status);
+  const tone = problem ? "warn" : "plain";
+  return (
+    <PaperCard tone={tone}>
+      <CardHeading tone={tone}>{problem ? problemTitle(problem) : text.healthy}</CardHeading>
+      {problem && <ProblemDetail problem={problem} />}
+      <StatusLines status={status} latest={latest} />
+    </PaperCard>
+  );
+}
+
+/** On a phone the status is one line, opened for the details. */
+export function StatusLine({ status, latest }: { readonly status: TacitStatus; readonly latest: string | null }) {
+  const problem = problemOf(status);
+  return (
+    <details
+      className={`mb-6 rounded-sketch border-pen px-4 py-2.5 ${problem ? "border-amber-line bg-amber-wash" : "border-pencil bg-sheet"}`}
+    >
+      <summary
+        className={`flex min-h-6 cursor-pointer items-center gap-2 font-medium ${problem ? "text-amber-ink" : "text-forest"}`}
+      >
+        {problem ? <WaveDoodle /> : <SmallTick />}
+        {problem ? problemTitle(problem) : text.healthy}
+        <span className="sr-only">{text.details}</span>
+      </summary>
+      <div className="mt-3">
+        {problem && <ProblemDetail problem={problem} />}
+        <StatusLines status={status} latest={latest} />
+      </div>
+    </details>
+  );
+}
+
+export function ActiveCard({ workstreams }: { readonly workstreams: readonly WorkstreamItem[] }) {
+  return (
+    <PaperCard tape="left">
+      <CardHeading>{copy.active.heading}</CardHeading>
+      {workstreams.length === 0 ? (
+        <p className="m-0 text-[15px] text-ink-muted">{copy.active.none}</p>
+      ) : (
+        <ul className="m-0 flex list-none flex-col gap-4 p-0">
+          {workstreams.map((workstream) => (
+            <li key={workstream.name}>
+              <Link to={`${paths.memory}/workstreams/${workstream.name}`} className="block text-ink no-underline">
+                <span className="block text-base font-medium">{workstream.name}</span>
+                {workstream.summary && (
+                  <span className="mt-0.5 block text-sm text-ink-muted">{workstream.summary}</span>
+                )}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </PaperCard>
+  );
+}
+
+function lastSeen(started: string, now: Date): string {
+  const at = new Date(started);
+  const minutes = Math.floor((now.getTime() - at.getTime()) / 60_000);
+  if (minutes < 5) {
+    return copy.clients.justNow;
+  }
+  if (minutes < 60) {
+    return copy.clients.minutesAgo(minutes);
+  }
+  if (minutes < 24 * 60) {
+    return copy.clients.hoursAgo(Math.floor(minutes / 60));
+  }
+  if (minutes < 48 * 60) {
+    return copy.clients.yesterday;
+  }
+  return copy.clients.on(at);
+}
+
+export function ClientsCard({
+  clients,
+  latest,
+  now,
+}: {
+  readonly clients: readonly string[];
+  readonly latest: readonly ClientLatest[];
+  readonly now: Date;
+}) {
+  return (
+    <PaperCard tape="right">
+      <CardHeading>{copy.clients.heading}</CardHeading>
+      {clients.length === 0 ? (
+        <p className="m-0 text-[15px] text-ink-muted">{copy.clients.none}</p>
+      ) : (
+        <ul className="m-0 flex list-none flex-col gap-3.5 p-0">
+          {clients.map((client) => {
+            const seen = latest.find((item) => item.client === client);
+            return (
+              <li key={client} className="flex items-center gap-3">
+                <span className="grid size-8.5 flex-none place-items-center rounded-sketch border-pen border-pencil bg-sheet">
+                  <ClientIcon client={client} tone="brand" size={18} />
+                </span>
+                <span>
+                  <span className="block text-[15px] font-medium">{clientName(client)}</span>
+                  <span className="block text-[13px] text-ink-muted">
+                    {seen ? copy.clients.lastSeen(seen.machine, lastSeen(seen.started, now)) : copy.clients.never}
+                  </span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </PaperCard>
+  );
+}

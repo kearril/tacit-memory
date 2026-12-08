@@ -5,7 +5,10 @@ type Failure = components["schemas"]["ApiFailure"];
 
 export type TacitError = components["schemas"]["TacitError"];
 
-/** A request the service answered with a failure, carrying its error name when the body had one. */
+/**
+ * A request the service answered with a failure: an ApiFailure carries an error name and a message, a refused write
+ * (a WriteResult) only its message.
+ */
 export class ApiError extends Error {
   readonly status: number;
   readonly error: TacitError | null;
@@ -45,7 +48,7 @@ export async function call<D>(pending: Promise<{ data?: D; error?: unknown; resp
   return data as D;
 }
 
-function failureOf(body: unknown): Failure | null {
+function failureOf(body: unknown): { readonly message: string; readonly error: TacitError | null } | null {
   let value = body;
   if (typeof value === "string") {
     try {
@@ -54,12 +57,10 @@ function failureOf(body: unknown): Failure | null {
       return null;
     }
   }
-  return typeof value === "object" &&
-    value !== null &&
-    "error" in value &&
-    typeof value.error === "string" &&
-    "message" in value &&
-    typeof value.message === "string"
-    ? (value as Failure)
-    : null;
+  if (typeof value !== "object" || value === null || !("message" in value) || typeof value.message !== "string") {
+    return null;
+  }
+  return "error" in value && typeof value.error === "string"
+    ? { message: value.message, error: (value as Failure).error }
+    : { message: value.message, error: null };
 }
