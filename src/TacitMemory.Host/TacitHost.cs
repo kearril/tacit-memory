@@ -123,8 +123,12 @@ internal sealed class TacitHost : IAsyncDisposable
         return new TacitHost(app, releases, new Uri($"http://127.0.0.1:{bound}/"));
     }
 
-    /// <summary>Whether another program listens on the loopback port; checked again when the host starts.</summary>
-    public static bool PortTaken(int port) => Bind(IPAddress.Loopback, port) is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse };
+    /// <summary>
+    /// Whether another program listens on the port, on loopback or on all addresses; checked again when the host starts.
+    /// Both are tried: off Windows a socket that reuses addresses still binds 127.0.0.1 beside one listening on 0.0.0.0.
+    /// </summary>
+    public static bool PortTaken(int port) =>
+        new[] { IPAddress.Loopback, IPAddress.Any }.Any(address => Bind(address, port) is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse });
 
     private static SocketException? Bind(IPAddress address, int port)
     {

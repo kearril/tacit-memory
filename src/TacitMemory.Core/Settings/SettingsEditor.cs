@@ -79,12 +79,10 @@ internal static class SettingsEditor
 {
     private static readonly Lock Saving = new();
 
-    public static string PathOf(TacitOptions options) => Path.Combine(options.TacitHome, "config.yaml");
-
     public static SettingsDocument Read(TacitOptions options, bool restartNeeded)
     {
-        var path = PathOf(options);
-        var text = Load(path);
+        var path = SettingsLoader.PathOf(options.TacitHome);
+        var text = SettingsLoader.Text(path);
         var settings = SettingsLoader.Read(options, path, text);
         var file = ConfigFile.Parse(text);
         return new SettingsDocument(
@@ -100,8 +98,8 @@ internal static class SettingsEditor
             Editable(settings.IdleMinutes, SettingsLoader.DefaultIdleMinutes, file.IdleMinutes),
             Editable(settings.PullMinutes, SettingsLoader.DefaultPullMinutes, file.PullMinutes),
             new Setting<IReadOnlyList<ClientEntry>>(file.Clients ?? [], [], SourceOf(file.Clients), Editable: true),
-            ModelOf(file.Embedding, settings.Embedding, SettingsLoader.EmbeddingKeyVariable),
-            ModelOf(file.Decision, settings.Decision, SettingsLoader.DecisionKeyVariable),
+            ModelOf(options, file.Embedding, settings.Embedding, SettingsLoader.EmbeddingKeyVariable),
+            ModelOf(options, file.Decision, settings.Decision, SettingsLoader.DecisionKeyVariable),
             Editable(settings.TopK, SettingsLoader.DefaultTopK, file.TopK),
             new Setting<double>(settings.AbstainThreshold, Search.MemorySearch.DefaultAbstain, SourceOf(file.AbstainThreshold), Editable: true),
             ClientPresets.For(options.UserHome));
@@ -109,15 +107,15 @@ internal static class SettingsEditor
 
     public static string Save(TacitOptions options, string hash, SettingsChanges changes)
     {
-        var path = PathOf(options);
+        var path = SettingsLoader.PathOf(options.TacitHome);
         lock (Saving)
         {
-            var current = Load(path);
+            var current = SettingsLoader.Text(path);
             if (ContentHash.Of(current) != hash)
                 throw new TacitException(TacitError.ConfigChanged, "config.yaml changed since it was read; read it again and redo the change.");
             var settings = SettingsLoader.Read(options, path, current);
             var file = ConfigFile.Parse(current);
-            Apply(file, changes, settings);
+            Apply(options, file, changes);
             var text = file.Render();
             SettingsLoader.Read(options, path, text);
             TextFile.Write(path, text, hasBom: false);
@@ -125,7 +123,7 @@ internal static class SettingsEditor
         }
     }
 
-    private static void Apply(ConfigFile file, SettingsChanges changes, TacitSettings settings)
+    private static void Apply(TacitOptions options, ConfigFile file, SettingsChanges changes)
     {
         if (changes.AllowedHosts is { } hosts)
             file.AllowedHosts = hosts.Count == 0 ? null : [.. hosts];
@@ -140,19 +138,19 @@ internal static class SettingsEditor
         {
             if (embedding.Provider is ModelProvider.Cloudflare)
                 throw new TacitException(TacitError.RequestInvalid, "The embedding model has no provider: it always speaks the OpenAI Embeddings protocol.");
-            file.Embedding = Changed(file.Embedding, embedding, settings.Embedding, "embedding", SettingsLoader.EmbeddingKeyVariable);
+            file.Embedding = Changed(options, file.Embedding, embedding, "embedding", SettingsLoader.EmbeddingKeyVariable);
         }
         if (changes.Decision is { } decision)
-            file.Decision = Changed(file.Decision, decision, settings.Decision, "decision", SettingsLoader.DecisionKeyVariable);
+            file.Decision = Changed(options, file.Decision, decision, "decision", SettingsLoader.DecisionKeyVariable);
         file.TopK = Number(changes.TopK) ?? file.TopK;
         if (changes.AbstainThreshold is { } threshold)
             file.AbstainThreshold = threshold.ToString("R", CultureInfo.InvariantCulture);
     }
 
-    private static ModelEntryText? Changed(ModelEntryText? model, ModelChange change, ModelConfig? running, string role, string variable)
+    private static ModelEntryText? Changed(TacitOptions options, ModelEntryText? model, ModelChange change, string role, string variable)
     {
-        // The settings were read with the environment, so a key from there shows in what was loaded from the file.
-        if ((change.ApiKey is not null || change.ClearApiKey) && running?.ApiKey?.Source == SecretSource.Environment)
+        // Checked on the environment itself: a model not configured yet has no loaded key to tell where it comes from.
+        if ((change.ApiKey is not null || change.ClearApiKey) && SettingsLoader.KeyFromEnvironment(options, variable))
             throw new TacitException(TacitError.SettingNotEditable, $"The {role} model's API key comes from {variable}; change it there.");
         if (change.Remove)
             return null;
@@ -180,10 +178,7 @@ internal static class SettingsEditor
     private static Setting<int> Editable(int value, int fallback, string? written) => new(value, fallback, SourceOf(written), Editable: true);
 
     // The URL as written: the loaded one is normalized, and the page edits what the file holds.
-    private static ModelSetting ModelOf(ModelEntryText? written, ModelConfig? model, string variable) =>
-        new(written?.Url, written?.Model, model?.Provider ?? ModelProvider.Generic, new ApiKeyState(model?.ApiKey?.Source, variable));
-
-    private static string Load(string path) =>
-        File.Exists(path) ? File.ReadAllText(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
-        : throw new TacitException(TacitError.NotInitialized, $"No config at {path}. Run `tacit init` first.");
+    private static ModelSetting ModelOf(TacitOptions options, ModelEntryText? written, ModelConfig? model, string variable) =>
+        new(written?.Url, written?.Model, model?.Provider ?? ModelProvider.Generic,
+            new ApiKeyState(SettingsLoader.KeyFromEnvironment(options, variable) ? SecretSource.Environment : written?.ApiKey is null ? null : SecretSource.ConfigFile, variable));
 }

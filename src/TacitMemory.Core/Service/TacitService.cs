@@ -146,12 +146,11 @@ internal sealed class TacitService : IAsyncDisposable
     /// <summary>Whether saved settings wait for a restart: config.yaml differs from the text the service started from.</summary>
     public bool RestartNeeded()
     {
-        var path = Path.Combine(_settings.TacitHome, "config.yaml");
         try
         {
-            return File.Exists(path) && ContentHash.Of(File.ReadAllText(path, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false))) != _settings.ConfigHash;
+            return ContentHash.Of(SettingsLoader.Text(SettingsLoader.PathOf(_settings.TacitHome))) != _settings.ConfigHash;
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or TacitException)
         {
             return false;
         }

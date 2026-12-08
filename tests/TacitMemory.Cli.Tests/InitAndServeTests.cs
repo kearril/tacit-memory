@@ -221,7 +221,8 @@ public sealed class InitAndServeTests : IAsyncLifetime
     public async Task Serve_on_a_port_in_use_leaves_the_index_alone()
     {
         await _cli.InitAsync();
-        using var taken = new TcpListener(IPAddress.Loopback, _cli.Port);
+        // As a running serve holds it: on all addresses, where a probe of loopback alone may still bind beside it.
+        using var taken = new TcpListener(IPAddress.Any, _cli.Port);
         taken.Start();
 
         var refused = await _cli.RunAsync("serve");

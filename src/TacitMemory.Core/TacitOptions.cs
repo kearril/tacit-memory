@@ -10,7 +10,8 @@ internal sealed record TacitOptions
 
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
-    public string HostName { get; init; } = Environment.MachineName;
+    /// <summary>The full host name: on Windows <see cref="Environment.MachineName"/> is the NetBIOS name, cut to 15 characters.</summary>
+    public string HostName { get; init; } = System.Net.Dns.GetHostName();
 
     public IReadOnlyDictionary<string, string> Secrets { get; init; } = new Dictionary<string, string>();
 

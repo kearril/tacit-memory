@@ -143,6 +143,30 @@ public sealed class SettingsEditorTests : IDisposable
     }
 
     [Fact]
+    public void Words_yaml_reads_as_null_are_kept_as_text()
+    {
+        Save(new SettingsChanges(Description: "null", Clients: [new ClientEntry("null", "~/A.md")]));
+
+        var settings = SettingsEditor.Read(_home.Options(), false);
+        Assert.Equal("null", settings.Description.Value);
+        Assert.Equal("null", settings.Clients.Value[0].Name);
+        Save(new SettingsChanges(Description: "~"));
+        Assert.Equal("~", SettingsEditor.Read(_home.Options(), false).Description.Value);
+    }
+
+    [Fact]
+    public void A_key_from_the_environment_is_shown_and_kept_before_its_model_is_configured()
+    {
+        _home.EnvironmentVariables[SettingsLoader.EmbeddingKeyVariable] = "env-secret";
+        Save(new SettingsChanges(Embedding: new ModelChange(Remove: true)));
+
+        Assert.Equal(SecretSource.Environment, SettingsEditor.Read(_home.Options(), false).Embedding.ApiKey.Source);
+        var refused = Assert.Throws<TacitException>(() => Save(new SettingsChanges(
+            Embedding: new ModelChange(Url: "http://localhost:9000/v1/embeddings", Model: "bge-m3", ApiKey: "typed-here"))));
+        Assert.Equal(TacitError.SettingNotEditable, refused.Error);
+    }
+
+    [Fact]
     public void An_empty_description_or_list_leaves_the_file()
     {
         Save(new SettingsChanges(Description: "Main box", AllowedHosts: ["dev-box"]));

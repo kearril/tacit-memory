@@ -27,11 +27,20 @@ internal static class SettingsLoader
 
     public static TacitSettings Load(TacitOptions options)
     {
-        var path = Path.Combine(options.TacitHome, "config.yaml");
-        if (!File.Exists(path))
-            throw new TacitException(TacitError.NotInitialized, $"No config at {path}. Run `tacit init` first.");
-        return Read(options, path, File.ReadAllText(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)));
+        var path = PathOf(options.TacitHome);
+        return Read(options, path, Text(path));
     }
+
+    public static string PathOf(string tacitHome) => Path.Combine(tacitHome, "config.yaml");
+
+    /// <summary>config.yaml as written; refused when there is none.</summary>
+    public static string Text(string path) =>
+        File.Exists(path) ? File.ReadAllText(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+        : throw new TacitException(TacitError.NotInitialized, $"No config at {path}. Run `tacit init` first.");
+
+    /// <summary>Whether the environment holds the model's key, which then wins over config.yaml.</summary>
+    public static bool KeyFromEnvironment(TacitOptions options, string variable) =>
+        options.Secrets.TryGetValue(variable, out var key) && !string.IsNullOrWhiteSpace(key);
 
     /// <summary>
     /// The port the CLI calls: only server.port is read, so a config with a problem elsewhere still lets the CLI say
@@ -39,11 +48,9 @@ internal static class SettingsLoader
     /// </summary>
     public static int Port(TacitOptions options)
     {
-        var path = Path.Combine(options.TacitHome, "config.yaml");
-        if (!File.Exists(path))
-            throw new TacitException(TacitError.NotInitialized, $"No config at {path}. Run `tacit init` first.");
+        var path = PathOf(options.TacitHome);
         var reader = new Reader();
-        var server = reader.Mapping(Parse(File.ReadAllText(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)), path), "", "server");
+        var server = reader.Mapping(Parse(Text(path), path), "", "server");
         var port = reader.Integer(server, "server", "port", DefaultPort, 1, 65535);
         return reader.Problems.Count == 0 ? port
             : throw new TacitException(TacitError.ConfigInvalid, $"{path} has problems:\n" + string.Join('\n', reader.Problems.Select(problem => "- " + problem)));
@@ -52,11 +59,9 @@ internal static class SettingsLoader
     /// <summary>The memory folder alone, so `tacit check` also works beside a config v2 does not accept yet, such as v1's.</summary>
     public static string MemoryPath(TacitOptions options)
     {
-        var path = Path.Combine(options.TacitHome, "config.yaml");
-        if (!File.Exists(path))
-            throw new TacitException(TacitError.NotInitialized, $"No config at {path}. Run `tacit init` first.");
+        var path = PathOf(options.TacitHome);
         var reader = new Reader();
-        var memory = reader.Mapping(Parse(File.ReadAllText(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)), path), "", "memory");
+        var memory = reader.Mapping(Parse(Text(path), path), "", "memory");
         var configured = reader.Text(memory, "memory", "path");
         return reader.Problems.Count == 0 ? Expand(configured, options, "memory")
             : throw new TacitException(TacitError.ConfigInvalid, $"{path} has problems:\n" + string.Join('\n', reader.Problems.Select(problem => "- " + problem)));

@@ -170,8 +170,10 @@ internal sealed class ConfigFile
 
     private sealed record ScalarNode(string Value) : Node
     {
-        // The emitter quotes a value only when it would not read back as the same text.
-        public override void Emit(IEmitter emitter) => emitter.Emit(new Scalar(Value));
+        // The emitter leaves the words YAML reads as null unquoted, and config.yaml would then lose the value.
+        public override void Emit(IEmitter emitter) => emitter.Emit(Value is "~" or "null" or "Null" or "NULL"
+            ? new Scalar(null, null, Value, ScalarStyle.SingleQuoted, true, true)
+            : new Scalar(Value));
     }
 
     private sealed record ListNode(IReadOnlyList<Node> Items) : Node

@@ -37,7 +37,7 @@ internal sealed class Commands(CommandRunner run)
     });
 
     /// <summary>
-    /// Create ~/.tacit: config.yaml to fill in, and the memory and raw git repositories. A folder that already is a
+    /// Create ~/.tacit: config.yaml with only what differs from the defaults, and the memory and raw git repositories. A folder that already is a
     /// repository is used as it is; with a remote, an empty folder is cloned from it.
     /// </summary>
     /// <param name="memory">Memory repository folder (default ~/.tacit/memory).</param>
@@ -109,23 +109,21 @@ internal sealed class Commands(CommandRunner run)
         using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         using var restarts = new SemaphoreSlim(0);
         var logger = log.Factory.CreateLogger("TacitMemory.Service");
-        // The port first: opening the service opens the index, and a second serve must not touch the first one's.
-        if (TacitHost.PortTaken(settings.Port))
-            return Busy(log, PortBusy(settings.Port));
-        var running = await StartAsync(settings, http, logger, log, () => restarts.Release(), cancellationToken);
+        Task<Running?> Start(TacitSettings from) => StartAsync(from, http, logger, log, () => restarts.Release(), cancellationToken);
+        var running = await Start(settings);
         if (running is null)
             return Busy(log, PortBusy(settings.Port));
-        var listening = $"tacit serve is listening on {running.Host.Endpoint} and port {settings.Port} of this machine's other addresses, for private networks only (no login).";
-        log.Output.LogInformation("{Text}", listening);
-        Console.Out.WriteLine(listening);
-        if (running.Service.ListenerProblem is { } problem)
-            Console.Error.WriteLine(problem);
+        Announce(running, settings, log);
 
         try
         {
             while (true)
             {
                 await restarts.WaitAsync(cancellationToken);
+                // Requests that came in meanwhile are served by this one restart.
+                while (restarts.Wait(0))
+                {
+                }
                 TacitSettings next;
                 try
                 {
@@ -137,30 +135,31 @@ internal sealed class Commands(CommandRunner run)
                     continue;
                 }
 
-                await running.DisposeAsync();
-                Running? started = null;
+                var stopping = running;
+                running = null;
+                await stopping.DisposeAsync();
                 string? failure = null;
                 try
                 {
-                    started = TacitHost.PortTaken(next.Port) ? null : await StartAsync(next, http, logger, log, () => restarts.Release(), cancellationToken);
-                    failure = started is null ? PortBusy(next.Port) : null;
+                    running = await Start(next);
+                    failure = running is null ? PortBusy(next.Port) : null;
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
                     failure = e.Message;
                 }
 
-                if (started is null)
+                if (running is null)
                 {
-                    running = await StartAsync(settings, http, logger, log, () => restarts.Release(), cancellationToken)
+                    running = await Start(settings)
                         ?? throw new TacitException(TacitError.InternalFailure, $"The restart failed ({failure}), and port {settings.Port} was taken before the running settings could start again.");
                     Kept(running, log, failure!);
                     continue;
                 }
 
                 settings = next;
-                running = started;
                 log.Output.LogInformation("{Text}", "Restarted with the saved settings.");
+                Announce(running, settings, log);
             }
         }
         catch (OperationCanceledException)
@@ -168,10 +167,23 @@ internal sealed class Commands(CommandRunner run)
         }
         finally
         {
-            await running.DisposeAsync();
+            if (running is not null)
+                await running.DisposeAsync();
         }
         return 0;
     });
+
+    private void Announce(Running running, TacitSettings settings, ServeLog log)
+    {
+        var listening = $"tacit serve is listening on {running.Host.Endpoint} and port {settings.Port} of this machine's other addresses, for private networks only (no login).";
+        log.Output.LogInformation("{Text}", listening);
+        Console.Out.WriteLine(listening);
+        if (running.Service.ListenerProblem is { } problem)
+        {
+            log.Output.LogWarning("{Text}", problem);
+            Console.Error.WriteLine(problem);
+        }
+    }
 
     private static string PortBusy(int port) =>
         $"Port {port} is in use: tacit serve may already be running. Otherwise change server.port in config.yaml.";
@@ -182,10 +194,13 @@ internal sealed class Commands(CommandRunner run)
         log.Output.LogWarning("{Text}", running.Service.RestartProblem);
     }
 
-    // Null when the port is taken; the service is not left open then.
+    // Null when the port is taken. The port is checked first: opening the service opens the index, and a second serve
+    // must not touch the first one's.
     private async Task<Running?> StartAsync(
         TacitSettings settings, HttpClient http, ILogger logger, ServeLog log, Action restart, CancellationToken cancellationToken)
     {
+        if (TacitHost.PortTaken(settings.Port))
+            return null;
         var (embed, decide) = TacitService.Models(settings, http, run.Options.Time, logger);
         var service = new TacitService(settings, run.Options.Time, logger, embed, decide);
         try
