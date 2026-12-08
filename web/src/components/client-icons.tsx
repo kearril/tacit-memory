@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { marks } from "./client-marks";
 import { PencilDoodle } from "./doodles";
 
@@ -28,22 +28,24 @@ function OmpIcon({ tone, size }: { readonly tone: Tone; readonly size: number })
   );
 }
 
-/** A client's mark, or null for a client without one: the name beside it is enough. */
+/** A client's mark, or `fallback` (nothing by default) for a client without one: the name beside it is enough. */
 export function ClientIcon({
   client,
   tone,
   size = 16,
+  fallback = null,
 }: {
   readonly client: string;
   readonly tone: Tone;
   readonly size?: number;
+  readonly fallback?: ReactNode;
 }) {
   if (client === "omp") {
     return <OmpIcon tone={tone} size={size} />;
   }
   const mark = marks[client];
   if (mark === undefined) {
-    return null;
+    return fallback;
   }
   if (tone === "brand") {
     return <img src={mark} alt="" width={size} height={size} draggable={false} className="flex-none" />;
@@ -62,11 +64,7 @@ export function ClientIcon({
 export function ClientSticker({ client, size = 18 }: { readonly client: string; readonly size?: number }) {
   return (
     <span className="grid size-8.5 flex-none place-items-center rounded-sketch border-pen border-pencil bg-sheet text-forest">
-      {client === "omp" || marks[client] !== undefined ? (
-        <ClientIcon client={client} tone="brand" size={size} />
-      ) : (
-        <PencilDoodle />
-      )}
+      <ClientIcon client={client} tone="brand" size={size} fallback={<PencilDoodle />} />
     </span>
   );
 }

@@ -89,7 +89,7 @@ export function formOf(document: SettingsDocument): SettingsForm {
     scanMinutes: String(document.scanMinutes.value),
     idleMinutes: String(document.idleMinutes.value),
     pullMinutes: String(document.pullMinutes.value),
-    clients: (document.clients.value ?? []).map((client, i) => clientForm(client, `saved-${i}`)),
+    clients: (document.clients.value ?? []).map((client) => clientForm(client, `saved-${client.name}`)),
     embedding: modelForm(document.embedding),
     decision: modelForm(document.decision),
     topK: document.topK.value,
@@ -196,13 +196,33 @@ export function rebase(base: SettingsDocument, edited: SettingsForm, latest: Set
     provider: pick(before[role].provider, edited[role].provider, now[role].provider),
     key: edited[role].key,
   });
+  // Lists merge item by item: what the edits added or removed, applied to the list as it is now.
+  const hosts = [
+    ...now.allowedHosts.filter((host) => edited.allowedHosts.includes(host) || !before.allowedHosts.includes(host)),
+    ...edited.allowedHosts.filter((host) => !before.allowedHosts.includes(host) && !now.allowedHosts.includes(host)),
+  ];
+  const beforeClients = new Map(before.clients.map((client) => [client.id, client]));
+  const editedClients = new Map(edited.clients.map((client) => [client.id, client]));
+  const touched = (client: ClientForm) => {
+    const was = beforeClients.get(client.id);
+    return was === undefined || !same(was, client);
+  };
+  const clients = [
+    ...now.clients
+      .filter((client) => !beforeClients.has(client.id) || editedClients.has(client.id))
+      .map((client) => {
+        const edit = editedClients.get(client.id);
+        return edit && touched(edit) ? edit : client;
+      }),
+    ...edited.clients.filter((client) => touched(client) && !now.clients.some((item) => item.id === client.id)),
+  ];
   return {
     description: pick(before.description, edited.description, now.description),
-    allowedHosts: pick(before.allowedHosts, edited.allowedHosts, now.allowedHosts),
+    allowedHosts: hosts,
     scanMinutes: pick(before.scanMinutes, edited.scanMinutes, now.scanMinutes),
     idleMinutes: pick(before.idleMinutes, edited.idleMinutes, now.idleMinutes),
     pullMinutes: pick(before.pullMinutes, edited.pullMinutes, now.pullMinutes),
-    clients: pick(before.clients, edited.clients, now.clients),
+    clients,
     embedding: model("embedding"),
     decision: model("decision"),
     topK: pick(before.topK, edited.topK, now.topK),

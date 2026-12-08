@@ -6,6 +6,7 @@ import {
   isHostName,
   newClient,
   problemsOf,
+  rebase,
   serverProblems,
   type SettingsForm,
 } from "./draft";
@@ -153,4 +154,47 @@ test("an allowed host is a bare name, without a scheme, a port or a path", () =>
     false,
     false,
   ]);
+});
+
+test("edits carried onto a newer read keep what they changed and take in what changed elsewhere", () => {
+  const claude = saved.clients[0]!;
+  const edited = edit({
+    description: "Main box",
+    allowedHosts: ["mine.example"],
+    clients: [{ ...claude, sessionsDir: "~/elsewhere" }, newClient()],
+    embedding: { ...saved.embedding, key: { kind: "clear" } },
+  });
+  const latest = testDocument({
+    hash: "hash-2",
+    topK: { value: 8, default: 5, source: "file", editable: true },
+    allowedHosts: { value: ["theirs.example"], default: [], source: "file", editable: true },
+    clients: {
+      value: [
+        { name: "claude", contextFile: "~/.claude/CLAUDE.md", sessionsDir: "~/.claude/projects", format: null },
+        { name: "omp", contextFile: "~/.omp/agent/AGENTS.md", sessionsDir: null, format: null },
+      ],
+      default: [],
+      source: "file",
+      editable: true,
+    },
+  });
+
+  const form = rebase(document, edited, latest);
+
+  expect(form.description).toBe("Main box");
+  expect(form.topK).toBe(8);
+  expect(form.allowedHosts).toEqual(["theirs.example", "mine.example"]);
+  // claude keeps its edit, codex was removed elsewhere, omp was added elsewhere, the new one stays.
+  expect(form.clients.map((client) => [client.name, client.sessionsDir])).toEqual([
+    ["claude", "~/elsewhere"],
+    ["omp", ""],
+    ["", ""],
+  ]);
+  expect(form.embedding.key).toEqual({ kind: "clear" });
+  expect(changesOf(latest, form).topK).toBeUndefined();
+});
+
+test("carried onto the same read, edits are as they were", () => {
+  const edited = edit({ description: "Main box", topK: 7 });
+  expect(rebase(document, edited, document)).toEqual(edited);
 });

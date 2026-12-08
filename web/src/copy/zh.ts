@@ -182,7 +182,7 @@ export const zh = {
       failed: "重启没成功，还在按原来的设置运行",
       again: "再试一次",
       late: "服务一分钟内没有回来",
-      lateWhy: "看看运行 tacit serve 的终端或服务日志，再刷新这一页。",
+      lateWhy: "看看运行 tacit serve 的终端或服务日志，或者再试一次。",
       refused: (message: string) => `没能重启：${message}`,
     },
 

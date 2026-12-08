@@ -81,7 +81,7 @@ export function useWarnings() {
   });
 }
 
-export type RestartState = { readonly kind: "idle" } | { readonly kind: "restarting" } | { readonly kind: "late" };
+export type RestartState = { readonly kind: "idle" } | { readonly kind: "restarting" | "late"; readonly since: number };
 
 /** How long a restart may take before the page says the service has not come back. */
 const RESTART_LIMIT_MS = 60_000;
@@ -90,19 +90,18 @@ const RESTART_POLL_MS = 600;
 /**
  * Restarts the service and watches it come back: done when the status no longer waits for a restart, failed when it
  * names a problem (the service drops any older one when a restart is asked for), late when neither has happened in
- * time, though the watch goes on. While the service is down the status cannot be read; those failures are part of the
- * wait.
+ * time. A late restart is still watched, and may be asked for again. While the service is down the status cannot be
+ * read; those failures are part of the wait.
  */
 export function useRestart() {
   const queries = useQueryClient();
   const [state, setState] = useState<RestartState>({ kind: "idle" });
-  const waiting = state.kind !== "idle";
+  const since = state.kind === "idle" ? null : state.since;
 
   useEffect(() => {
-    if (!waiting) {
+    if (since === null) {
       return;
     }
-    const started = Date.now();
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const check = async () => {
@@ -122,8 +121,8 @@ export function useRestart() {
       if (stopped) {
         return;
       }
-      if (Date.now() - started > RESTART_LIMIT_MS) {
-        setState({ kind: "late" });
+      if (Date.now() - since > RESTART_LIMIT_MS) {
+        setState((now) => (now.kind === "restarting" ? { ...now, kind: "late" } : now));
       }
       timer = setTimeout(() => void check(), RESTART_POLL_MS);
     };
@@ -132,22 +131,17 @@ export function useRestart() {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [waiting, queries]);
+  }, [since, queries]);
 
   const ask = useMutation({
     mutationFn: () => call(api.POST("/api/restart")),
-    onSuccess: () => setState({ kind: "restarting" }),
+    onSuccess: () => setState({ kind: "restarting", since: Date.now() }),
   });
-  const busy = waiting || ask.isPending;
 
   return {
     state,
-    busy,
-    restart: () => {
-      if (!busy) {
-        ask.mutate();
-      }
-    },
+    busy: ask.isPending || state.kind === "restarting",
+    restart: () => ask.mutate(),
     error: ask.error,
   };
 }

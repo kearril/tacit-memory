@@ -69,8 +69,11 @@ export function Segmented<T extends string>({
               }
               event.preventDefault();
               const next = (i + step + options.length) % options.length;
-              onChange(options[next]!.value);
-              (event.currentTarget.parentElement?.children[next] as HTMLElement | undefined)?.focus();
+              const option = options[next];
+              if (option) {
+                onChange(option.value);
+                event.currentTarget.parentElement?.querySelectorAll("button")[next]?.focus();
+              }
             }}
             className={`relative cursor-pointer px-3.5 py-1.5 text-sm transition-colors duration-200 motion-reduce:transition-none ${picked ? "text-ink-on-forest" : "text-ink-soft"}`}
           >

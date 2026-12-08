@@ -58,7 +58,19 @@ export function RestartNotice() {
   } else if (state.kind === "late") {
     notice = {
       key: "late",
-      node: <Notice tone="warn" icon={<WarningDoodle size={28} />} title={text.late} detail={text.lateWhy} />,
+      node: (
+        <Notice
+          tone="warn"
+          icon={<WarningDoodle size={28} />}
+          title={text.late}
+          detail={error ? text.refused(error.message) : text.lateWhy}
+          action={
+            <SketchButton disabled={busy} onClick={restart}>
+              {text.again}
+            </SketchButton>
+          }
+        />
+      ),
     };
   } else if (status?.restartProblem) {
     notice = {
