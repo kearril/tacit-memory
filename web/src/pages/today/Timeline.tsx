@@ -46,7 +46,7 @@ export function Timeline({
         />
       </svg>
       {entries.map((entry, i) => (
-        <li key={keyOf(entry, i)} className="relative flex gap-3.5 pb-10 desk:gap-4.5">
+        <li key={keyOf(entry, i)} className="pen-enter relative flex gap-3.5 pb-10 desk:gap-4.5">
           <span className="w-14 flex-none pt-0.5 text-right text-sm text-ink-muted tabular-nums">
             {entry.kind === "chat" ? text.periods[entry.group.period] : text.clock(entry.at)}
           </span>
@@ -193,7 +193,7 @@ function Chat({ group }: { readonly group: ChatGroup }) {
         ))}
       </p>
       {open && (
-        <ul className="mt-3.5 mb-0 flex list-none flex-col gap-3 p-0">
+        <ul className="pen-enter mt-3.5 mb-0 flex list-none flex-col gap-3 p-0">
           {group.sessions.map((session) => (
             <li key={session.id} className="flex flex-wrap gap-x-3.5 gap-y-0.5 text-[15px]">
               <span className="w-11 flex-none text-ink-muted tabular-nums">

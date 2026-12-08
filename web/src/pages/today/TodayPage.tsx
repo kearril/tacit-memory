@@ -44,9 +44,8 @@ export function TodayPage() {
   if (at === null) {
     return <NotFound />;
   }
-  // Keyed by the day, so a filter or a decision on one day does not carry over to another; a page left open past
-  // midnight moves on to the new today.
-  return <Day key={selected} date={selected} at={at} today={today} now={now} />;
+  // A page left open past midnight moves on to the new today, as `today` is read afresh each minute.
+  return <Day date={selected} at={at} today={today} now={now} />;
 }
 
 /** The current time, moving on once a minute so "today" and "an hour ago" stay true on a page left open. */
@@ -110,7 +109,11 @@ function Day({
             </SketchButton>
           </div>
         ) : (
-          <DayStory day={day.data} isToday={isToday} earlier={earlier} night={!isDaytime(now)} />
+          // Keyed by the day, so a filter or a decision on one day does not carry over to another, and each day
+          // arrives with its own small entrance; the frame around it stays, so the marks in it can slide.
+          <div key={date} className="pen-enter">
+            <DayStory day={day.data} isToday={isToday} earlier={earlier} night={!isDaytime(now)} />
+          </div>
         )}
       </section>
       <aside className="flex min-w-0 flex-col gap-9 desk:flex-[0_0_280px] desk:pt-2.5">
@@ -233,7 +236,7 @@ function DayStory({
       {notice && (
         <p
           role="alert"
-          className="mt-4 mb-0 rounded-sketch border-pen border-amber-line bg-amber-wash px-4 py-2.5 text-amber-ink"
+          className="pen-enter mt-4 mb-0 rounded-sketch border-pen border-amber-line bg-amber-wash px-4 py-2.5 text-amber-ink"
         >
           {notice}
         </p>

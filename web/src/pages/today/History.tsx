@@ -64,19 +64,18 @@ export function History({
         <div
           aria-hidden="true"
           onPointerLeave={() => setHint(null)}
-          className="relative mb-7 grid grid-flow-col grid-cols-[repeat(18,minmax(0,1fr))] grid-rows-[repeat(7,9px)] gap-[3px]"
+          className="slide-mark mb-7 grid grid-flow-col grid-cols-[repeat(18,minmax(0,1fr))] grid-rows-[repeat(7,9px)] gap-[3px] [--mark-x:4px] [--mark-y:4px] [--mark:--heat-mark] before:rounded-full before:border-[1.6px] before:border-amber"
         >
           {cells.map((key, i) => {
             const column = Math.floor(i / 7);
             const shade = shadeOf(counts.get(key) ?? 0);
             const look = shade === 0 ? "border-[1.2px] border-pencil-soft" : shades[shade];
-            const marked =
-              key === today ? "rounded-full outline-[1.6px] outline-offset-2 outline-amber outline-solid" : "";
             return (
               <Link
                 key={key}
                 to={to(key)}
                 tabIndex={-1}
+                data-current={key === selected ? "" : undefined}
                 onPointerEnter={(event) => {
                   // A tap would leave the hint behind on the next page: only a mouse ever leaves a square.
                   if (event.pointerType !== "mouse") {
@@ -87,7 +86,7 @@ export function History({
                   const left = cell.offsetLeft + [0, cell.offsetWidth / 2, cell.offsetWidth][align];
                   setHint({ key, left, top: cell.offsetTop, align });
                 }}
-                className={`block ${corners[i % 3]} ${turns[i % 6]} ${look} ${marked} hover:outline-[1.4px] hover:outline-offset-1 hover:outline-ink-muted hover:outline-solid`}
+                className={`block ${corners[i % 3]} ${turns[i % 6]} ${look} hover:outline-[1.4px] hover:outline-offset-1 hover:outline-ink-muted hover:outline-solid not-supports-[anchor-name:--a]:data-current:rounded-full not-supports-[anchor-name:--a]:data-current:outline-[1.6px] not-supports-[anchor-name:--a]:data-current:outline-offset-2 not-supports-[anchor-name:--a]:data-current:outline-amber not-supports-[anchor-name:--a]:data-current:outline-solid`}
               />
             );
           })}
@@ -101,7 +100,7 @@ export function History({
           )}
         </div>
       </div>
-      <ul className="m-0 flex list-none gap-1.5 overflow-x-auto p-0 pb-1 desk:flex-col desk:gap-0.5 desk:overflow-visible">
+      <ul className="slide-mark m-0 flex list-none gap-1.5 overflow-x-auto p-0 pb-1 [--mark:--day-mark] before:rounded-sketch before:border-pen before:border-forest before:bg-sheet desk:flex-col desk:gap-0.5 desk:overflow-visible">
         {listed.map((key) => {
           const count = counts.get(key) ?? 0;
           const label = dayLabel(key, today);
@@ -111,7 +110,7 @@ export function History({
                 to={to(key)}
                 aria-current={key === selected ? "page" : undefined}
                 aria-label={text.sessionsLabel(label, count)}
-                className="flex min-h-11 items-center justify-between gap-4 rounded-sketch border-pen border-transparent px-3.5 text-[15px] whitespace-nowrap text-ink no-underline aria-[current=page]:border-forest aria-[current=page]:bg-sheet aria-[current=page]:font-medium desk:min-h-0 desk:py-2"
+                className="flex min-h-11 items-center justify-between gap-4 rounded-sketch border-pen border-transparent px-3.5 text-[15px] whitespace-nowrap text-ink no-underline aria-[current=page]:font-medium not-supports-[anchor-name:--a]:aria-[current=page]:border-forest not-supports-[anchor-name:--a]:aria-[current=page]:bg-sheet desk:min-h-0 desk:py-2"
               >
                 <span>{label}</span>
                 <span className="text-ink-muted tabular-nums">{text.sessions(count)}</span>

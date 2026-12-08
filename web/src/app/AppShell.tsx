@@ -76,11 +76,14 @@ export function AppShell() {
           <BrandDoodle />
           <span className="font-serif text-xl font-semibold">{copy.brand}</span>
         </NavLink>
-        <nav aria-label={copy.nav.label} className="hidden gap-1 desk:flex">
+        <nav
+          aria-label={copy.nav.label}
+          className="slide-mark hidden gap-1 [--mark:--tab-mark] before:rounded-sketch before:border-pen before:border-ink-muted before:bg-sheet desk:flex"
+        >
           {items.map((page) =>
             link(
               page,
-              "flex min-h-11 items-center gap-2 rounded-sketch border-pen border-transparent px-4 text-[15px] text-ink-soft no-underline aria-[current=page]:border-ink-muted aria-[current=page]:bg-sheet aria-[current=page]:text-ink",
+              "flex min-h-11 items-center gap-2 rounded-sketch border-pen border-transparent px-4 text-[15px] text-ink-soft no-underline transition-colors not-supports-[anchor-name:--a]:aria-[current=page]:border-ink-muted not-supports-[anchor-name:--a]:aria-[current=page]:bg-sheet aria-[current=page]:text-ink motion-reduce:transition-none",
             ),
           )}
         </nav>
@@ -120,12 +123,12 @@ export function AppShell() {
       </main>
       <nav
         aria-label={copy.nav.label}
-        className="fixed inset-x-0 bottom-0 flex justify-around border-t-(length:--pen) border-pencil bg-sheet pb-[env(safe-area-inset-bottom)] desk:hidden"
+        className="slide-mark fixed inset-x-0 bottom-0 flex justify-around border-t-(length:--pen) border-pencil bg-sheet pb-[env(safe-area-inset-bottom)] [--mark-x:-1.25rem] [--mark:--bar-mark] before:bottom-auto before:h-[3px] before:rounded-full before:bg-forest desk:hidden"
       >
         {items.map((page) =>
           link(
             page,
-            "flex min-h-14 min-w-20 flex-col items-center justify-center gap-0.5 text-xs text-ink-muted no-underline aria-[current=page]:text-forest",
+            "flex min-h-14 min-w-20 flex-col items-center justify-center gap-0.5 text-xs text-ink-muted no-underline transition-colors aria-[current=page]:text-forest motion-reduce:transition-none",
           ),
         )}
       </nav>
