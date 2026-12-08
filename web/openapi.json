@@ -54,6 +54,15 @@
         "tags": [
           "tacit"
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelDraft"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -61,6 +70,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProbeReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
                 }
               }
             }
@@ -3210,11 +3229,41 @@
         },
         "additionalProperties": false
       },
+      "ModelDraft": {
+        "required": [
+          "role",
+          "url",
+          "model"
+        ],
+        "type": "object",
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/ModelRole"
+          },
+          "url": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ModelProvider"
+          },
+          "apiKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "ModelProvider": {
         "enum": [
           "generic",
           "cloudflare"
-        ]
+        ],
+        "default": "generic"
       },
       "ModelRole": {
         "enum": [
@@ -4250,6 +4299,7 @@
         "required": [
           "hash",
           "restartNeeded",
+          "files",
           "port",
           "allowedHosts",
           "machineName",
@@ -4273,6 +4323,9 @@
           },
           "restartNeeded": {
             "type": "boolean"
+          },
+          "files": {
+            "$ref": "#/components/schemas/SettingsFiles"
           },
           "port": {
             "$ref": "#/components/schemas/SettingOfint"
@@ -4321,6 +4374,25 @@
             "items": {
               "$ref": "#/components/schemas/ClientPreset"
             }
+          }
+        }
+      },
+      "SettingsFiles": {
+        "required": [
+          "home",
+          "config",
+          "logs"
+        ],
+        "type": "object",
+        "properties": {
+          "home": {
+            "type": "string"
+          },
+          "config": {
+            "type": "string"
+          },
+          "logs": {
+            "type": "string"
           }
         }
       },

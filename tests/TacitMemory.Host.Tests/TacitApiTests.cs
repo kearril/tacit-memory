@@ -254,6 +254,8 @@ public sealed class TacitApiTests : TacitApiTestBase
         var machine = settings["machineName"]!;
         Assert.Equal(("workstation", "file", false), (machine["value"]!.GetValue<string>(), machine["source"]!.GetValue<string>(), machine["editable"]!.GetValue<bool>()));
         Assert.False(settings["port"]!["editable"]!.GetValue<bool>());
+        Assert.Equal(Path.Combine(_home.TacitHome, "config.yaml"), settings["files"]!["config"]!.GetValue<string>());
+        Assert.Equal(_home.TacitHome, settings["files"]!["home"]!.GetValue<string>());
         Assert.Equal(2, settings["clients"]!["value"]!.AsArray().Count);
         Assert.Equal("~/CLAUDE.md", settings["clients"]!["value"]![0]!["contextFile"]!.GetValue<string>());
 
@@ -261,6 +263,42 @@ public sealed class TacitApiTests : TacitApiTestBase
         Assert.Equal(["claude", "codex", "opencode", "pi", "omp", "agy", "dsh", "hermes"], presets.Select(preset => preset!["name"]!.GetValue<string>()));
         Assert.Equal(Path.Combine(_home.UserHome, ".claude", "CLAUDE.md"), presets[0]!["contextFile"]!.GetValue<string>());
         Assert.Equal(["claude", "omp", "agy"], presets.Where(preset => preset!["sessionsDir"] is not null).Select(preset => preset!["name"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task A_draft_model_is_probed_as_typed_without_touching_config_yaml()
+    {
+        using var models = new ModelDouble();
+        var config = Path.Combine(_home.TacitHome, "config.yaml");
+        var before = File.ReadAllText(config);
+
+        var saved = await SendAsync(HttpMethod.Post, "/api/probe", new { role = "embedding", url = models.EmbeddingUrl.ToString(), model = "draft" });
+        var typed = await SendAsync(HttpMethod.Post, "/api/probe", new { role = "decision", url = models.DecisionUrl.ToString(), model = "draft", provider = "generic", apiKey = "typed-key" });
+        var down = await SendAsync(HttpMethod.Post, "/api/probe", new { role = "decision", url = "http://127.0.0.1:9/v1/systemone", model = "draft" });
+        var wrong = await SendAsync(HttpMethod.Post, "/api/probe", new { role = "embedding", url = "ftp://models", model = "draft" });
+
+        Assert.Equal(HttpStatusCode.OK, saved.Status);
+        var result = Assert.Single(saved.Body["results"]!.AsArray())!;
+        Assert.Equal(("embedding", "succeeded"), (result["role"]!.GetValue<string>(), result["outcome"]!.GetValue<string>()));
+        Assert.Equal("succeeded", typed.Body["results"]![0]!["outcome"]!.GetValue<string>());
+        Assert.Equal("Bearer typed-key", models.LastAuthorization);
+        Assert.Equal(("failed", "network"), (down.Body["results"]![0]!["outcome"]!.GetValue<string>(), down.Body["results"]![0]!["failure"]!.GetValue<string>()));
+        Assert.Equal(HttpStatusCode.BadRequest, wrong.Status);
+        Assert.Equal(before, File.ReadAllText(config));
+
+        // A key left out is the one config.yaml holds, as the model would use it once saved.
+        await SendAsync(HttpMethod.Post, "/api/probe", new { role = "embedding", url = models.EmbeddingUrl.ToString(), model = "draft" });
+        Assert.Equal("Bearer embed-secret", models.LastAuthorization);
+    }
+
+    [Fact]
+    public async Task A_probe_without_a_body_tries_the_models_config_yaml_holds()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, Url("/api/probe")) { Content = new StringContent("", Encoding.UTF8, "application/json") };
+        using var response = await _local.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(["embedding", "decision"], (await Node(response))["results"]!.AsArray().Select(result => result!["role"]!.GetValue<string>()));
     }
 
     [Fact]
@@ -304,6 +342,7 @@ public sealed class TacitApiTests : TacitApiTestBase
     [Fact]
     public async Task Restart_answers_first_then_asks_the_service_to_restart()
     {
+        _service.RestartProblem = "The restart kept the running settings: port 1 is in use.";
         using var request = new HttpRequestMessage(HttpMethod.Post, Url("/api/restart")) { Content = Json(new { }) };
         using var response = await _local.SendAsync(request);
 
@@ -311,6 +350,7 @@ public sealed class TacitApiTests : TacitApiTestBase
         for (var i = 0; i < 100 && Volatile.Read(ref _restarts) == 0; i++)
             await Task.Delay(20);
         Assert.Equal(1, Volatile.Read(ref _restarts));
+        Assert.Null((await GetAsync("/api/status"))["restartProblem"]);
     }
 
     [Fact]

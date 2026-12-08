@@ -183,3 +183,272 @@ export function TeacupDoodle(props: DoodleProps) {
     </Doodle>
   );
 }
+
+/** A small "i" in a wobbly ring: there is more to read here. */
+export function InfoDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={16} viewBox="0 0 18 18" strokeWidth={1.4} {...props}>
+      <path d="M9 1.8c4-.2 7.4 3 7.2 7.2-.1 4-3.3 7.2-7.3 7.1-4-.1-7.1-3.4-7-7.3.1-3.8 3.2-6.9 7.1-7z" />
+      <path d="M9 8.2v4.6M9 5.4v.2" strokeWidth={1.8} />
+    </Doodle>
+  );
+}
+
+/** A padlock: set elsewhere, not on this page. */
+export function LockDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={15} viewBox="0 0 16 16" {...props}>
+      <path d="M4.6 7c-.1-2 1.4-3.6 3.4-3.6s3.4 1.6 3.4 3.6M3.6 7.1c2.9-.2 5.9-.2 8.8 0 .2 2 .2 4 0 6-2.9.2-5.9.2-8.8 0-.2-2-.2-4 0-6z" />
+    </Doodle>
+  );
+}
+
+/** Three dots: more to do with this. */
+export function DotsDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={20} stroke="none" fill="currentColor" {...props}>
+      <circle cx="4.2" cy="10.3" r="1.7" />
+      <circle cx="10" cy="9.8" r="1.7" />
+      <circle cx="15.8" cy="10.2" r="1.7" />
+    </Doodle>
+  );
+}
+
+export function PlusDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={16} viewBox="0 0 30 30" strokeWidth={2.4} {...props}>
+      <path d="M15 6.2c.2 6 .1 11.8-.2 17.6M6.4 15.2c5.8-.3 11.6-.2 17.4.1" />
+    </Doodle>
+  );
+}
+
+export function MinusDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={16} viewBox="0 0 30 30" strokeWidth={2.4} {...props}>
+      <path d="M6.4 15.2c5.8-.3 11.6-.2 17.4.1" />
+    </Doodle>
+  );
+}
+
+/** A cross, for closing something or taking it away. */
+export function CrossDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={12} viewBox="0 0 16 16" strokeWidth={1.8} {...props}>
+      <path d="M3.4 3.2l9.4 9.6M12.6 3.4l-9.2 9.4" />
+    </Doodle>
+  );
+}
+
+/** A heartbeat line: trying a connection. */
+export function PulseDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={16} viewBox="0 0 16 16" {...props}>
+      <path d="M1.6 8.4c1.6-.2 2.4-3.6 3.6-3.6s1.8 6.8 3.2 6.8S10 3 11.4 3s1.4 5 2.8 5" />
+    </Doodle>
+  );
+}
+
+export function PencilDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={16} viewBox="0 0 16 16" {...props}>
+      <path d="M10.6 2.6l2.8 2.8-7.6 7.6-3.4.6.6-3.4z" />
+    </Doodle>
+  );
+}
+
+export function BinDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={16} viewBox="0 0 16 16" {...props}>
+      <path d="M3 4.6c3.4-.2 6.6-.2 10 0M6.4 4.4V3h3.2v1.4M4.4 4.8l.6 8.4h6l.6-8.4" />
+    </Doodle>
+  );
+}
+
+/** A key: a model's API key. */
+export function KeyDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={16} viewBox="0 0 16 16" {...props}>
+      <path d="M5.4 6.2c1.6-.1 2.8 1.2 2.7 2.7 0 1.5-1.3 2.7-2.8 2.6-1.5 0-2.6-1.3-2.6-2.8.1-1.4 1.3-2.5 2.7-2.5zM7.8 7.6l5.6-.1M11.6 7.6v2M13.4 7.4v1.4" />
+    </Doodle>
+  );
+}
+
+/** A file with its corner folded: a context file. */
+export function FileDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={14} viewBox="0 0 16 16" {...props}>
+      <path d="M4 2.4c2.6-.2 5.2-.1 7.6.1l1.6 1.6c.2 3.4.2 6.8-.1 10.2-3.1.2-6.2.2-9.2-.1-.2-3.9-.2-7.8.1-11.8z" />
+    </Doodle>
+  );
+}
+
+export function FolderDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={14} viewBox="0 0 16 16" {...props}>
+      <path d="M2 4.6c0-.8.6-1.4 1.4-1.4h3l1.4 1.6h4.8c.8 0 1.4.6 1.4 1.4v5.6c0 .8-.6 1.4-1.4 1.4H3.4c-.8 0-1.4-.6-1.4-1.4z" />
+    </Doodle>
+  );
+}
+
+/** A page with lines and a corner: the block tacit keeps in a client's context file. */
+export function BlockDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={20} viewBox="0 0 22 22" {...props}>
+      <path d="M5 2.8c3.6-.3 7.4-.2 10.8.2l2 2.2c.3 4.6.3 9.4-.1 14-4.2.4-8.4.3-12.6-.1-.4-5.4-.4-10.8-.1-16.3z" />
+      <path d="M8 9.2c2-.1 4-.1 6 0M8 12.4c1.4-.1 2.8-.1 4 0" />
+    </Doodle>
+  );
+}
+
+/** Conversations being kept, or, struck through, not kept. */
+export function ArchiveDoodle({ off = false, ...props }: DoodleProps & { readonly off?: boolean }) {
+  return (
+    <Doodle size={20} viewBox="0 0 22 22" {...props}>
+      <path d="M12.8 5C10.8 2.4 5.6 2.4 3.6 5.4 1.6 8.4 2.6 12.8 6.6 13.8c3.8 1 7.2-1.4 7.2-5" />
+      <path d="M17.6 7.8c2.2 2.4 1.2 6.8-2.2 8-3.2 1.2-6.4-.2-7.2-3" />
+      {off && <path d="M3 19L19 3" strokeWidth={1.6} />}
+    </Doodle>
+  );
+}
+
+/** A clock: how often something runs, or how long it waits. */
+export function ClockDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={20} viewBox="0 0 22 22" {...props}>
+      <path d="M11 2.8c4.6-.2 8.3 3.5 8.1 8.1-.1 4.4-3.8 8-8.2 7.9C6.4 18.7 2.8 15 2.9 10.6 3 6.3 6.6 2.9 11 2.8zM11 6.4v4.8l3 1.8" />
+    </Doodle>
+  );
+}
+
+/** A cloud with an arrow down: fetching from the remote. */
+export function PullDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={20} viewBox="0 0 22 22" {...props}>
+      <path d="M5 13.6c-2-.2-3-2.2-2.2-3.9.8-1.7 2.8-2.1 4.2-1.2.7-2.7 3.4-4.2 6.1-3.5 2.3.6 3.8 2.9 3.4 5.2 1.9-.1 3.4 1.4 3.2 3.3-.2 1.3-1.2 2.2-2.6 2.3" />
+      <path d="M11 10v8.4M8.2 15.8l2.8 2.8 2.8-2.8" />
+    </Doodle>
+  );
+}
+
+/** A screen: this machine. */
+export function ScreenDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={18} viewBox="0 0 18 18" {...props}>
+      <path d="M2.6 4c4.2-.3 8.6-.3 12.8 0 .2 2.8.2 5.6 0 8.4-4.2.3-8.6.3-12.8 0-.2-2.8-.2-5.6 0-8.4zM6 15.4c2-.1 4-.1 6 0M9 12.6v2.6" />
+    </Doodle>
+  );
+}
+
+/** A ring with a tick: set up and working. */
+export function DoneDoodle({ drawn = false, ...props }: DoodleProps & { readonly drawn?: boolean }) {
+  return (
+    <Doodle size={22} viewBox="0 0 22 22" className={`text-forest ${drawn ? "pen-draw" : ""}`} {...props}>
+      <path
+        className="fill-forest-wash"
+        d="M11 2.6c4.6-.2 8.4 3.4 8.3 8.2 0 4.6-3.8 8.4-8.4 8.2-4.6 0-8.2-3.8-8.1-8.3.1-4.4 3.7-8 8.2-8.1z"
+      />
+      <path d="M6.8 11.4c1.2.8 2.2 2 3 3.2 1.8-3.2 3.8-5.6 6-7.4" strokeWidth={1.9} pathLength={1} />
+    </Doodle>
+  );
+}
+
+/** A dashed ring with a mark: not set up yet. */
+export function MissingDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={22} viewBox="0 0 22 22" className="text-amber" {...props}>
+      <path
+        className="fill-amber-wash"
+        strokeDasharray="3 3"
+        d="M11 2.6c4.6-.2 8.4 3.4 8.3 8.2 0 4.6-3.8 8.4-8.4 8.2-4.6 0-8.2-3.8-8.1-8.3.1-4.4 3.7-8 8.2-8.1z"
+      />
+      <path d="M11 6.8v5.2M11 15.2v.2" strokeWidth={2} />
+    </Doodle>
+  );
+}
+
+/** A warning: a triangle with a mark. */
+export function WarningDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={18} viewBox="0 0 30 30" className="text-amber" strokeWidth={2.2} {...props}>
+      <path
+        className="fill-amber-fill"
+        d="M14.4 4.6c.4-.6 1.2-.6 1.6 0l10 17.6c.3.6-.1 1.4-.8 1.4H5.4c-.7 0-1.1-.8-.8-1.4z"
+      />
+      <path d="M15.2 11v5.6M15.2 20.2v.2" />
+    </Doodle>
+  );
+}
+
+/** An error: a ring with a cross, a different shape from a warning so the two never rest on colour alone. */
+export function ErrorDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={18} viewBox="0 0 20 20" className="text-rust" strokeWidth={1.8} {...props}>
+      <path
+        className="fill-rust-wash"
+        d="M10 2.4c4.4-.2 7.8 3.2 7.6 7.6-.1 4.2-3.5 7.6-7.7 7.5-4.2-.1-7.5-3.6-7.4-7.8.1-4 3.4-7.2 7.5-7.3z"
+      />
+      <path d="M7.2 7.2l5.6 5.6M12.8 7.2l-5.6 5.6" />
+    </Doodle>
+  );
+}
+
+/** A clock with an arrow round it: waiting for a restart. */
+export function RestartDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={28} viewBox="0 0 30 30" className="text-amber" strokeWidth={1.7} {...props}>
+      <path
+        className="fill-amber-fill"
+        d="M15 4.5c6-.2 10.6 4.4 10.4 10.4-.2 5.8-4.8 10.2-10.6 10-5.8-.2-10.2-5-10-10.6"
+      />
+      <path d="M4.6 9.6l.4 4.8 4.6-1M15 9.5v6l3.6 2.2" />
+    </Doodle>
+  );
+}
+
+/** A pen stroke going round: something is on its way. */
+export function SpinnerDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={16} viewBox="0 0 26 26" className="pen-spin text-forest" strokeWidth={2.4} {...props}>
+      <path d="M13 3.5c5.4-.2 9.6 4.2 9.4 9.6" />
+      <path className="stroke-forest-mist" d="M22.4 13.1c-.2 5.2-4.6 9.4-9.8 9.2" />
+    </Doodle>
+  );
+}
+
+/** Two arrows going round: read it again. */
+export function RefreshDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={18} {...props}>
+      <path d="M16 8.4C15 5.2 12 3.4 8.8 3.8 5.4 4.2 3 7.2 3.4 10.6s3.6 5.8 7 5.4c2.2-.2 4-1.6 4.8-3.6" />
+      <path d="M16.4 3.6l-.2 4.8-4.6-.4" />
+    </Doodle>
+  );
+}
+
+/** Two sheets, one on the other: copy. */
+export function CopyDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={15} viewBox="0 0 16 16" strokeWidth={1.4} {...props}>
+      <path d="M5.4 5.2c2.6-.2 5.4-.2 8 0 .2 2.6.2 5.4 0 8-2.6.2-5.4.2-8 0-.2-2.6-.2-5.4 0-8z" />
+      <path d="M10.6 3V2.6c-2.4-.2-5-.2-7.6 0-.2 2.6-.2 5.2 0 7.6h.4" />
+    </Doodle>
+  );
+}
+
+/** Two links of a chain: a page elsewhere. */
+export function LinkDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={16} viewBox="0 0 16 16" {...props}>
+      <path d="M6.4 9.6l4-4M7 4.4l1.2-1.2c1.4-1.4 3.4-1.4 4.6 0s1.4 3.2 0 4.6L11.6 9M9 11.6l-1.2 1.2c-1.4 1.4-3.4 1.4-4.6 0s-1.4-3.2 0-4.6L4.4 7" />
+    </Doodle>
+  );
+}
+
+/** A hook pointing down: there is more below. */
+export function ChevronDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={16} viewBox="0 0 14 14" strokeWidth={1.6} {...props}>
+      <path d="M3 5.2c1.4 1.3 2.6 2.6 4 4 1.3-1.5 2.6-2.8 4-4" />
+    </Doodle>
+  );
+}

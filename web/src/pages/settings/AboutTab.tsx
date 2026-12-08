@@ -1,0 +1,115 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { api, call } from "../../api/client";
+import { useStatus } from "../../api/queries";
+import type { components } from "../../api/schema";
+import { CopyDoodle, LinkDoodle, SpinnerDoodle, TickDoodle, WaveDoodle } from "../../components/doodles";
+import { PaperCard, PathText, SketchButton } from "../../components/pen";
+import { copy } from "../../copy";
+import { copyText } from "../../lib/clipboard";
+import { PROJECT_URL } from "../../lib/routes";
+import { isNewer } from "../../lib/today";
+
+const text = copy.settings.about;
+
+type SettingsFiles = components["schemas"]["SettingsFiles"];
+
+function UpdateCheck({ version }: { readonly version: string }) {
+  const queries = useQueryClient();
+  const check = useMutation({
+    mutationFn: () => call(api.GET("/api/update-check", { params: { query: { refresh: true } } })),
+    onSuccess: (release) => queries.setQueryData(["update-check"], release),
+  });
+  return (
+    <div aria-live="polite" className="flex min-h-10 flex-wrap items-center gap-3">
+      {check.isIdle && (
+        <SketchButton variant="secondary" className="min-h-9 px-4 text-sm" onClick={() => check.mutate()}>
+          {text.check}
+        </SketchButton>
+      )}
+      {check.isPending && (
+        <span className="flex items-center gap-2 text-sm text-ink-muted">
+          <SpinnerDoodle />
+          {text.checking}
+        </span>
+      )}
+      {check.isError && (
+        <span className="text-sm [overflow-wrap:anywhere] text-amber-ink">{text.checkFailed(check.error.message)}</span>
+      )}
+      {check.isSuccess &&
+        (isNewer(check.data.latestVersion, version) ? (
+          <span className="pen-enter flex items-center gap-2 text-sm text-amber-ink">
+            <WaveDoodle />
+            {text.newer(check.data.latestVersion)}
+            <a href={check.data.releaseUrl} target="_blank" rel="noreferrer">
+              {text.release}
+            </a>
+          </span>
+        ) : (
+          <span className="pen-enter flex items-center gap-2 text-sm text-forest">
+            <TickDoodle drawn size={18} />
+            {text.latest}
+          </span>
+        ))}
+    </div>
+  );
+}
+
+function PathLine({ label, path }: { readonly label: string; readonly path: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <li className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-paper motion-reduce:transition-none">
+      <span className="w-18 flex-none text-sm text-ink-soft">{label}</span>
+      <PathText path={path} className="flex-1" />
+      <button
+        type="button"
+        aria-label={copied ? text.copied : text.copy(label)}
+        onClick={() =>
+          void copyText(path).then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1400);
+          })
+        }
+        className="grid size-8 flex-none cursor-pointer place-items-center rounded-full text-ink-muted hover:bg-forest-wash"
+      >
+        {copied ? <TickDoodle drawn size={16} /> : <CopyDoodle />}
+      </button>
+    </li>
+  );
+}
+
+/** What is running and where its files are. */
+export function AboutTab({ files }: { readonly files: SettingsFiles | null }) {
+  const status = useStatus().data;
+  return (
+    <div className="pen-enter mt-10 grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-7">
+      <PaperCard tape="left">
+        <h2 className="m-0 font-serif text-[22px] font-semibold">{copy.brand}</h2>
+        <p className="m-0 mt-2 mb-3 flex items-center gap-2 text-ink-soft">
+          {text.version}
+          <span className="font-mono text-[15px] text-ink">{status?.version ?? "…"}</span>
+        </p>
+        {status && <UpdateCheck version={status.version} />}
+        <a
+          href={PROJECT_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-4 inline-flex items-center gap-2 text-[15px]"
+        >
+          <LinkDoodle />
+          {text.project}
+        </a>
+      </PaperCard>
+      {files && (
+        <PaperCard tape="right">
+          <h2 className="m-0 mb-3 font-serif text-[17px] font-semibold">{text.files}</h2>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            <PathLine label={text.home} path={files.home} />
+            <PathLine label={text.config} path={files.config} />
+            <PathLine label={text.logs} path={files.logs} />
+          </ul>
+        </PaperCard>
+      )}
+    </div>
+  );
+}

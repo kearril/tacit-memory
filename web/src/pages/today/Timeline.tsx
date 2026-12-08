@@ -7,7 +7,7 @@ import { SketchButton, Tag } from "../../components/pen";
 import { copy } from "../../copy";
 import { paths } from "../../lib/routes";
 import { candidateKey, type ChatGroup, type DayCandidate, type DayWrite, type Entry } from "../../lib/today";
-import { clientName } from "./client-name";
+import { clientName } from "../../lib/client-name";
 import type { Verdict } from "./queries";
 
 const text = copy.today;

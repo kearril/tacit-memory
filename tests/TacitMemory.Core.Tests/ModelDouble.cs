@@ -52,6 +52,9 @@ internal sealed class ModelDouble : IDisposable
 
     public int EmbeddingCalls => Volatile.Read(ref _embeddingCalls);
 
+    /// <summary>The Authorization header of the last request either model answered, or null without one.</summary>
+    public string? LastAuthorization { get; private set; }
+
     /// <summary>Probabilities for a choice question, given the state and the options by key; by default the last option, "none", certain.</summary>
     public Func<string, IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, double>> Choose { get; set; } =
         (_, options) => options.Keys.ToDictionary(key => key, key => key == options.Keys.Last() ? 1.0 : 0.0);
@@ -83,6 +86,7 @@ internal sealed class ModelDouble : IDisposable
     private async Task<IResult> EmbeddingsAsync(HttpRequest request)
     {
         Interlocked.Increment(ref _embeddingCalls);
+        LastAuthorization = request.Headers.Authorization.FirstOrDefault();
         var body = (await JsonNode.ParseAsync(request.Body))!.AsObject();
         if (_embeddingScript.TryDequeue(out var reply))
             return await reply.ServeAsync(request.HttpContext, _closing.Token);
@@ -97,6 +101,7 @@ internal sealed class ModelDouble : IDisposable
 
     private async Task<IResult> DecideAsync(HttpRequest request)
     {
+        LastAuthorization = request.Headers.Authorization.FirstOrDefault();
         var body = (await JsonNode.ParseAsync(request.Body))!.AsObject();
         var answers = new JsonObject();
         foreach (var (id, node) in body["questions"]!.AsObject())

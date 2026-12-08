@@ -19,17 +19,8 @@ import {
 import { NotFound } from "../NotFound";
 import { ActiveCard, ClientsCard, StatusCard, StatusLine } from "./Cards";
 import { History } from "./History";
-import {
-  isMovedList,
-  useActiveWorkstreams,
-  useDay,
-  useHistory,
-  useLatestRelease,
-  useReview,
-  useStatus,
-  useWaiting,
-  type Verdict,
-} from "./queries";
+import { useLatestRelease, useStatus } from "../../api/queries";
+import { isMovedList, useActiveWorkstreams, useDay, useHistory, useReview, useWaiting, type Verdict } from "./queries";
 import { type Decided, Timeline } from "./Timeline";
 
 const text = copy.today;

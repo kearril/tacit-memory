@@ -173,3 +173,16 @@ export function PaperHint({
     </span>
   );
 }
+
+/**
+ * A file path in the typewriter face, cut short at its start rather than its end when it does not fit, so the file's
+ * own name stays in view. The whole path shows on hover.
+ */
+export function PathText({ path, className = "" }: { readonly path: string; readonly className?: string }) {
+  return (
+    <span title={path} className={`min-w-0 truncate text-left font-mono text-[13px] [direction:rtl] ${className}`}>
+      {/* Marks that keep the path reading left to right inside the right-to-left box that cuts it. */}
+      {`‎${path}‎`}
+    </span>
+  );
+}

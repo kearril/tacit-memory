@@ -24,9 +24,13 @@ internal sealed record ApiKeyState(SecretSource? Source, string Variable);
 /// <summary>A model; null <see cref="Url"/> and <see cref="Model"/> when it is not configured.</summary>
 internal sealed record ModelSetting(string? Url, string? Model, ModelProvider Provider, ApiKeyState ApiKey);
 
+/// <summary>Where the service keeps its files on this machine: TACIT_HOME, config.yaml in it, and the service log folder.</summary>
+internal sealed record SettingsFiles(string Home, string Config, string Logs);
+
 internal sealed record SettingsDocument(
     string Hash,
     bool RestartNeeded,
+    SettingsFiles Files,
     Setting<int> Port,
     Setting<IReadOnlyList<string>> AllowedHosts,
     Setting<string> MachineName,
@@ -71,6 +75,13 @@ internal sealed record SettingsChanges(
 internal sealed record SettingsSaved(string Hash, bool RestartNeeded);
 
 /// <summary>
+/// A model as the settings page holds it before it is saved, to try it out. A key left out is the one the model would
+/// use once saved: the environment's, else the one config.yaml holds.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record ModelDraft(ModelRole Role, string Url, string Model, ModelProvider Provider = ModelProvider.Generic, string? ApiKey = null);
+
+/// <summary>
 /// config.yaml as settings: read with defaults and sources, and changed by rewriting the whole file with only what
 /// differs from the defaults. A save is checked as `tacit serve` would load it, and refused when the file changed since
 /// it was read. The running service keeps its settings until it restarts.
@@ -88,6 +99,7 @@ internal static class SettingsEditor
         return new SettingsDocument(
             ContentHash.Of(text),
             restartNeeded,
+            new SettingsFiles(options.TacitHome, path, Logging.ServiceLogFiles.DirectoryOf(options.TacitHome)),
             Fixed(settings.Port, SettingsLoader.DefaultPort, file.Port),
             new Setting<IReadOnlyList<string>>(settings.AllowedHosts, [], SourceOf(file.AllowedHosts), Editable: true),
             Fixed(settings.Machine.Name, MachineName.FromHost(options.HostName), file.MachineName),
@@ -121,6 +133,31 @@ internal static class SettingsEditor
             TextFile.Write(path, text, hasBom: false);
             return ContentHash.Of(text);
         }
+    }
+
+    /// <summary>The settings with one model replaced by a draft of it, to probe; config.yaml is only read.</summary>
+    public static TacitSettings WithDraft(TacitOptions options, ModelDraft draft)
+    {
+        var path = SettingsLoader.PathOf(options.TacitHome);
+        var text = SettingsLoader.Text(path);
+        var settings = SettingsLoader.Read(options, path, text);
+        if (!Uri.TryCreate(draft.Url.Trim(), UriKind.Absolute, out var url) || (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps))
+            throw new TacitException(TacitError.RequestInvalid, "url must be an http or https URL.");
+        if (Blank(draft.Model) is not { } model)
+            throw new TacitException(TacitError.RequestInvalid, "model must not be empty.");
+        if (draft.Role == ModelRole.Embedding && draft.Provider == ModelProvider.Cloudflare)
+            throw new TacitException(TacitError.RequestInvalid, "The embedding model has no provider: it always speaks the OpenAI Embeddings protocol.");
+
+        var file = ConfigFile.Parse(text);
+        var (variable, saved) = draft.Role == ModelRole.Embedding
+            ? (SettingsLoader.EmbeddingKeyVariable, file.Embedding?.ApiKey)
+            : (SettingsLoader.DecisionKeyVariable, file.Decision?.ApiKey);
+        var key = SettingsLoader.KeyFromEnvironment(options, variable)
+            ? new SecretValue(options.Secrets[variable].Trim(), SecretSource.Environment)
+            : Blank(draft.ApiKey) is { } typed ? new SecretValue(typed, SecretSource.ConfigFile)
+            : saved is null ? null : new SecretValue(saved, SecretSource.ConfigFile);
+        var config = new ModelConfig(url, model, key, draft.Provider);
+        return draft.Role == ModelRole.Embedding ? settings with { Embedding = config } : settings with { Decision = config };
     }
 
     private static void Apply(TacitOptions options, ConfigFile file, SettingsChanges changes)

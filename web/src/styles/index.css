@@ -20,13 +20,16 @@
   --color-amber-fill: #f4d9a6;
   --color-amber-wash: #fbf2e1;
   --color-amber-line: #c99a45;
+  /* Errors: a rust red, kept for what failed outright. */
+  --color-rust: #9a4413;
+  --color-rust-wash: #f6ded0;
   --color-tape: #e9ddbcb8;
-  /* The clients' own colours, used only for their marks in the clients card. */
-  --color-brand-claude: #d97757;
+  /* A sticky note: the paper of notes that float over the page. */
+  --color-note: #fffbef;
+  /* The colours of the one client mark drawn here rather than taken from the icon set. */
   --color-brand-omp-start: #ec4c9c;
   --color-brand-omp-middle: #8d5cf0;
   --color-brand-omp-end: #2fcfe0;
-  --color-brand-antigravity: #3f6fd8;
 
   --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   --font-serif: "Noto Serif SC", "Songti SC", "SimSun", serif;
@@ -34,6 +37,8 @@
 
   /* The uneven corners of a hand-drawn box. */
   --radius-sketch: 255px 15px 225px 15px / 15px 225px 15px 255px;
+  /* A gentler wobble, for boxes too small or too tall for the full one: bubbles, menus, fields. */
+  --radius-sketch-soft: 7px 11px 6px 10px / 10px 6px 11px 7px;
 
   /* The one pen: every hand-drawn stroke is this wide. */
   --pen: 1.5px;
@@ -151,7 +156,7 @@
   }
 }
 
-/* The only motion that runs by itself: the star of a rule waiting to be confirmed, swaying slightly. */
+/* Motion that runs by itself is kept for what waits on you: the star of a rule waiting to be confirmed, swaying slightly. */
 .pen-sway {
   @media (prefers-reduced-motion: no-preference) {
     animation: pen-sway 3.2s ease-in-out infinite;
@@ -175,5 +180,61 @@
 @keyframes pen-sway {
   50% {
     transform: rotate(-8deg) scale(1.06);
+  }
+}
+
+/* A popover opening: it lands with a little bounce from where it was opened. */
+.pen-popover:popover-open {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-pop 0.22s cubic-bezier(0.3, 1.4, 0.5, 1) both;
+  }
+}
+
+@keyframes pen-pop {
+  from {
+    opacity: 0;
+    scale: 0.94;
+  }
+}
+
+/* Something on its way, such as a connection being tried. */
+.pen-spin {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-spin 0.9s linear infinite;
+  }
+}
+
+@keyframes pen-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* A field the page refused, shaken once as the reason appears under it. */
+.pen-shake {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-shake 0.35s ease-in-out;
+  }
+}
+
+@keyframes pen-shake {
+  25% {
+    translate: -3px 0;
+  }
+  75% {
+    translate: 3px 0;
+  }
+}
+
+/* A count asking to be seen, breathing slowly. */
+.pen-breathe {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-breathe 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes pen-breathe {
+  50% {
+    scale: 1.15;
   }
 }

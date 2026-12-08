@@ -73,7 +73,11 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ModelDraft"];
+                };
+            };
             responses: {
                 /** @description OK */
                 200: {
@@ -82,6 +86,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ProbeReply"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Forbidden */
@@ -2701,7 +2714,7 @@ export interface components {
         CorroborateBody: {
             sources?: null | string[];
             /** @default false */
-            confirmNoSecret: boolean;
+            confirmNoSecret?: boolean;
         };
         DayCandidate: {
             /** Format: int32 */
@@ -2760,7 +2773,7 @@ export interface components {
         LogBody: {
             body: string;
             /** @default false */
-            confirmNoSecret: boolean;
+            confirmNoSecret?: boolean;
         };
         ModelChange: {
             url?: null | string;
@@ -2768,11 +2781,21 @@ export interface components {
             provider?: null | components["schemas"]["ModelProvider"];
             apiKey?: null | string;
             /** @default false */
-            clearApiKey: boolean;
+            clearApiKey?: boolean;
             /** @default false */
-            remove: boolean;
+            remove?: boolean;
         };
-        /** @enum {unknown} */
+        ModelDraft: {
+            role: components["schemas"]["ModelRole"];
+            url: string;
+            model: string;
+            provider?: components["schemas"]["ModelProvider"];
+            apiKey?: null | string;
+        };
+        /**
+         * @default generic
+         * @enum {unknown}
+         */
         ModelProvider: "generic" | "cloudflare";
         /** @enum {unknown} */
         ModelRole: "embedding" | "decision";
@@ -2800,11 +2823,11 @@ export interface components {
             sources?: null | string[];
             section?: null | string;
             /** @default false */
-            append: boolean;
+            append?: boolean;
             /** @default false */
-            force: boolean;
+            force?: boolean;
             /** @default false */
-            confirmNoSecret: boolean;
+            confirmNoSecret?: boolean;
         };
         PageDocument: {
             slug: string;
@@ -2877,7 +2900,7 @@ export interface components {
             ahead: number;
             message: null | string;
             /** @default false */
-            pulled: boolean;
+            pulled?: boolean;
         };
         RestartReply: {
             message: string;
@@ -2889,11 +2912,11 @@ export interface components {
             trigger?: null | string;
             when?: null | string;
             /** @default false */
-            confirmed: boolean;
+            confirmed?: boolean;
             /** @default false */
-            force: boolean;
+            force?: boolean;
             /** @default false */
-            confirmNoSecret: boolean;
+            confirmNoSecret?: boolean;
         };
         RuleGroup: {
             section: string;
@@ -2901,7 +2924,7 @@ export interface components {
         };
         ScanBody: {
             /** @default false */
-            dryRun: boolean;
+            dryRun?: boolean;
         };
         SearchBody: {
             query: string;
@@ -2947,7 +2970,7 @@ export interface components {
             body: string;
             summary?: null | string;
             /** @default false */
-            confirmNoSecret: boolean;
+            confirmNoSecret?: boolean;
         };
         ServiceLogDay: {
             /** Format: date */
@@ -3029,6 +3052,7 @@ export interface components {
         SettingsDocument: {
             hash: string;
             restartNeeded: boolean;
+            files: components["schemas"]["SettingsFiles"];
             port: components["schemas"]["SettingOfint"];
             allowedHosts: components["schemas"]["SettingOfIReadOnlyListOfstring"];
             machineName: components["schemas"]["SettingOfstring"];
@@ -3044,6 +3068,11 @@ export interface components {
             topK: components["schemas"]["SettingOfint"];
             abstainThreshold: components["schemas"]["SettingOfdouble"];
             presets: components["schemas"]["ClientPreset"][];
+        };
+        SettingsFiles: {
+            home: string;
+            config: string;
+            logs: string;
         };
         /** @enum {unknown} */
         SettingSource: "default" | "file";
