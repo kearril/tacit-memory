@@ -49,6 +49,7 @@ public sealed class TacitServiceTests : IAsyncDisposable
         return new TacitSettings
         {
             TacitHome = home,
+            ConfigHash = "",
             Port = 18990,
             Machine = new MachineConfig(machine, null),
             MemoryPath = Path.Combine(home, "memory"),

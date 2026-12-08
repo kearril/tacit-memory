@@ -105,8 +105,8 @@ Web 首页按天回看活动（`GET /api/activity/days`、`GET /api/activity/{da
 
 TacitMemory 面向个人单用户本机或受信任私网（如 Tailscale）使用：
 
-- **默认仅回环监听**：始终监听 `127.0.0.1:<port>`；配置 `server.host` 时额外监听该 IP，无登录密码鉴权，并在启动日志输出明确告警。
-- **防 CSRF 与 DNS 重绑定**：所有 `/api/*` 请求校验 `Origin` 同源；本机回环请求要求 `Host` 为 `127.0.0.1`、`localhost` 或 `[::1]`；其他设备的请求要求 `Host` 为监听 IP 或 `server.allowedHosts` 中显式声明的主机名；所有 `POST` / `PUT` 写请求强制 `Content-Type: application/json`。
-- **敏感配置隔离**：`GET /api/config` 始终屏蔽所有 `apiKey` 明文并附 `Cache-Control: no-store`；`PUT /api/config` 仅接受本机回环请求，保存时保留未改动的屏蔽密钥。
+- **监听全部地址、只服务私网来源**：监听 `0.0.0.0:<port>`，无登录密码鉴权；按连接的来源地址放行本机回环、`10/8`、`172.16/12`、`192.168/16`、`100.64/10`（Tailscale）、`fc00::/7` 与 `fe80::/10`，其他来源一律以 403 `ApiSourceRefused` 拒绝并说明原因。经反向代理暴露到公网不在支持范围内。
+- **防 CSRF 与 DNS 重绑定**：所有 `/api/*` 请求校验 `Origin` 同源；本机回环请求要求 `Host` 为 `127.0.0.1`、`localhost` 或 `[::1]`；其他设备的请求要求 `Host` 为所连的 IP、本机名（含 `.local` 与 `<tailnet>.ts.net` 形式，不区分大小写）或 `server.allowedHosts` 中的主机名；所有 `POST` / `PUT` 写请求强制 `Content-Type: application/json`。
+- **敏感配置隔离**：`GET /api/settings` 从不返回 `apiKey` 明文并附 `Cache-Control: no-store`；密钥只写不读，未提交即保持不变，可显式清除，来自环境变量的密钥不可经网页修改。设置保存与 `POST /api/restart` 对私网来源开放，靠上述 `Origin` / `Host` / JSON 校验防跨站。
 - **Web 界面**：服务在 `/ui` 下托管可执行文件旁 `web` 目录中的构建产物，`/` 重定向到 `/ui/`，与 `/api` 遵守同一套 `Origin` / `Host` 校验；只响应 `GET` / `HEAD`，拒绝路径穿越，前端路由回落到 `index.html`（`no-store`），带哈希的 `assets/` 文件长期缓存，缺少构建产物时返回说明如何构建的纯文本 404。
 - **路径边界**：`/api/raw/lines`、Pages 与 Workstreams 读取均校验 slug / 相对路径，阻止目录穿越。

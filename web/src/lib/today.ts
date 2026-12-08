@@ -162,7 +162,7 @@ export function problemOf(status: TacitStatus): Problem | null {
     }
   }
   for (const role of ["embedding", "decision"] as const) {
-    if (status[role].url.trim() === "" || status[role].model.trim() === "") {
+    if (status[role] === null) {
       return { kind: "model", role };
     }
   }

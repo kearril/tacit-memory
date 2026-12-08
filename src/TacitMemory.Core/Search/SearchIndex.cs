@@ -51,11 +51,11 @@ internal sealed class SearchIndex : IDisposable
     private readonly string _memoryPath;
     private readonly string _rawPath;
     private readonly string _databasePath;
-    private readonly string _embeddingModel;
+    private readonly string? _embeddingModel;
     private readonly Lock _gate = new();
     private SqliteConnection _connection;
 
-    public SearchIndex(string databasePath, string memoryPath, string rawPath, string embeddingModel)
+    public SearchIndex(string databasePath, string memoryPath, string rawPath, string? embeddingModel)
     {
         _databasePath = databasePath;
         _memoryPath = memoryPath;
@@ -63,8 +63,8 @@ internal sealed class SearchIndex : IDisposable
         _embeddingModel = embeddingModel;
         Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
         _connection = OpenCurrent();
-        // Vectors of another model are not comparable to the query's.
-        if (Meta("embedding_model") != embeddingModel)
+        // Vectors of another model are not comparable to the query's. With no model configured they are kept for its return.
+        if (embeddingModel is not null && Meta("embedding_model") != embeddingModel)
         {
             _connection.Execute("DELETE FROM vectors");
             SetMeta("embedding_model", embeddingModel);
@@ -420,7 +420,8 @@ internal sealed class SearchIndex : IDisposable
     {
         _connection.Dispose();
         _connection = CreateFresh();
-        SetMeta("embedding_model", _embeddingModel);
+        if (_embeddingModel is not null)
+            SetMeta("embedding_model", _embeddingModel);
     }
 
     private SqliteConnection OpenCurrent()

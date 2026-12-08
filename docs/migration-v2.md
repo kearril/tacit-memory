@@ -85,3 +85,7 @@ summary: 一句话概述（可选）
 2. 按文件类型分成几次提交（persona/candidates、workstreams、pages、删除 v1 文件），提交信息用 `migrate: …`。
 3. 停下来交给用户审查 `git diff <原分支>...<迁移分支>`，同时附上报告：每类文件的数量变化、重命名与消歧的页面、归属拿不准的条目、未迁移的内容（拒绝列表、过期活动）及原因。
 4. 合并时机与两台机器切换到 v2 由用户决定。
+
+## 3. 配置文件
+
+`config.yaml` 不在迁移范围内，切换到 v2 时由用户在 v2 网页设置页重新填写或手改。v2 校验严格，v1 留下的未知键会使服务无法启动，常见的有：`server.host`（v2 始终监听全部地址、只服务私网来源，删除此键即可）、嵌入模型的 `provider`（嵌入模型只支持 OpenAI Embeddings 协议）、`models.reranker`、`language`、`backup`。

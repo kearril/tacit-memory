@@ -16,7 +16,7 @@ namespace TacitMemory.Host.Tests;
 
 public abstract class TacitApiTestBase : IAsyncLifetime
 {
-    private const string Config = """
+    private protected virtual string Config => """
         machine:
           name: workstation
         models:
@@ -40,6 +40,7 @@ public abstract class TacitApiTestBase : IAsyncLifetime
     private protected readonly ReleaseDouble _releases = new();
     private protected TacitService _service = null!;
     private protected TacitHost _host = null!;
+    private protected int _restarts;
 
     private protected TacitOptions Options => new() { TacitHome = _home.TacitHome, UserHome = _home.UserHome, HostName = "workstation", Time = _home.Clock, LatestReleaseAddress = _releases.Address, WebRoot = WebRoot };
 
@@ -72,7 +73,8 @@ public abstract class TacitApiTestBase : IAsyncLifetime
         _service = new TacitService(settings, _home.Clock, NullLogger.Instance,
             (_, _) => Task.FromResult<float[][]?>(null), (_, _, _, _) => Task.FromResult<IReadOnlyDictionary<string, double>?>(null));
         _service.Start(watch: false);
-        _host = await TacitHost.TryStartAsync(_service, Options, 0, null, NullLoggerProvider.Instance, PeerClients.OnlyLoopbackIsLocal)
+        _host = await TacitHost.TryStartAsync(
+                _service, Options, 0, IPAddress.Loopback, NullLoggerProvider.Instance, PeerClients.OnlyLoopbackIsLocal, restart: () => Interlocked.Increment(ref _restarts))
             ?? throw new InvalidOperationException("Port 0 is never in use.");
     }
 
@@ -236,28 +238,93 @@ public sealed class TacitApiTests : TacitApiTestBase
     }
 
     [Fact]
-    public async Task Config_hides_keys_keeps_them_on_save_and_is_changed_from_this_machine_only()
+    public async Task Settings_show_values_defaults_and_sources_without_any_key()
     {
-        var config = await GetAsync("/api/config");
-        var text = config["text"]!.GetValue<string>();
+        using var response = await _local.GetAsync(Url("/api/settings"));
+        var text = await response.Content.ReadAsStringAsync();
+        var settings = JsonNode.Parse(text)!;
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.DoesNotContain("embed-secret", text, StringComparison.Ordinal);
-        Assert.Contains(ConfigText.Mask, text, StringComparison.Ordinal);
+        Assert.Equal("configFile", settings["embedding"]!["apiKey"]!["source"]!.GetValue<string>());
+        Assert.Null(settings["decision"]!["apiKey"]!["source"]);
+        Assert.Equal(SettingsLoader.EmbeddingKeyVariable, settings["embedding"]!["apiKey"]!["variable"]!.GetValue<string>());
+        var topK = settings["topK"]!;
+        Assert.Equal((5, 5, "default", true), (topK["value"]!.GetValue<int>(), topK["default"]!.GetValue<int>(), topK["source"]!.GetValue<string>(), topK["editable"]!.GetValue<bool>()));
+        var machine = settings["machineName"]!;
+        Assert.Equal(("workstation", "file", false), (machine["value"]!.GetValue<string>(), machine["source"]!.GetValue<string>(), machine["editable"]!.GetValue<bool>()));
+        Assert.False(settings["port"]!["editable"]!.GetValue<bool>());
+        Assert.Equal(2, settings["clients"]!["value"]!.AsArray().Count);
+        Assert.Equal("~/CLAUDE.md", settings["clients"]!["value"]![0]!["contextFile"]!.GetValue<string>());
 
-        var edited = text.Replace("name: workstation", "name: workstation\n  description: Main box", StringComparison.Ordinal);
-        var remote = await SendAsync(HttpMethod.Put, "/api/config", new { hash = config["hash"]!.GetValue<string>(), text = edited }, _remote);
-        Assert.Equal(HttpStatusCode.Forbidden, remote.Status);
+        var presets = settings["presets"]!.AsArray();
+        Assert.Equal(["claude", "codex", "opencode", "pi", "omp", "agy", "dsh", "hermes"], presets.Select(preset => preset!["name"]!.GetValue<string>()));
+        Assert.Equal(Path.Combine(_home.UserHome, ".claude", "CLAUDE.md"), presets[0]!["contextFile"]!.GetValue<string>());
+        Assert.Equal(["claude", "omp", "agy"], presets.Where(preset => preset!["sessionsDir"] is not null).Select(preset => preset!["name"]!.GetValue<string>()));
+    }
 
-        var saved = await SendAsync(HttpMethod.Put, "/api/config", new { hash = config["hash"]!.GetValue<string>(), text = edited });
+    [Fact]
+    public async Task Settings_are_saved_from_another_device_and_wait_for_a_restart()
+    {
+        var settings = await GetAsync("/api/settings");
+        var hash = settings["hash"]!.GetValue<string>();
+        Assert.False((await GetAsync("/api/status"))["restartNeeded"]!.GetValue<bool>());
+
+        var saved = await SendAsync(HttpMethod.Put, "/api/settings", new { hash, changes = new { description = "Main box" } }, _remote);
+
         Assert.Equal(HttpStatusCode.OK, saved.Status);
-        Assert.Contains("Restart", saved.Body["message"]!.GetValue<string>(), StringComparison.Ordinal);
-        var file = File.ReadAllText(Path.Combine(_home.TacitHome, "config.yaml"));
-        Assert.Contains("apiKey: embed-secret", file, StringComparison.Ordinal);
-        Assert.Contains("description: Main box", file, StringComparison.Ordinal);
+        Assert.True(saved.Body["restartNeeded"]!.GetValue<bool>());
+        Assert.Contains("description: Main box", File.ReadAllText(Path.Combine(_home.TacitHome, "config.yaml")), StringComparison.Ordinal);
+        Assert.True((await GetAsync("/api/status"))["restartNeeded"]!.GetValue<bool>());
+    }
 
-        var stale = await SendAsync(HttpMethod.Put, "/api/config", new { hash = config["hash"]!.GetValue<string>(), text = edited });
-        Assert.Equal(HttpStatusCode.Conflict, stale.Status);
-        var invalid = await SendAsync(HttpMethod.Put, "/api/config", new { hash = saved.Body["hash"]!.GetValue<string>(), text = edited + "\nbackup:\n  keep: 3\n" });
-        Assert.Equal(HttpStatusCode.BadRequest, invalid.Status);
+    [Fact]
+    public async Task A_preset_client_is_saved_and_a_setting_the_page_cannot_change_is_refused()
+    {
+        var settings = await GetAsync("/api/settings");
+        var hash = settings["hash"]!.GetValue<string>();
+        var omp = settings["presets"]!.AsArray().Single(preset => preset!["name"]!.GetValue<string>() == "omp")!;
+        var before = File.ReadAllText(Path.Combine(_home.TacitHome, "config.yaml"));
+
+        var port = await SendAsync(HttpMethod.Put, "/api/settings", new { hash, changes = new { port = 1 } });
+        var memoryPath = await SendAsync(HttpMethod.Put, "/api/settings", new { hash, changes = new { memoryPath = "/elsewhere" } });
+        Assert.Equal(HttpStatusCode.BadRequest, port.Status);
+        Assert.Equal(HttpStatusCode.BadRequest, memoryPath.Status);
+        Assert.Equal(before, File.ReadAllText(Path.Combine(_home.TacitHome, "config.yaml")));
+
+        var clients = settings["clients"]!["value"]!.AsArray().Select(client => client!.DeepClone()).Append(omp.DeepClone()).ToList();
+        foreach (var client in clients.Skip(2).OfType<JsonObject>())
+            client.Remove("label");
+        var added = await SendAsync(HttpMethod.Put, "/api/settings", new { hash, changes = new { clients } });
+
+        Assert.Equal(HttpStatusCode.OK, added.Status);
+        Assert.Equal(3, (await GetAsync("/api/settings"))["clients"]!["value"]!.AsArray().Count);
+    }
+
+    [Fact]
+    public async Task Restart_answers_first_then_asks_the_service_to_restart()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, Url("/api/restart")) { Content = Json(new { }) };
+        using var response = await _local.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        for (var i = 0; i < 100 && Volatile.Read(ref _restarts) == 0; i++)
+            await Task.Delay(20);
+        Assert.Equal(1, Volatile.Read(ref _restarts));
+    }
+
+    [Fact]
+    public async Task A_configured_model_that_does_not_answer_refuses_writes_and_notes_degraded_searches()
+    {
+        await SendAsync(HttpMethod.Post, "/api/pages", new { slug = "cache", type = "decision", title = "Cache", body = "Use Valkey for the cache.", force = true });
+        // With a page to compare against, the duplicate check needs the decision model.
+        var write = await SendAsync(HttpMethod.Post, "/api/pages", new { slug = "cache-2", type = "decision", title = "Cache again", body = "Use Valkey for the cache." });
+        var search = await SendAsync(HttpMethod.Post, "/api/search", new { query = "Valkey cache" });
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, write.Status);
+        Assert.Contains("decision model did not answer", write.Body["message"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, search.Status);
+        Assert.Contains(search.Body["notes"]!.AsArray(), note => note!.GetValue<string>().Contains("unavailable", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -286,7 +353,7 @@ public sealed class TacitApiTests : TacitApiTestBase
     public async Task Allowed_hosts_accept_configured_names_from_another_device_and_still_refuse_others()
     {
         await using var host = await TacitHost.TryStartAsync(
-            _service, Options, 0, null, NullLoggerProvider.Instance, PeerClients.OnlyLoopbackIsLocal, ["dev-box", "dev-box.tailnet.ts.net"]);
+            _service, Options, 0, IPAddress.Loopback, NullLoggerProvider.Instance, PeerClients.OnlyLoopbackIsLocal, ["dev-box", "dev-box.tailnet.ts.net"]);
         var port = host!.Endpoint.Port;
 
         using var allowed = new HttpRequestMessage(HttpMethod.Get, new Uri(host.Endpoint, "/api/status"));
@@ -366,35 +433,103 @@ public sealed class TacitApiTests : TacitApiTestBase
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 
-    [Fact]
-    public async Task An_extra_address_is_served_beside_loopback()
+    [Theory]
+    [InlineData("workstation")]
+    [InlineData("WORKSTATION.local")]
+    [InlineData("workstation.example.ts.net")]
+    public async Task This_machine_s_own_names_are_served_to_another_device(string name)
     {
-        if (!OperatingSystem.IsLinux())
-            return; // Only Linux routes all of 127.0.0.0/8 to loopback.
-        await using var host = await TacitHost.TryStartAsync(_service, Options, 0, IPAddress.Parse("127.0.0.2"), NullLoggerProvider.Instance, PeerClients.OnlyLoopbackIsLocal);
-        var port = host!.Endpoint.Port;
-        using var http = new HttpClient();
-
-        using var loopback = await http.GetAsync($"http://127.0.0.1:{port}/api/status");
-        // A loopback peer must name a loopback host, whichever address it connected to.
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.2:{port}/api/status");
-        request.Headers.Host = $"127.0.0.1:{port}";
-        using var extra = await http.SendAsync(request);
-
-        Assert.Equal(HttpStatusCode.OK, loopback.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, extra.StatusCode);
-        Assert.Null(_service.ListenerProblem);
+        Assert.Equal(HttpStatusCode.OK, await StatusFromAnotherDevice(name));
     }
 
-    [Fact]
-    public async Task An_extra_address_that_cannot_be_listened_on_leaves_loopback_serving()
+    [Theory]
+    [InlineData("evil.example")]
+    [InlineData("workstation.evil.example")]
+    [InlineData("other-box.example.ts.net")]
+    public async Task Other_names_are_refused_to_another_device(string name)
     {
-        await using var host = await TacitHost.TryStartAsync(_service, Options, 0, IPAddress.Parse("192.0.2.123"), NullLoggerProvider.Instance, PeerClients.OnlyLoopbackIsLocal);
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusFromAnotherDevice(name));
+    }
 
-        Assert.NotNull(host);
-        using var response = await _local.GetAsync(new Uri(host.Endpoint, "/api/status"));
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("192.0.2.123", (await Node(response))["listener"]!.GetValue<string>(), StringComparison.Ordinal);
+    private async Task<HttpStatusCode> StatusFromAnotherDevice(string name)
+    {
+        var port = _host.Endpoint.Port;
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url("/api/status"));
+        request.Headers.Host = $"{name}:{port}";
+        request.Headers.TryAddWithoutValidation("Origin", $"http://{name}:{port}");
+        using var response = await _remote.SendAsync(request);
+        return response.StatusCode;
+    }
+}
+
+public sealed class UnconfiguredModelsTests : TacitApiTestBase
+{
+    private protected override string Config => """
+        machine:
+          name: workstation
+        """;
+
+    [Fact]
+    public async Task Searches_and_every_write_are_refused_while_reads_still_answer()
+    {
+        var commits = TestHome.Git(Path.Combine(_home.TacitHome, "memory"), "rev-list", "--count", "HEAD");
+        var refused = new[]
+        {
+            await SendAsync(HttpMethod.Post, "/api/search", new { query = "anything" }),
+            await SendAsync(HttpMethod.Post, "/api/pages", new { slug = "cache", type = "decision", title = "Cache", body = "Use Valkey.", force = true }),
+            await SendAsync(HttpMethod.Post, "/api/workstreams/app/log", new { body = "Shipped." }),
+            await SendAsync(HttpMethod.Post, "/api/candidates/approve", new { numbers = new[] { 1 } }),
+        };
+
+        foreach (var (status, body) in refused)
+        {
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+            Assert.Equal("ModelsNotConfigured", body["error"]!.GetValue<string>());
+            Assert.Contains("embedding and decision models are not configured", body["message"]!.GetValue<string>(), StringComparison.Ordinal);
+            Assert.Contains("settings page", body["message"]!.GetValue<string>(), StringComparison.Ordinal);
+        }
+        Assert.Equal(commits, TestHome.Git(Path.Combine(_home.TacitHome, "memory"), "rev-list", "--count", "HEAD"));
+        var service = await GetAsync("/api/status");
+        Assert.Null(service["embedding"]);
+        Assert.Null(service["decision"]);
+        await GetAsync("/api/activity/days?from=2026-11-01&to=2026-11-02");
+        await GetAsync("/api/persona");
+        await GetAsync("/api/settings");
+    }
+}
+
+public sealed class PrivateNetworksTests
+{
+    [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("10.1.2.3")]
+    [InlineData("172.16.0.1")]
+    [InlineData("172.31.255.254")]
+    [InlineData("192.168.5.23")]
+    [InlineData("100.64.0.1")]
+    [InlineData("100.127.255.254")]
+    [InlineData("::1")]
+    [InlineData("fd00::1")]
+    [InlineData("fe80::1")]
+    [InlineData("::ffff:192.168.1.2")]
+    public void Private_sources_are_served(string address)
+    {
+        Assert.Null(PrivateNetworks.Refusal(IPAddress.Parse(address)));
+    }
+
+    [Theory]
+    [InlineData("8.8.8.8")]
+    [InlineData("172.32.0.1")]
+    [InlineData("100.128.0.1")]
+    [InlineData("192.169.0.1")]
+    [InlineData("2001:db8::1")]
+    [InlineData("::ffff:8.8.8.8")]
+    public void Public_sources_are_refused_with_the_reason(string address)
+    {
+        var refusal = PrivateNetworks.Refusal(IPAddress.Parse(address));
+
+        Assert.Equal(TacitError.ApiSourceRefused, refusal?.Error);
+        Assert.Contains("Only this machine and private networks", refusal!.Message, StringComparison.Ordinal);
     }
 }
 

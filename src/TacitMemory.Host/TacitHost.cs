@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using TacitMemory.Core;
@@ -13,63 +14,60 @@ using TacitMemory.Host.Api;
 namespace TacitMemory.Host;
 
 /// <summary>
-/// Serves the v2 API of a started <see cref="TacitService"/> on 127.0.0.1, and on the extra address config.yaml names
-/// (such as a Tailscale address), which has no login.
+/// Serves the v2 API and the web interface of a started <see cref="TacitService"/> on every IPv4 address of this
+/// machine, without a login: requests from outside the private networks (<see cref="PrivateNetworks"/>) are refused.
 /// </summary>
 internal sealed class TacitHost : IAsyncDisposable
 {
     private readonly WebApplication _app;
     private readonly ReleaseCheck _releases;
-    private readonly ILogger _logger;
 
-    private TacitHost(WebApplication app, ReleaseCheck releases, ILogger logger, Uri endpoint)
+    private TacitHost(WebApplication app, ReleaseCheck releases, Uri endpoint)
     {
         _app = app;
         _releases = releases;
-        _logger = logger;
         Endpoint = endpoint;
     }
 
     /// <summary>The loopback address the CLI calls, such as http://127.0.0.1:18888/.</summary>
     public Uri Endpoint { get; }
 
-    /// <summary>Null when the port is taken.</summary>
+    /// <summary>Null when the port is taken. <paramref name="restart"/> runs once a restart request has been answered.</summary>
     public static Task<TacitHost?> TryStartAsync(
-        TacitService service, TacitOptions options, int port, IPAddress? extra, ILoggerProvider logs,
-        IReadOnlyList<string>? allowedHosts = null, CancellationToken cancellationToken = default) =>
-        TryStartAsync(service, options, port, extra, logs, IsLoopback, allowedHosts, cancellationToken);
+        TacitService service, TacitOptions options, int port, ILoggerProvider logs, IReadOnlyList<string>? allowedHosts = null,
+        Action? restart = null, CancellationToken cancellationToken = default) =>
+        TryStartAsync(service, options, port, IPAddress.Any, logs, IsLoopback, allowedHosts, restart, cancellationToken);
 
+    /// <summary>
+    /// Tests listen on <see cref="IPAddress.Loopback"/> alone, where a peer such as 127.0.0.2 stands in for another
+    /// device, and narrow which peers count as this machine.
+    /// </summary>
     internal static async Task<TacitHost?> TryStartAsync(
-        TacitService service, TacitOptions options, int port, IPAddress? extra, ILoggerProvider logs, Func<IPAddress?, bool> isLocal,
-        IReadOnlyList<string>? allowedHosts = null, CancellationToken cancellationToken = default)
+        TacitService service, TacitOptions options, int port, IPAddress listen, ILoggerProvider logs, Func<IPAddress?, bool> isLocal,
+        IReadOnlyList<string>? allowedHosts = null, Action? restart = null, CancellationToken cancellationToken = default)
     {
-        // Both listeners share one port, so a port 0 is picked here, before either is bound.
-        if (extra is not null && port == 0)
-            port = FreePort();
         // Loopback is always listened on: a port taken there means another service runs.
         if (port != 0 && PortTaken(port))
             return null;
-
-        // Elsewhere 0.0.0.0 covers loopback and cannot share its port with 127.0.0.1, so it stands alone. Windows allows both.
-        var loopback = !(extra is not null && extra.Equals(IPAddress.Any) && !OperatingSystem.IsWindows());
+        var everywhere = listen.Equals(IPAddress.Any);
         try
         {
-            return await StartOnAsync(service, options, port, loopback, extra, logs, isLocal, allowedHosts ?? [], cancellationToken);
-        }
-        catch (Exception e) when (extra is not null && e is IOException or SocketException)
-        {
-            // The extra address is down (Tailscale not up yet) or taken: the service still runs on loopback, and says why.
-            service.ListenerProblem = $"Could not listen on {extra}:{port} ({(e.InnerException ?? e).Message}); serving on 127.0.0.1 only.";
+            return await StartOnAsync(service, options, port, everywhere, logs, isLocal, allowedHosts ?? [], restart, cancellationToken);
         }
         catch (IOException e) when (e.InnerException is AddressInUseException)
         {
             return null;
         }
+        catch (Exception e) when (everywhere && e is IOException or SocketException)
+        {
+            // Another address refused the port: the service still runs for this machine, and says why.
+            service.ListenerProblem = $"Could not listen on other addresses ({(e.InnerException ?? e).Message}); serving on 127.0.0.1 only.";
+        }
 
         try
         {
-            var host = await StartOnAsync(service, options, port, loopback: true, extra: null, logs, isLocal, allowedHosts ?? [], cancellationToken);
-            host._logger.LogWarning("{Problem}", service.ListenerProblem);
+            var host = await StartOnAsync(service, options, port, everywhere: false, logs, isLocal, allowedHosts ?? [], restart, cancellationToken);
+            host._app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("TacitMemory.Api").LogWarning("{Problem}", service.ListenerProblem);
             return host;
         }
         catch (IOException e) when (e.InnerException is AddressInUseException)
@@ -79,8 +77,8 @@ internal sealed class TacitHost : IAsyncDisposable
     }
 
     private static async Task<TacitHost> StartOnAsync(
-        TacitService service, TacitOptions options, int port, bool loopback, IPAddress? extra, ILoggerProvider logs, Func<IPAddress?, bool> isLocal,
-        IReadOnlyList<string> allowedHosts, CancellationToken cancellationToken)
+        TacitService service, TacitOptions options, int port, bool everywhere, ILoggerProvider logs, Func<IPAddress?, bool> isLocal,
+        IReadOnlyList<string> allowedHosts, Action? restart, CancellationToken cancellationToken)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
@@ -88,17 +86,28 @@ internal sealed class TacitHost : IAsyncDisposable
         builder.Logging.AddFilter("Microsoft.Extensions.Hosting", LogLevel.None);
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
-            if (loopback)
+            // Elsewhere 0.0.0.0 covers loopback and cannot share its port with 127.0.0.1; Windows allows both.
+            if (!everywhere || OperatingSystem.IsWindows())
                 kestrel.Listen(IPAddress.Loopback, port);
-            if (extra is not null)
-                kestrel.Listen(extra, port);
+            if (everywhere)
+                kestrel.Listen(IPAddress.Any, port);
         });
         TacitApi.AddOpenApi(builder.Services);
         var app = builder.Build();
         var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("TacitMemory.Api");
         var releases = new ReleaseCheck(options.LatestReleaseAddress, options.Time);
-        WebInterface.Map(app, options.WebRoot, isLocal, allowedHosts);
-        TacitApi.Map(app, service, options, releases, isLocal, allowedHosts, logger);
+        var names = new HostNames(options.HostName, allowedHosts);
+        app.Use(async (context, next) =>
+        {
+            if (PrivateNetworks.Refusal(context.Connection.RemoteIpAddress) is { } refusal)
+            {
+                await TacitApi.Reply(refusal, StatusCodes.Status403Forbidden).ExecuteAsync(context);
+                return;
+            }
+            await next(context);
+        });
+        WebInterface.Map(app, options.WebRoot, isLocal, names);
+        TacitApi.Map(app, service, options, releases, isLocal, names, restart, logger);
         try
         {
             await app.StartAsync(cancellationToken);
@@ -110,10 +119,8 @@ internal sealed class TacitHost : IAsyncDisposable
             throw;
         }
 
-        if (extra is not null)
-            logger.LogWarning("Also listening on {Address}:{Port}, without a login: anyone who can reach that address can read and write this memory.", extra, port);
         var bound = new Uri(app.Urls.First()).Port;
-        return new TacitHost(app, releases, logger, new Uri($"http://127.0.0.1:{bound}/"));
+        return new TacitHost(app, releases, new Uri($"http://127.0.0.1:{bound}/"));
     }
 
     /// <summary>Whether another program listens on the loopback port; checked again when the host starts.</summary>
@@ -133,20 +140,6 @@ internal sealed class TacitHost : IAsyncDisposable
         catch (SocketException e)
         {
             return e;
-        }
-    }
-
-    private static int FreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try
-        {
-            return ((IPEndPoint)listener.LocalEndpoint).Port;
-        }
-        finally
-        {
-            listener.Stop();
         }
     }
 

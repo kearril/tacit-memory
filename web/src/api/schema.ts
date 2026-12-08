@@ -532,7 +532,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/config": {
+    "/api/settings": {
         parameters: {
             query?: never;
             header?: never;
@@ -554,7 +554,16 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ConfigDocument"];
+                        "application/json": components["schemas"]["SettingsDocument"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Forbidden */
@@ -595,7 +604,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["ConfigBody"];
+                    "application/json": components["schemas"]["SettingsBody"];
                 };
             };
             responses: {
@@ -605,7 +614,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ConfigWritten"];
+                        "application/json": components["schemas"]["SettingsSaved"];
                     };
                 };
                 /** @description Bad Request */
@@ -656,6 +665,77 @@ export interface paths {
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RestartReply"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -722,6 +802,15 @@ export interface paths {
                 };
                 /** @description Internal Server Error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -927,7 +1016,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["WriteResult"];
+                        "application/json": components["schemas"]["ApiFailure"] | components["schemas"]["WriteResult"];
                     };
                 };
             };
@@ -1167,7 +1256,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["WriteResult"];
+                        "application/json": components["schemas"]["ApiFailure"] | components["schemas"]["WriteResult"];
                     };
                 };
             };
@@ -1278,7 +1367,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["WriteResult"];
+                        "application/json": components["schemas"]["ApiFailure"] | components["schemas"]["WriteResult"];
                     };
                 };
             };
@@ -1500,7 +1589,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["WriteResult"];
+                        "application/json": components["schemas"]["ApiFailure"] | components["schemas"]["WriteResult"];
                     };
                 };
             };
@@ -1605,7 +1694,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["WriteResult"];
+                        "application/json": components["schemas"]["ApiFailure"] | components["schemas"]["WriteResult"];
                     };
                 };
             };
@@ -1708,7 +1797,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["WriteResult"];
+                        "application/json": components["schemas"]["ApiFailure"] | components["schemas"]["WriteResult"];
                     };
                 };
             };
@@ -1852,7 +1941,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["WriteResult"];
+                        "application/json": components["schemas"]["ApiFailure"] | components["schemas"]["WriteResult"];
                     };
                 };
             };
@@ -2003,7 +2092,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["WriteResult"];
+                        "application/json": components["schemas"]["ApiFailure"] | components["schemas"]["WriteResult"];
                     };
                 };
             };
@@ -2174,7 +2263,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["WriteResult"];
+                        "application/json": components["schemas"]["ApiFailure"] | components["schemas"]["WriteResult"];
                     };
                 };
             };
@@ -2278,7 +2367,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["WriteResult"];
+                        "application/json": components["schemas"]["ApiFailure"] | components["schemas"]["WriteResult"];
                     };
                 };
             };
@@ -2568,6 +2657,10 @@ export interface components {
             error: components["schemas"]["TacitError"];
             message: string;
         };
+        ApiKeyState: {
+            source: null | components["schemas"]["SecretSource"];
+            variable: string;
+        };
         CandidateItem: {
             /** Format: int32 */
             number: number;
@@ -2580,29 +2673,30 @@ export interface components {
         CandidatesReply: {
             candidates: components["schemas"]["CandidateItem"][];
         };
+        ClientEntry: {
+            name: string;
+            contextFile: string;
+            sessionsDir?: null | string;
+            format?: null | string;
+        };
         ClientLatest: {
             client: string;
             machine: string;
             /** Format: date-time */
             started: string;
         };
+        ClientPreset: {
+            name: string;
+            label: string;
+            contextFile: string;
+            sessionsDir: null | string;
+            format: null | string;
+        };
         ClientStatus: {
             name: string;
             contextFile: string;
             injected: boolean;
             captured: boolean;
-        };
-        ConfigBody: {
-            hash: string;
-            text: string;
-        };
-        ConfigDocument: {
-            hash: string;
-            text: string;
-        };
-        ConfigWritten: {
-            hash: string;
-            message: string;
         };
         CorroborateBody: {
             sources?: null | string[];
@@ -2668,8 +2762,26 @@ export interface components {
             /** @default false */
             confirmNoSecret: boolean;
         };
+        ModelChange: {
+            url?: null | string;
+            model?: null | string;
+            provider?: null | components["schemas"]["ModelProvider"];
+            apiKey?: null | string;
+            /** @default false */
+            clearApiKey: boolean;
+            /** @default false */
+            remove: boolean;
+        };
+        /** @enum {unknown} */
+        ModelProvider: "generic" | "cloudflare";
         /** @enum {unknown} */
         ModelRole: "embedding" | "decision";
+        ModelSetting: {
+            url: null | string;
+            model: null | string;
+            provider: components["schemas"]["ModelProvider"];
+            apiKey: components["schemas"]["ApiKeyState"];
+        };
         ModelStatus: {
             url: string;
             model: string;
@@ -2716,7 +2828,7 @@ export interface components {
         /** @enum {unknown} */
         ProbeFailure: "httpStatus" | "wrongFormat" | "network" | "timeout";
         /** @enum {unknown} */
-        ProbeOutcome: "succeeded" | "failed";
+        ProbeOutcome: "succeeded" | "failed" | "notConfigured";
         ProbeReply: {
             results: components["schemas"]["ProbeResult"][];
         };
@@ -2766,6 +2878,9 @@ export interface components {
             message: null | string;
             /** @default false */
             pulled: boolean;
+        };
+        RestartReply: {
+            message: string;
         };
         RuleBody: {
             section: string;
@@ -2856,6 +2971,86 @@ export interface components {
         };
         /** @enum {unknown} */
         ServiceLogLevel: "information" | "warning" | "error";
+        SettingOfdouble: {
+            /** Format: double */
+            value: number;
+            /** Format: double */
+            default: number;
+            source: components["schemas"]["SettingSource"];
+            editable: boolean;
+        };
+        SettingOfint: {
+            /** Format: int32 */
+            value: number;
+            /** Format: int32 */
+            default: number;
+            source: components["schemas"]["SettingSource"];
+            editable: boolean;
+        };
+        SettingOfIReadOnlyListOfClientEntry: {
+            value: null | components["schemas"]["ClientEntry"][];
+            default: null | components["schemas"]["ClientEntry"][];
+            source: components["schemas"]["SettingSource"];
+            editable: boolean;
+        };
+        SettingOfIReadOnlyListOfstring: {
+            value: null | string[];
+            default: null | string[];
+            source: components["schemas"]["SettingSource"];
+            editable: boolean;
+        };
+        SettingOfstring: {
+            value: null | string;
+            default: null | string;
+            source: components["schemas"]["SettingSource"];
+            editable: boolean;
+        };
+        SettingsBody: {
+            hash: string;
+            changes: components["schemas"]["SettingsChanges"];
+        };
+        SettingsChanges: {
+            allowedHosts?: null | string[];
+            description?: null | string;
+            /** Format: int32 */
+            scanMinutes?: null | number;
+            /** Format: int32 */
+            idleMinutes?: null | number;
+            /** Format: int32 */
+            pullMinutes?: null | number;
+            clients?: null | components["schemas"]["ClientEntry"][];
+            embedding?: null | components["schemas"]["ModelChange"];
+            decision?: null | components["schemas"]["ModelChange"];
+            /** Format: int32 */
+            topK?: null | number;
+            /** Format: double */
+            abstainThreshold?: null | number;
+        };
+        SettingsDocument: {
+            hash: string;
+            restartNeeded: boolean;
+            port: components["schemas"]["SettingOfint"];
+            allowedHosts: components["schemas"]["SettingOfIReadOnlyListOfstring"];
+            machineName: components["schemas"]["SettingOfstring"];
+            description: components["schemas"]["SettingOfstring"];
+            memoryPath: components["schemas"]["SettingOfstring"];
+            rawPath: components["schemas"]["SettingOfstring"];
+            scanMinutes: components["schemas"]["SettingOfint"];
+            idleMinutes: components["schemas"]["SettingOfint"];
+            pullMinutes: components["schemas"]["SettingOfint"];
+            clients: components["schemas"]["SettingOfIReadOnlyListOfClientEntry"];
+            embedding: components["schemas"]["ModelSetting"];
+            decision: components["schemas"]["ModelSetting"];
+            topK: components["schemas"]["SettingOfint"];
+            abstainThreshold: components["schemas"]["SettingOfdouble"];
+            presets: components["schemas"]["ClientPreset"][];
+        };
+        /** @enum {unknown} */
+        SettingSource: "default" | "file";
+        SettingsSaved: {
+            hash: string;
+            restartNeeded: boolean;
+        };
         SimilarEntry: {
             label: string;
             text: string;
@@ -2878,7 +3073,7 @@ export interface components {
          */
         SyncTarget: "all" | "memory" | "raw";
         /** @enum {unknown} */
-        TacitError: "MemoryDirectoryNotEmpty" | "ConflictsWithConfig" | "NotInitialized" | "ConfigInvalid" | "MarkersBroken" | "FileNotUtf8" | "GitFailed" | "RequestInvalid" | "FileSystemFailed" | "InternalFailure" | "ConfigChanged" | "LogDateNotFound" | "MemoryNotFound" | "ApiOriginRefused" | "ApiHostRefused" | "ApiContentTypeRefused" | "RemotePathRefused" | "UpdateCheckUnreachable" | "UpdateCheckRefused" | "UpdateCheckUnrecognized";
+        TacitError: "MemoryDirectoryNotEmpty" | "ConflictsWithConfig" | "NotInitialized" | "ConfigInvalid" | "MarkersBroken" | "FileNotUtf8" | "GitFailed" | "RequestInvalid" | "FileSystemFailed" | "InternalFailure" | "ConfigChanged" | "LogDateNotFound" | "MemoryNotFound" | "ApiOriginRefused" | "ApiHostRefused" | "ApiContentTypeRefused" | "ApiSourceRefused" | "SettingNotEditable" | "ModelsNotConfigured" | "UpdateCheckUnreachable" | "UpdateCheckRefused" | "UpdateCheckUnrecognized";
         TacitStatus: {
             version: string;
             machine: string;
@@ -2886,12 +3081,14 @@ export interface components {
             repos: components["schemas"]["RepoStatus"][];
             /** Format: int32 */
             candidates: null | number;
-            embedding: components["schemas"]["ModelStatus"];
-            decision: components["schemas"]["ModelStatus"];
+            embedding: null | components["schemas"]["ModelStatus"];
+            decision: null | components["schemas"]["ModelStatus"];
             /** Format: int32 */
             transcripts: number;
             clients: components["schemas"]["ClientStatus"][];
             listener: null | string;
+            restartNeeded: boolean;
+            restartProblem: null | string;
         };
         TranscriptScan: {
             /** Format: int32 */

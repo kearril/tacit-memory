@@ -210,7 +210,8 @@ public sealed class CliTests : IAsyncLifetime
         var result = await _cli.RunAsync("probe");
 
         Assert.Equal(1, result.ExitCode);
-        Assert.Contains("models: Required.", result.Stderr, StringComparison.Ordinal);
+        Assert.Contains("embedding: not configured", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("decision: not configured", result.Stdout, StringComparison.Ordinal);
     }
 
     [Fact]

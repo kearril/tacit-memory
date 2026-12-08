@@ -19,6 +19,16 @@ public sealed class ModelClientTests : IDisposable
             new ModelConfig(_models.EmbeddingUrl, "embed", null, ModelProvider.Generic));
 
     [Fact]
+    public void A_key_is_sent_as_a_bearer_token_and_no_key_sends_no_authorization()
+    {
+        using var keyed = ModelRequest.Post(new ModelConfig(_models.EmbeddingUrl, "embed", new SecretValue("k-1", SecretSource.ConfigFile), ModelProvider.Generic), "x");
+        using var open = ModelRequest.Post(new ModelConfig(_models.EmbeddingUrl, "embed", null, ModelProvider.Generic), "x");
+
+        Assert.Equal("Bearer k-1", keyed.Headers.Authorization?.ToString());
+        Assert.Null(open.Headers.Authorization);
+    }
+
+    [Fact]
     public async Task A_busy_answer_is_retried_and_the_retry_answers()
     {
         _models.ScriptEmbedding(ModelReply.Status(503), ModelReply.Status(429, retryAfterSeconds: 0));

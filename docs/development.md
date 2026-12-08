@@ -43,7 +43,7 @@ flowchart LR
 
 ### Core 代码地图与不变量
 
-- **配置与初始化（`Settings/`、`Configuration/`）**：`SettingsLoader` 严格校验 `config.yaml` 并拒绝未知键；`ConfigText` 负责 `GET /api/config` 密钥掩码与 `PUT /api/config` 原子写盘（保留未改动的掩码密钥）；`TacitInit` 初始化双仓 `.gitattributes` 与配置模板。
+- **配置与初始化（`Settings/`、`Configuration/`）**：`SettingsLoader` 严格校验 `config.yaml` 并拒绝未知键；`ConfigFile` 读写 `config.yaml` 的书面值并按固定顺序只渲染非默认项；`SettingsEditor` 为 `/api/settings` 组装各项的值、默认值与来源，保存时校验哈希、应用改动、经 `SettingsLoader` 校验后原子写盘（密钥只写不读）；`ClientPresets` 提供客户端预设；`TacitInit` 初始化双仓 `.gitattributes` 与空配置。
 - **文档解析与校验（`Documents/`）**：`PersonaText`、`CandidateList`、`WorkstreamText`、`PageText`、`ApplyTags`（`{expr}` 表达式解析与求交）与离线检查器 `MemoryCheck`（`tacit check`）。所有仓库文件经 `Injection/TextFile` 以 UTF-8 无 BOM、LF 写盘。
 - **写入与守门（`Writing/`、`Decisions/`）**：`MemoryWrites` 串联凭据硬检（`CredentialCheck`）、1 步查重（`Gatekeeper`，内置 `NoneThreshold = 0.50`）、定点写盘（`PageEdit`、`PersonaEdit`、`WorkstreamEdit`）与单次原子提交。
 - **索引与检索（`Search/`、`Index/`）**：`SearchIndex` 维护 `cache/index.db`（显式 `Pooling=False`、`PRAGMA quick_check` 损坏自愈、`Rebuild()` 删库清向量重来），`Chunker` 保证 ≤ 2000 字短页不拆分并按对话轮次切分原始会话；`MemorySearch` 执行双层 RRF 召回、Pages `supersedes`/wikilink 图扩展、Top-8+Top-8 合并与单次 17 选 1 决策门控（默认 `DefaultAbstain = 0.80`）。
@@ -65,7 +65,7 @@ flowchart LR
 所有自动化测试围绕模块边界编写，不访问公网或真实模型，使用进程内替身（`ReleaseDouble`、本地 stub 回调、本地临时裸仓库）与 `FixedTime` 确定性推进时钟：
 
 1. **`tests/TacitMemory.Core.Tests`**：独立临时 `TestHome` + 真实 `git`；异步后台任务通过 `TacitService.IdleAsync()` 与手动 `OnFileChanged` 确定性验证。
-2. **`tests/TacitMemory.Host.Tests`**：进程内启动真实 `TacitHost`，通过 `PeerClients` 与 `127.0.0.2` 验证回环/非回环、DNS 重绑定、`allowedHosts`、`apiKey` 掩码与 OpenAPI 快照（`OpenApiTests`）。
+2. **`tests/TacitMemory.Host.Tests`**：进程内启动真实 `TacitHost`，通过 `PeerClients` 模拟本机与他机来源，验证私网来源过滤、DNS 重绑定、本机名与 `allowedHosts` 放行、设置接口、模型未配置时的拒绝与 OpenAPI 快照（`OpenApiTests`）。
 3. **`tests/TacitMemory.Cli.Tests`**：进程内经 `CommandLine.RunAsync` 与 `CliConsole` 验证命令解析、TTY 快速失败与完整读写闭环。
 4. **`benchmarks/TacitMemory.Benchmarks` & `tests/TacitMemory.Benchmarks.Tests`**：独立基准工具（不进发行包），详见 [`benchmarks.md`](benchmarks.md)。
 

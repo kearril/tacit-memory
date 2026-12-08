@@ -21,10 +21,9 @@ internal static class WebInterface
 
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
 
-    public static void Map(WebApplication app, string webRoot, Func<IPAddress?, bool> isLocal, IReadOnlyList<string> allowedHosts)
+    public static void Map(WebApplication app, string webRoot, Func<IPAddress?, bool> isLocal, HostNames names)
     {
         var root = Path.GetFullPath(webRoot).TrimEnd(Path.DirectorySeparatorChar);
-        var allowed = new HashSet<string>(allowedHosts, StringComparer.OrdinalIgnoreCase);
         app.Use(async (context, next) =>
         {
             var path = context.Request.Path.Value ?? "";
@@ -36,7 +35,7 @@ internal static class WebInterface
                 return;
             }
 
-            if (TacitApi.Refusal(context, isLocal(context.Connection.RemoteIpAddress), allowed) is { } refusal)
+            if (TacitApi.Refusal(context, isLocal(context.Connection.RemoteIpAddress), names) is { } refusal)
             {
                 await Results.Text(refusal.Message, "text/plain; charset=utf-8", statusCode: refusal.Status).ExecuteAsync(context);
                 return;

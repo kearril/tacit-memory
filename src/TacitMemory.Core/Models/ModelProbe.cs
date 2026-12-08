@@ -29,14 +29,20 @@ internal sealed class ModelProbe
     {
         using var httpClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         var probe = new ModelProbe(httpClient, time,
-            new[] { settings.Embedding.ApiKey, settings.Decision.ApiKey }.OfType<SecretValue>().Select(secret => secret.Value).ToList());
+            new[] { settings.Embedding?.ApiKey, settings.Decision?.ApiKey }.OfType<SecretValue>().Select(secret => secret.Value).ToList());
         var results = new List<ProbeResult>();
         if (only is null or ModelRole.Embedding)
-            results.Add(await EmbeddingModel.ProbeAsync(probe, settings.Embedding, cancellationToken));
+            results.Add(settings.Embedding is { } embedding
+                ? await EmbeddingModel.ProbeAsync(probe, embedding, cancellationToken)
+                : NotConfigured(ModelRole.Embedding));
         if (only is null or ModelRole.Decision)
-            results.Add(await SystemOneDecisionModel.ProbeAsync(probe, settings.Decision, cancellationToken));
+            results.Add(settings.Decision is { } decision
+                ? await SystemOneDecisionModel.ProbeAsync(probe, decision, cancellationToken)
+                : NotConfigured(ModelRole.Decision));
         return results;
     }
+
+    private static ProbeResult NotConfigured(ModelRole role) => new(role, ProbeOutcome.NotConfigured, null, null, null, TimeSpan.Zero);
 
     public async Task<ProbeResult> SendAsync<T>(
         ModelRole role,

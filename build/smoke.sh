@@ -6,7 +6,7 @@
 # Uses a throwaway TACIT_HOME and free ports, so it never touches the user's memory or a running service. Both models
 # are a small local stub (Python): embeddings are a fixed vector and the decision model always answers "none", which is
 # enough to pass the write path's duplicate check. It runs init, starts serve in the background, waits for it, then reads
-# and writes once through every kind of request: the API's reads, the config save, and the CLI's page, workstream, rule
+# and writes once through every kind of request: the API's reads, a settings save and restart, and the CLI's page, workstream, rule
 # and review commands. The release is trimmed, so this is where a part it lost would show. It stops the service and the
 # stub and removes the throwaway folder whatever happened. Without an expected version, any non-empty one passes.
 # The web interface must be in the folder and served under /ui; set TACIT_SMOKE_SKIP_WEB=1 to check a folder published
@@ -181,11 +181,18 @@ api() {
 api GET openapi.json > /dev/null
 today=$(api GET logs | jq_value '.today')
 api GET "logs/$today" > /dev/null
-config=$(api GET config)
-case $config in
-    *smoke-secret*) fail "/api/config shows the API key" ;;
+settings=$(api GET settings)
+case $settings in
+    *smoke-secret*) fail "/api/settings shows the API key" ;;
 esac
-api PUT config "$(jq -c '{hash: .hash, text: .text}' <<< "$config")" > /dev/null
+api PUT settings "$(jq -c '{hash: .hash, changes: {topK: 6}}' <<< "$settings")" > /dev/null
+api POST restart '{}' > /dev/null
+restarted=
+for _ in $(seq 40); do
+    if [ "$(curl -sf --max-time 2 "$base/api/status" | jq_value '.restartNeeded')" = false ]; then restarted=yes; break; fi
+    sleep 0.25
+done
+[ -n "$restarted" ] || fail "the service did not restart with the saved settings within 10 seconds"
 api GET persona > /dev/null
 api GET raw > /dev/null
 api POST raw/scan '{"dryRun": true}' > /dev/null

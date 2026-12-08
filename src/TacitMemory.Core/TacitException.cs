@@ -34,7 +34,11 @@ internal enum TacitError
 
     ApiContentTypeRefused,
 
-    RemotePathRefused,
+    ApiSourceRefused,
+
+    SettingNotEditable,
+
+    ModelsNotConfigured,
 
     UpdateCheckUnreachable,
 
