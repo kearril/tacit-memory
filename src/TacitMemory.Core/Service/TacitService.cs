@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using TacitMemory.Core.Configuration;
 using TacitMemory.Core.Git;
 using TacitMemory.Core.Injection;
 using TacitMemory.Core.Logging;
@@ -59,7 +60,7 @@ internal sealed class TacitService : IAsyncDisposable
         _collector = new TranscriptCollector(settings.RawPath, settings.StatePath, settings.Machine.Name,
             TimeSpan.FromMinutes(settings.IdleMinutes), time, logger);
         // Built last of what holds a resource: an argument refused above leaves no open database behind.
-        Index = new SearchIndex(settings.IndexPath, settings.MemoryPath, settings.RawPath, settings.Embedding.Model);
+        Index = new SearchIndex(settings.IndexPath, settings.MemoryPath, settings.RawPath, settings.Embedding?.Model);
         _journal = new WriteJournal(Path.Combine(settings.StatePath, "journal-memory.json"), logger);
         Memory = new RepoSync("memory", settings.MemoryPath, settings.StatePath, logger, _journal, ReplayAsync, OnMemoryPulled);
         Raw = new RepoSync("raw", settings.RawPath, settings.StatePath, logger, pulled: OnRawPulled);
@@ -69,7 +70,8 @@ internal sealed class TacitService : IAsyncDisposable
         Reads = new MemoryReads(settings.MemoryPath, settings.RawPath, settings.Machine.Name, settings.Clients.Select(client => client.Name).ToList());
         Activity = new ActivityReads(settings.MemoryPath, settings.RawPath, time);
 
-        _vectors = new Background("Embedding", logger, () => Index.FillVectorsAsync(embed.Invoke, _stopping.Token));
+        _vectors = new Background("Embedding", logger,
+            () => settings.Embedding is null ? Task.CompletedTask : Index.FillVectorsAsync(embed.Invoke, _stopping.Token));
         _memoryChanged = new Background("Refreshing after a change to memory/", logger, OnMemoryChangedAsync);
         _rawChanged = new Background("Indexing raw/", logger, OnRawChangedAsync);
         _pushMemory = new Background("Syncing memory/", logger, () => Memory.SyncAsync(manual: false, _stopping.Token));
@@ -94,8 +96,27 @@ internal sealed class TacitService : IAsyncDisposable
 
     public ActivityReads Activity { get; }
 
-    /// <summary>Why the extra address config.yaml names is not listened on, when it is not; the host sets it.</summary>
+    /// <summary>Why only 127.0.0.1 is listened on, when the other addresses could not be; the host sets it.</summary>
     public string? ListenerProblem { get; set; }
+
+    /// <summary>Why the last restart kept these settings instead of the saved ones; `tacit serve` sets it.</summary>
+    public string? RestartProblem { get; set; }
+
+    /// <summary>
+    /// Refuses a search or a write while a model is not configured: without both, memory would be searched and written
+    /// below the standard it is built for. A configured model that does not answer is another matter, handled per call.
+    /// </summary>
+    public void RequireModels()
+    {
+        var missing = new[] { (_settings.Embedding, ModelRole.Embedding), (_settings.Decision, ModelRole.Decision) }
+            .Where(model => model.Item1 is null)
+            .Select(model => ModelRoles.Name(model.Item2))
+            .ToList();
+        if (missing.Count > 0)
+            throw new TacitException(TacitError.ModelsNotConfigured,
+                $"Not available: the {string.Join(" and ", missing)} model{(missing.Count == 1 ? " is" : "s are")} not configured. "
+                + "Set them on the settings page of the web interface, then restart the service.");
+    }
 
     /// <summary>How many results a search returns when it does not say.</summary>
     public int TopK => _settings.TopK;
@@ -109,12 +130,30 @@ internal sealed class TacitService : IAsyncDisposable
             _settings.Machine.Description,
             [Memory.Status, Raw.Status],
             Reads.Candidates()?.Count,
-            new ModelStatus(_settings.Embedding.Url.ToString(), _settings.Embedding.Model, _settings.Embedding.ApiKey?.Source),
-            new ModelStatus(_settings.Decision.Url.ToString(), _settings.Decision.Model, _settings.Decision.ApiKey?.Source),
+            ModelStatusOf(_settings.Embedding),
+            ModelStatusOf(_settings.Decision),
             Directory.Exists(transcripts) ? Directory.EnumerateFiles(transcripts, "*.jsonl", SearchOption.AllDirectories).Count() : 0,
             _settings.Clients.Select(client => new ClientStatus(
                 client.Name, client.ContextFile, HasBlock(client.ContextFile), client is { SessionsDir: not null, Format: not null })).ToList(),
-            ListenerProblem);
+            ListenerProblem,
+            RestartNeeded(),
+            RestartProblem);
+    }
+
+    private static ModelStatus? ModelStatusOf(ModelConfig? model) =>
+        model is null ? null : new ModelStatus(model.Url.ToString(), model.Model, model.ApiKey?.Source);
+
+    /// <summary>Whether saved settings wait for a restart: config.yaml differs from the text the service started from.</summary>
+    public bool RestartNeeded()
+    {
+        try
+        {
+            return ContentHash.Of(SettingsLoader.Text(SettingsLoader.PathOf(_settings.TacitHome))) != _settings.ConfigHash;
+        }
+        catch (Exception e) when (e is IOException or TacitException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Indexes everything again from the files, then fills missing vectors in the background.</summary>
@@ -128,11 +167,18 @@ internal sealed class TacitService : IAsyncDisposable
     private static bool HasBlock(string contextFile) =>
         File.Exists(contextFile) && TextFile.Read(contextFile)?.Text.Contains(ResidentBlock.BeginMarker, StringComparison.Ordinal) == true;
 
-    /// <summary>The models of the settings, called through the shared client with its short retries.</summary>
+    /// <summary>
+    /// The models of the settings, called through the shared client with its short retries. A model that is not
+    /// configured is never called; nothing reaches it, as <see cref="RequireModels"/> refuses what would.
+    /// </summary>
     public static (Embed Embed, Decide Decide) Models(TacitSettings settings, HttpClient http, TimeProvider time, ILogger logger)
     {
         var client = new ModelClient(http, time, logger);
-        return (new EmbeddingModel(client, settings.Embedding).EmbedAsync, new SystemOneDecisionModel(client, settings.Decision).ChooseAsync);
+        Embed embed = settings.Embedding is { } embedding ? new EmbeddingModel(client, embedding).EmbedAsync : (_, _) => Task.FromResult<float[][]?>(null);
+        Decide decide = settings.Decision is { } decision
+            ? new SystemOneDecisionModel(client, decision).ChooseAsync
+            : (_, _, _, _) => Task.FromResult<IReadOnlyDictionary<string, double>?>(null);
+        return (embed, decide);
     }
 
     /// <summary>

@@ -13,6 +13,8 @@ internal enum ProbeOutcome
     Succeeded,
 
     Failed,
+
+    NotConfigured,
 }
 
 internal enum ProbeFailure

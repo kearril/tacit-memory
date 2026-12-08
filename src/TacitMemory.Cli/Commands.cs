@@ -37,7 +37,7 @@ internal sealed class Commands(CommandRunner run)
     });
 
     /// <summary>
-    /// Create ~/.tacit: config.yaml to fill in, and the memory and raw git repositories. A folder that already is a
+    /// Create ~/.tacit: config.yaml with only what differs from the defaults, and the memory and raw git repositories. A folder that already is a
     /// repository is used as it is; with a remote, an empty folder is cloned from it.
     /// </summary>
     /// <param name="memory">Memory repository folder (default ~/.tacit/memory).</param>
@@ -64,14 +64,32 @@ internal sealed class Commands(CommandRunner run)
     public Task<int> Check(string? memory = null) => run.Execute(() =>
     {
         var path = memory is null ? SettingsLoader.MemoryPath(run.Options) : Path.GetFullPath(memory);
+        // The memory is checked even when the rest of config.yaml is refused, such as a v1 config beside it.
+        var configValid = true;
+        if (memory is null)
+        {
+            try
+            {
+                SettingsLoader.Load(run.Options);
+            }
+            catch (TacitException e) when (e.Error == TacitError.ConfigInvalid)
+            {
+                Console.Out.WriteLine(e.Message);
+                configValid = false;
+            }
+        }
         var problems = MemoryCheck.Run(path);
         foreach (var problem in problems)
             Console.Out.WriteLine(problem);
         Console.Out.WriteLine(problems.Count == 0 ? $"{path}: no problems." : $"{path}: {problems.Count} problem(s).");
-        return Task.FromResult(problems.Count == 0 ? 0 : 1);
+        return Task.FromResult(problems.Count == 0 && configValid ? 0 : 1);
     });
 
-    /// <summary>Run the service until Ctrl+C: the HTTP API, file watching, managed blocks, sync and transcript capture.</summary>
+    /// <summary>
+    /// Run the service until Ctrl+C: the HTTP API, file watching, managed blocks, sync and transcript capture. A restart
+    /// asked for through the API starts it again in this process with the saved config.yaml, or keeps the running
+    /// settings when those do not start.
+    /// </summary>
     [Command("serve")]
     public Task<int> Serve(CancellationToken cancellationToken = default) => run.Execute(async () =>
     {
@@ -89,31 +107,126 @@ internal sealed class Commands(CommandRunner run)
         }
 
         using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        using var restarts = new SemaphoreSlim(0);
         var logger = log.Factory.CreateLogger("TacitMemory.Service");
-        var (embed, decide) = TacitService.Models(settings, http, run.Options.Time, logger);
-        var busy = $"Port {settings.Port} is in use: tacit serve may already be running. Otherwise change server.port in {ConfigText.PathOf(run.Options)}.";
-        // The port first: opening the service opens the index, and a second serve must not touch the first one's.
-        if (TacitHost.PortTaken(settings.Port))
-            return Busy(log, busy);
-        await using var service = new TacitService(settings, run.Options.Time, logger, embed, decide);
-        service.Start();
-        await using var host = await TacitHost.TryStartAsync(service, run.Options, settings.Port, settings.ExtraAddress, log.Provider, settings.AllowedHosts, cancellationToken);
-        if (host is null)
-            return Busy(log, busy);
-        var listening = $"tacit serve is listening on {host.Endpoint}" + (settings.ExtraAddress is { } extra && service.ListenerProblem is null ? $" and {extra}:{settings.Port} (no login)." : ".");
-        log.Output.LogInformation("{Text}", listening);
-        Console.Out.WriteLine(listening);
-        if (service.ListenerProblem is { } problem)
-            Console.Error.WriteLine(problem);
+        Task<Running?> Start(TacitSettings from) => StartAsync(from, http, logger, log, () => restarts.Release(), cancellationToken);
+        var running = await Start(settings);
+        if (running is null)
+            return Busy(log, PortBusy(settings.Port));
+        Announce(running, settings, log);
+
         try
         {
-            await Task.Delay(Timeout.Infinite, cancellationToken);
+            while (true)
+            {
+                await restarts.WaitAsync(cancellationToken);
+                // Requests that came in meanwhile are served by this one restart.
+                while (restarts.Wait(0))
+                {
+                }
+                TacitSettings next;
+                try
+                {
+                    next = SettingsLoader.Load(run.Options);
+                }
+                catch (TacitException e)
+                {
+                    Kept(running, log, e.Message);
+                    continue;
+                }
+
+                var stopping = running;
+                running = null;
+                await stopping.DisposeAsync();
+                string? failure = null;
+                try
+                {
+                    running = await Start(next);
+                    failure = running is null ? PortBusy(next.Port) : null;
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    failure = e.Message;
+                }
+
+                if (running is null)
+                {
+                    running = await Start(settings)
+                        ?? throw new TacitException(TacitError.InternalFailure, $"The restart failed ({failure}), and port {settings.Port} was taken before the running settings could start again.");
+                    Kept(running, log, failure!);
+                    continue;
+                }
+
+                settings = next;
+                log.Output.LogInformation("{Text}", "Restarted with the saved settings.");
+                Announce(running, settings, log);
+            }
         }
         catch (OperationCanceledException)
         {
         }
+        finally
+        {
+            if (running is not null)
+                await running.DisposeAsync();
+        }
         return 0;
     });
+
+    private void Announce(Running running, TacitSettings settings, ServeLog log)
+    {
+        var listening = $"tacit serve is listening on {running.Host.Endpoint} and port {settings.Port} of this machine's other addresses, for private networks only (no login).";
+        log.Output.LogInformation("{Text}", listening);
+        Console.Out.WriteLine(listening);
+        if (running.Service.ListenerProblem is { } problem)
+        {
+            log.Output.LogWarning("{Text}", problem);
+            Console.Error.WriteLine(problem);
+        }
+    }
+
+    private static string PortBusy(int port) =>
+        $"Port {port} is in use: tacit serve may already be running. Otherwise change server.port in config.yaml.";
+
+    private static void Kept(Running running, ServeLog log, string why)
+    {
+        running.Service.RestartProblem = $"The restart kept the running settings: {why}";
+        log.Output.LogWarning("{Text}", running.Service.RestartProblem);
+    }
+
+    // Null when the port is taken. The port is checked first: opening the service opens the index, and a second serve
+    // must not touch the first one's.
+    private async Task<Running?> StartAsync(
+        TacitSettings settings, HttpClient http, ILogger logger, ServeLog log, Action restart, CancellationToken cancellationToken)
+    {
+        if (TacitHost.PortTaken(settings.Port))
+            return null;
+        var (embed, decide) = TacitService.Models(settings, http, run.Options.Time, logger);
+        var service = new TacitService(settings, run.Options.Time, logger, embed, decide);
+        try
+        {
+            service.Start();
+            var host = await TacitHost.TryStartAsync(service, run.Options, settings.Port, log.Provider, settings.AllowedHosts, restart, cancellationToken);
+            if (host is not null)
+                return new Running(service, host);
+        }
+        catch
+        {
+            await service.DisposeAsync();
+            throw;
+        }
+        await service.DisposeAsync();
+        return null;
+    }
+
+    private sealed record Running(TacitService Service, TacitHost Host) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await Host.DisposeAsync();
+            await Service.DisposeAsync();
+        }
+    }
 
     private int Busy(ServeLog log, string message)
     {
@@ -147,15 +260,21 @@ internal sealed class Commands(CommandRunner run)
         text.AppendLine($"Transcripts of this machine: {status.Transcripts}");
         foreach (var client in status.Clients)
             text.AppendLine($"Client {client.Name}: {client.ContextFile} {(client.Injected ? "has" : "lacks")} the managed block; sessions {(client.Captured ? "captured" : "not captured")}.");
+        if (status.RestartNeeded)
+            text.AppendLine("config.yaml changed since the service started: restart it to apply the change.");
+        if (status.RestartProblem is not null)
+            text.AppendLine(status.RestartProblem);
         return text.ToString();
     }
 
-    private static string ModelLine(Core.Service.ModelStatus model) => $"{model.Model} at {model.Url}, " + model.Key switch
-    {
-        null => "no API key",
-        SecretSource.Environment => "API key from the environment",
-        _ => "API key from config.yaml",
-    };
+    private static string ModelLine(Core.Service.ModelStatus? model) => model is null
+        ? "not configured; searches and writes are refused until it is set on the settings page"
+        : $"{model.Model} at {model.Url}, " + model.Key switch
+        {
+            null => "no API key",
+            SecretSource.Environment => "API key from the environment",
+            _ => "API key from config.yaml",
+        };
 
     private static string RepoLine(RepoStatus repo)
     {
@@ -227,6 +346,8 @@ internal sealed class Commands(CommandRunner run)
         var elapsed = result.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture);
         if (result.Outcome == ProbeOutcome.Succeeded)
             return $"{name}: ok in {elapsed} ms";
+        if (result.Outcome == ProbeOutcome.NotConfigured)
+            return $"{name}: not configured";
         var reason = result.Failure switch
         {
             ProbeFailure.HttpStatus => $"HTTP {result.StatusCode}",

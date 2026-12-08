@@ -127,7 +127,12 @@ public static class BenchmarkApp
             // The models only: the memory and raw paths the config names are never opened.
             var options = TacitOptions.FromEnvironment() with { TacitHome = Path.GetDirectoryName(Path.GetFullPath(configFile))! };
             var settings = SettingsLoader.Read(options, configFile, File.ReadAllText(configFile));
-            return (ToEndpoint(settings.Embedding), ToEndpoint(settings.Decision));
+            if (settings.Embedding is not { } embedding || settings.Decision is not { } decision)
+            {
+                error.WriteLine($"{configFile} must configure both models.embedding and models.decision.");
+                return null;
+            }
+            return (ToEndpoint(embedding), ToEndpoint(decision));
         }
         catch (Exception ex) when (ex is TacitException or IOException or UnauthorizedAccessException)
         {

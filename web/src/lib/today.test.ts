@@ -143,6 +143,8 @@ describe("problemOf", () => {
     transcripts: 0,
     clients: [],
     listener: null,
+    restartNeeded: false,
+    restartProblem: null,
   };
 
   it("finds nothing wrong when commits merely wait to be pushed", () => {
@@ -159,7 +161,7 @@ describe("problemOf", () => {
   });
 
   it("names a model that is not configured", () => {
-    expect(problemOf({ ...healthy, decision: { url: "", model: "", key: null } })).toEqual({
+    expect(problemOf({ ...healthy, decision: null })).toEqual({
       kind: "model",
       role: "decision",
     });

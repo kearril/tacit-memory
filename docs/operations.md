@@ -8,7 +8,7 @@
 
 ```text
 ~/.tacit/
-├── config.yaml                 # 配置文件（修改后需重启 tacit serve）
+├── config.yaml                 # 配置文件（修改后需重启：设置页「重启」或重启 tacit serve）
 ├── logs/                       # 按天滚动的服务日志（tacit-YYYYMMDD.log，保留 14 天）
 ├── state/                      # 本机运行状态（不进 Git 仓库）
 │   ├── transcripts.json        # 原始会话采集水位线（输出路径、SHA-256、mtime）
@@ -27,8 +27,8 @@
 多台机器共享记忆时，各自作为独立常驻节点运行并配置不同的 `machine.name`，共享 `memory/` 与 `raw/` 两个私有 Git 远端：
 
 1. **准备两个空私有远端**：在自建服务器/NAS 建裸仓库（如 `git init --bare ~/tacit-memory.git` 与 `~/tacit-raw.git`），或在托管平台建两个**空**私有仓库（不勾选生成 README）。
-2. **首台机器**：运行 `tacit init --memory-remote <地址> --raw-remote <地址>`（或在既有仓库内自行 `git remote add origin <地址>`），补齐 `config.yaml` 中的两个模型后启动 `tacit serve` 或运行 `tacit sync`。
-3. **新增机器**：同样运行 `tacit init --memory-remote <地址> --raw-remote <地址>` 克隆两个仓库，填入本机 `clients` 与 `models` 配置后启动 `tacit serve`。
+2. **首台机器**：运行 `tacit init --memory-remote <地址> --raw-remote <地址>`（或在既有仓库内自行 `git remote add origin <地址>`），启动 `tacit serve`，在网页设置页填好两个模型并重启生效（或运行 `tacit sync`）。
+3. **新增机器**：同样运行 `tacit init --memory-remote <地址> --raw-remote <地址>` 克隆两个仓库，启动 `tacit serve` 后在网页设置页填写本机的客户端与模型。
 
 **非交互认证**：后台同步禁用终端交互（SSH 启用 `BatchMode=yes`，单次 Git 远端命令受超时保护），并统一附加 `-c core.autocrlf=false` 与 `-c core.quotepath=off`。
 - SSH：提前在终端完成一次主机指纹确认，并在 `~/.ssh/config` 显式配置 `IdentityFile`（适合 `launchd` / `systemd` / Windows 计划任务常驻运行）。
@@ -52,16 +52,25 @@
 
 - **服务日志**：仅 `tacit serve` 写入 `TACIT_HOME/logs/tacit-YYYYMMDD.log`，保留 14 天，可通过 `GET /api/logs` 与 `GET /api/logs/{date}` 查看；绝不记录记忆正文、对话原文或模型密钥。
 - **重建索引与自愈**：派生索引 `cache/index.db` 在打开时执行 `PRAGMA quick_check`，遇数据页损坏会自动删库重建；更换嵌入模型或同模型向量维度变化时，执行 `tacit reindex` 会删库彻底重建并清空旧向量，随后在后台补算全部向量。
-- **离线格式检查**：运行 `tacit check [路径]` 可不启动服务直接检查 `memory/` 的页头、主线、`persona.md`、`candidates.md`、`[[slug]]` 死链、`supersedes` 目标及旧版遗留文件。
+- **离线格式检查**：运行 `tacit check [路径]` 可不启动服务直接检查 `memory/` 的页头、主线、`persona.md`、`candidates.md`、`[[slug]]` 死链、`supersedes` 目标及旧版遗留文件；不传路径时还会校验 `config.yaml`（如未知键）。
 
 ## 5. 排障速查
 
 CLI 退出码：`0` 成功，`1` 运行/服务端失败（含配置无效、服务未运行、写入拦截），`2` 命令行用法错误（如缺少参数或在交互终端漏传正文）。
 
-- **首要定位入口**：运行 `tacit status`，集中查看服务版本、双仓同步状态（含暂停原因）、待审候选数、模型配置、已采集会话数、客户端托管区块状态与额外监听告警。
-- **启动失败或配置报错**：检查 `config.yaml` 中是否遗漏必填的 `models.embedding` / `models.decision`、存在未知键，或多个客户端指向了同一 `contextFile`。修改配置后需重启 `tacit serve`。
-- **模型连通性排查**：执行 `tacit probe`（或 `tacit probe embedding` / `tacit probe decision`）验证 `url`、`model`、`provider` 与密钥。修改环境变量后须重启终端与服务。
-- **他机访问被拒（HTTP 403）**：确认已配置 `server.host`，且浏览器/客户端访问的 `Host` 为该监听 IP 或已加入 `server.allowedHosts`；注意 `PUT /api/config` 仅允许从本机回环发起。
+- **首要定位入口**：运行 `tacit status`，集中查看服务版本、双仓同步状态（含暂停原因）、待审候选数、模型配置、已采集会话数、客户端托管区块状态、监听告警，以及「配置已保存但未重启生效」与上次重启失败的原因。
+- **启动失败或配置报错**：检查 `config.yaml` 中是否存在未知键（如 v2 已删除的 `server.host`）、模型只写了 `url` 或 `model` 之一，或多个客户端指向了同一 `contextFile`。
+- **检索或写入返回 503 `ModelsNotConfigured`**：模型尚未配置，到网页设置页填写后重启。
+- **设置页重启后配置没生效**：新配置无法启动（如端口被占用）时，服务会退回原配置继续运行，原因写在 `tacit status` 与服务日志中。
+- **模型连通性排查**：执行 `tacit probe`（或 `tacit probe embedding` / `tacit probe decision`）验证 `url`、`model`、`provider` 与密钥；未配置的模型显示 `not configured` 并以退出码 `1` 结束。修改环境变量后须重启终端与服务。
+- **他机访问被拒（HTTP 403）**：来源不是私网地址时被拒（`ApiSourceRefused`）；`Host` 不是所连 IP、本机名（含 `.local` / `.ts.net`）或 `server.allowedHosts` 中的名称时也会被拒。
+- **他机连不上（超时）**：检查系统防火墙。Windows 需放行入站端口（管理员 PowerShell）：
+
+  ```powershell
+  New-NetFirewallRule -DisplayName "TacitMemory" -Direction Inbound -Protocol TCP -LocalPort 18888 -Action Allow -Profile Private
+  ```
+
+  若改过 `server.port`，把 `18888` 换成对应端口；网络类型为「公用」时需改为「专用」或在 `-Profile` 中加上 `Public`。macOS 首次启动时在弹窗中允许 `tacit` 接受传入连接即可。
 - **托管区块未更新**：检查目标上下文文件是否为合法 UTF-8，且 `<!-- tacit:begin ... -->` / `<!-- tacit:end -->` 成对未被破坏（服务日志会记录具体失败文件）。
 
 ## 6. 升级与发布

@@ -53,7 +53,9 @@ internal sealed record SyncBody(SyncTarget Repo = SyncTarget.All);
 
 internal sealed record ScanBody(bool DryRun = false);
 
-internal sealed record ConfigBody(string Hash, string Text);
+internal sealed record SettingsBody(string Hash, SettingsChanges Changes);
+
+internal sealed record RestartReply(string Message);
 
 internal sealed record PagesReply(IReadOnlyList<PageItem> Pages);
 
@@ -78,9 +80,9 @@ internal sealed record ProbeReply(IReadOnlyList<ProbeResult> Results);
 internal sealed record ApiFailure([property: JsonConverter(typeof(JsonStringEnumConverter<TacitError>))] TacitError Error, string Message);
 
 /// <summary>
-/// The v2 HTTP API under /api, for the CLI and a future web interface. No login: a request from another device is
-/// served, but every request must come from the service's own origin, name a loopback host when it is local (DNS
-/// rebinding), and send JSON when it writes. config.yaml is changed from this machine only.
+/// The v2 HTTP API under /api, for the CLI and the web interface. No login: a request from another device on a private
+/// network is served, but every request must come from the service's own origin, name a host that belongs to this
+/// machine (DNS rebinding), and send JSON when it writes.
 /// </summary>
 internal static class TacitApi
 {
@@ -133,9 +135,10 @@ internal static class TacitApi
         });
     }
 
-    public static void Map(WebApplication app, TacitService service, TacitOptions options, ReleaseCheck releases, Func<IPAddress?, bool> isLocal, IReadOnlyList<string> allowedHosts, ILogger logger)
+    public static void Map(
+        WebApplication app, TacitService service, TacitOptions options, ReleaseCheck releases, Func<IPAddress?, bool> isLocal, HostNames names,
+        Action? restart, ILogger logger)
     {
-        var allowed = new HashSet<string>(allowedHosts, StringComparer.OrdinalIgnoreCase);
         app.Use(async (context, next) =>
         {
             if (!context.Request.Path.StartsWithSegments(Prefix, StringComparison.OrdinalIgnoreCase))
@@ -144,7 +147,7 @@ internal static class TacitApi
                 return;
             }
 
-            if (Refusal(context, isLocal(context.Connection.RemoteIpAddress), allowed) is { } refusal)
+            if (Refusal(context, isLocal(context.Connection.RemoteIpAddress), names) is { } refusal)
             {
                 await Reply(new ApiFailure(refusal.Error, refusal.Message), refusal.Status).ExecuteAsync(context);
                 return;
@@ -205,19 +208,29 @@ internal static class TacitApi
                 ?? (day == today ? [] : throw new TacitException(TacitError.LogDateNotFound, $"There is no log for {date}."));
             return Reply(new ServiceLogDay(day, today, [.. entries.Skip(Math.Max(0, after ?? 0))], entries.Count));
         }).Produces<ServiceLogDay>().Errors(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound);
-        api.MapGet("/config", (HttpContext context) =>
+        api.MapGet("/settings", (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            return Reply(ConfigText.Read(options));
-        }).Produces<ConfigDocument>().Errors(StatusCodes.Status409Conflict);
-        api.MapPut("/config", async Task<IResult> (HttpContext context) =>
+            return Reply(SettingsEditor.Read(options, service.RestartNeeded()));
+        }).Produces<SettingsDocument>().Errors(StatusCodes.Status400BadRequest, StatusCodes.Status409Conflict);
+        api.MapPut("/settings", async Task<IResult> (HttpContext context) =>
         {
-            if (!isLocal(context.Connection.RemoteIpAddress))
-                throw new TacitException(TacitError.RemotePathRefused, "config.yaml can be changed from this machine only.");
-            var body = await Body<ConfigBody>(context);
-            return Reply(ConfigText.Save(options, body.Hash, body.Text));
-        }).Accepts<ConfigBody>("application/json").Produces<ConfigWritten>()
+            var body = await Body<SettingsBody>(context);
+            return Reply(new SettingsSaved(SettingsEditor.Save(options, body.Hash, body.Changes), service.RestartNeeded()));
+        }).Accepts<SettingsBody>("application/json").Produces<SettingsSaved>()
             .Errors(StatusCodes.Status400BadRequest, StatusCodes.Status409Conflict, StatusCodes.Status415UnsupportedMediaType);
+        api.MapPost("/restart", (HttpContext context) =>
+        {
+            if (restart is null)
+                throw new TacitException(TacitError.RequestInvalid, "This service cannot restart itself.");
+            // After the answer has gone out: the restart stops the listener this request came in on.
+            context.Response.OnCompleted(() =>
+            {
+                restart();
+                return Task.CompletedTask;
+            });
+            return Reply(new RestartReply("Restarting with the saved settings."), StatusCodes.Status202Accepted);
+        }).Produces<RestartReply>(StatusCodes.Status202Accepted).Errors(StatusCodes.Status400BadRequest, StatusCodes.Status415UnsupportedMediaType);
 
         api.MapPost("/search", async Task<IResult> (HttpContext context) =>
         {
@@ -225,9 +238,11 @@ internal static class TacitApi
             var query = new MemoryQuery(body.Query, body.Scope, body.Tag, body.Type, body.Limit ?? service.TopK);
             if (query.Problem is { } problem)
                 throw new TacitException(TacitError.RequestInvalid, problem);
+            service.RequireModels();
             var answer = await service.Search.SearchAsync(query, context.RequestAborted);
             return Reply(new SearchReply(answer.Items.Select(Hit).ToList(), answer.Notes, answer.Render()));
-        }).Accepts<SearchBody>("application/json").Produces<SearchReply>().Errors(StatusCodes.Status400BadRequest, StatusCodes.Status415UnsupportedMediaType);
+        }).Accepts<SearchBody>("application/json").Produces<SearchReply>()
+            .Errors(StatusCodes.Status400BadRequest, StatusCodes.Status415UnsupportedMediaType, StatusCodes.Status503ServiceUnavailable);
 
         api.MapGet("/persona", () => Reply(new PersonaReply(reads.Persona() ?? throw NotFound("persona.md is missing or not valid UTF-8."))))
             .Produces<PersonaReply>().Errors(StatusCodes.Status404NotFound);
@@ -243,7 +258,7 @@ internal static class TacitApi
                 throw new TacitException(TacitError.RequestInvalid, $"\"{when}\" is not a tag expression such as workstation,claude|omp.");
             var rule = new RuleInput(SectionName(body.Section), body.Domain, body.Trigger, tags, body.Body);
             return Written(await writes.AddRuleAsync(rule, body.Confirmed, body.Force, body.ConfirmNoSecret, context.RequestAborted));
-        }).Accepts<RuleBody>("application/json").WritesProduce();
+        }).Accepts<RuleBody>("application/json").Writes(service);
         api.MapGet("/candidates", () => Reply(new CandidatesReply(reads.Candidates() ?? throw new TacitException(TacitError.FileNotUtf8, "candidates.md is not valid UTF-8."))))
             .Produces<CandidatesReply>().Errors(StatusCodes.Status409Conflict);
         api.MapPost("/candidates/approve", async Task<IResult> (HttpContext context) =>
@@ -251,13 +266,13 @@ internal static class TacitApi
             var body = await Body<NumbersBody>(context);
             return Written(await writes.ApproveAsync(body.Numbers, context.RequestAborted, body.Expected));
         })
-            .Accepts<NumbersBody>("application/json").WritesProduce().Produces<WriteResult>(StatusCodes.Status412PreconditionFailed);
+            .Accepts<NumbersBody>("application/json").Writes(service).Produces<WriteResult>(StatusCodes.Status412PreconditionFailed);
         api.MapPost("/candidates/reject", async Task<IResult> (HttpContext context) =>
         {
             var body = await Body<NumbersBody>(context);
             return Written(await writes.RejectAsync(body.Numbers, context.RequestAborted, body.Expected));
         })
-            .Accepts<NumbersBody>("application/json").WritesProduce().Produces<WriteResult>(StatusCodes.Status412PreconditionFailed);
+            .Accepts<NumbersBody>("application/json").Writes(service).Produces<WriteResult>(StatusCodes.Status412PreconditionFailed);
 
         api.MapGet("/workstreams", (string? status) => Reply(new WorkstreamsReply(reads.Workstreams(status))))
             .Produces<WorkstreamsReply>().Errors();
@@ -267,17 +282,17 @@ internal static class TacitApi
         {
             var body = await Body<SectionBody>(context);
             return Written(await writes.SetWorkstreamAsync(name, body.Section, body.Body, body.Summary, body.ConfirmNoSecret, context.RequestAborted));
-        }).Accepts<SectionBody>("application/json").WritesProduce();
+        }).Accepts<SectionBody>("application/json").Writes(service);
         api.MapPost("/workstreams/{name}/log", async (string name, HttpContext context) =>
         {
             var body = await Body<LogBody>(context);
             return Written(await writes.LogWorkstreamAsync(name, body.Body, body.ConfirmNoSecret, context.RequestAborted));
-        }).Accepts<LogBody>("application/json").WritesProduce();
+        }).Accepts<LogBody>("application/json").Writes(service);
         api.MapPut("/workstreams/{name}/status", async (string name, HttpContext context) =>
         {
             var body = await Body<StatusBody>(context);
             return Written(await writes.SetWorkstreamStatusAsync(name, body.Status, body.Summary, context.RequestAborted));
-        }).Accepts<StatusBody>("application/json").WritesProduce();
+        }).Accepts<StatusBody>("application/json").Writes(service);
 
         api.MapGet("/pages", (string? tag, string? type, bool? deprecated) => Reply(new PagesReply(reads.Pages(tag, type, deprecated ?? false))))
             .Produces<PagesReply>().Errors();
@@ -285,12 +300,12 @@ internal static class TacitApi
         {
             var body = await Body<PageBody>(context);
             return Written(await writes.NewPageAsync(Input(body.Slug ?? "", body), context.RequestAborted));
-        }).Accepts<PageBody>("application/json").WritesProduce();
+        }).Accepts<PageBody>("application/json").Writes(service);
         api.MapGet("/pages/{slug}", (string slug) => Reply(reads.Page(slug) ?? throw NotFound($"There is no page {slug}.")))
             .Produces<PageDocument>().Errors(StatusCodes.Status404NotFound);
         api.MapPut("/pages/{slug}", async (string slug, HttpContext context) =>
             Written(await writes.UpdatePageAsync(Input(slug, await Body<PageBody>(context)), context.RequestAborted)))
-            .Accepts<PageBody>("application/json").WritesProduce();
+            .Accepts<PageBody>("application/json").Writes(service);
         api.MapGet("/pages/{slug}/history", async (string slug, int? limit, HttpContext context) =>
             Reply(new HistoryReply(slug, await reads.PageHistoryAsync(slug, limit ?? 10, context.RequestAborted) ?? throw NotFound($"Page {slug} has no history."))))
             .Produces<HistoryReply>().Errors(StatusCodes.Status404NotFound);
@@ -298,12 +313,12 @@ internal static class TacitApi
         {
             var body = await Body<CorroborateBody>(context);
             return Written(await writes.CorroboratePageAsync(slug, body.Sources ?? [], body.ConfirmNoSecret, context.RequestAborted));
-        }).Accepts<CorroborateBody>("application/json").WritesProduce();
+        }).Accepts<CorroborateBody>("application/json").Writes(service);
         api.MapPost("/pages/{slug}/supersede", async (string slug, HttpContext context) =>
         {
             var body = await Body<PageBody>(context);
             return Written(await writes.SupersedePageAsync(Input(body.Slug ?? "", body), slug, context.RequestAborted));
-        }).Accepts<PageBody>("application/json").WritesProduce();
+        }).Accepts<PageBody>("application/json").Writes(service);
 
         api.MapGet("/raw", (string? machine, string? client, string? month) => Reply(new RawSessionsReply(reads.RawSessions(machine, client, month))))
             .Produces<RawSessionsReply>().Errors();
@@ -373,12 +388,18 @@ internal static class TacitApi
         _ => StatusCodes.Status422UnprocessableEntity,
     });
 
-    private static RouteHandlerBuilder WritesProduce(this RouteHandlerBuilder builder) =>
-        builder.Produces<WriteResult>()
+    // A write goes through the same gate as a search: memory is not written without both models.
+    private static RouteHandlerBuilder Writes(this RouteHandlerBuilder builder, TacitService service) =>
+        builder.AddEndpointFilter((context, next) =>
+            {
+                service.RequireModels();
+                return next(context);
+            })
+            .Produces<WriteResult>()
             .Produces<WriteResult>(StatusCodes.Status409Conflict)
             .Produces<WriteResult>(StatusCodes.Status422UnprocessableEntity)
             .Produces<WriteResult>(StatusCodes.Status503ServiceUnavailable)
-            .Errors(StatusCodes.Status400BadRequest, StatusCodes.Status415UnsupportedMediaType);
+            .Errors(StatusCodes.Status400BadRequest, StatusCodes.Status415UnsupportedMediaType, StatusCodes.Status503ServiceUnavailable);
 
     private static RouteHandlerBuilder Errors(this RouteHandlerBuilder builder, params int[] statuses)
     {
@@ -403,7 +424,7 @@ internal static class TacitApi
         }
     }
 
-    internal static (TacitError Error, string Message, int Status)? Refusal(HttpContext context, bool local, HashSet<string> allowedHosts)
+    internal static (TacitError Error, string Message, int Status)? Refusal(HttpContext context, bool local, HostNames names)
     {
         if (context.Request.Headers.TryGetValue("Origin", out var origin)
             && !string.Equals(origin.ToString(), $"{context.Request.Scheme}://{context.Request.Headers.Host}", StringComparison.OrdinalIgnoreCase))
@@ -411,10 +432,10 @@ internal static class TacitApi
         var host = context.Request.Headers.Host.ToString();
         if (local && !LoopbackHost.IsMatch(host))
             return (TacitError.ApiHostRefused, "A local request must name 127.0.0.1, localhost or [::1] as its host.", StatusCodes.Status403Forbidden);
-        // From another device, a page that rebinds its own name to this address would pass the origin check: the host
-        // must be the address the request came in on, or a hostname explicitly listed in server.allowedHosts.
-        if (!local && !NamesAllowedHost(host, context.Connection.LocalIpAddress, allowedHosts))
-            return (TacitError.ApiHostRefused, "A request from another device must name this service's IP address or an entry in server.allowedHosts.", StatusCodes.Status403Forbidden);
+        if (!local && !names.Allows(HostName(host), context.Connection.LocalIpAddress))
+            return (TacitError.ApiHostRefused,
+                "A request from another device must name this machine: its IP address, its name (with .local or a .ts.net name after it), or an entry in server.allowedHosts.",
+                StatusCodes.Status403Forbidden);
         var method = context.Request.Method;
         if ((HttpMethods.IsPost(method) || HttpMethods.IsPut(method))
             && context.Request.ContentType?.Split(';')[0].Trim().Equals("application/json", StringComparison.OrdinalIgnoreCase) != true)
@@ -422,25 +443,17 @@ internal static class TacitApi
         return null;
     }
 
-    private static bool NamesAllowedHost(string host, IPAddress? local, HashSet<string> allowedHosts)
-    {
-        var name = !host.StartsWith('[') ? host.Split(':')[0]
+    // The Host header without its port; an IPv6 literal without its brackets.
+    private static string HostName(string host) =>
+        !host.StartsWith('[') ? host.Split(':')[0]
             : host.IndexOf(']', StringComparison.Ordinal) is > 0 and var end ? host[1..end] : "";
-        if (name.Length == 0)
-            return false;
-        if (allowedHosts.Contains(name))
-            return true;
-        if (local is null)
-            return false;
-        var bound = local.IsIPv4MappedToIPv6 ? local.MapToIPv4() : local;
-        return IPAddress.TryParse(name, out var named) && named.Equals(bound);
-    }
 
     private static int StatusOf(TacitError error) => error switch
     {
         TacitError.GitFailed or TacitError.FileSystemFailed or TacitError.InternalFailure => StatusCodes.Status500InternalServerError,
         TacitError.RequestInvalid or TacitError.ConfigInvalid => StatusCodes.Status400BadRequest,
-        TacitError.RemotePathRefused => StatusCodes.Status403Forbidden,
+        TacitError.ApiSourceRefused or TacitError.SettingNotEditable => StatusCodes.Status403Forbidden,
+        TacitError.ModelsNotConfigured => StatusCodes.Status503ServiceUnavailable,
         TacitError.LogDateNotFound or TacitError.MemoryNotFound => StatusCodes.Status404NotFound,
         TacitError.UpdateCheckUnreachable or TacitError.UpdateCheckRefused or TacitError.UpdateCheckUnrecognized => StatusCodes.Status502BadGateway,
         _ => StatusCodes.Status409Conflict,

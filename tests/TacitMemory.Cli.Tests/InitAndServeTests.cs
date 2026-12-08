@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json.Nodes;
 using TacitMemory.Core.Tests;
 
 namespace TacitMemory.Cli.Tests;
@@ -24,7 +25,7 @@ public sealed class InitAndServeTests : IAsyncLifetime
 
         Assert.Equal(0, first.ExitCode);
         Assert.Contains("Created the memory repository", first.Stdout, StringComparison.Ordinal);
-        Assert.Contains("models.embedding and models.decision", first.Stdout, StringComparison.Ordinal);
+        Assert.Contains("settings page", first.Stdout, StringComparison.Ordinal);
         foreach (var folder in new[] { "memory/.git", "raw/.git", "cache", "state", "logs" })
             Assert.True(Directory.Exists(Path.Combine(Home, folder)), folder);
         foreach (var absent in new[] { "prompts", "skills", "backups", "bindings.json", "memory/recent" })
@@ -34,8 +35,8 @@ public sealed class InitAndServeTests : IAsyncLifetime
         Assert.Contains("## About me", File.ReadAllText(Path.Combine(_cli.Memory, "persona.md")), StringComparison.Ordinal);
         Assert.Empty(TestHome.Git(_cli.Memory, "status", "--porcelain"));
         var config = File.ReadAllText(Path.Combine(Home, "config.yaml"));
-        Assert.Contains("name: workstation", config, StringComparison.Ordinal);
-        Assert.Contains("TACIT_DECISION_API_KEY", config, StringComparison.Ordinal);
+        // Everything init chose is a default, and the file holds only what differs from the defaults.
+        Assert.Equal("", config);
 
         Assert.Equal(0, second.ExitCode);
         Assert.Contains("Kept the memory repository", second.Stdout, StringComparison.Ordinal);
@@ -82,6 +83,8 @@ public sealed class InitAndServeTests : IAsyncLifetime
         Assert.Equal(1, elsewhere.ExitCode);
         Assert.Contains("the folder does not exist", elsewhere.Stdout, StringComparison.Ordinal);
         Assert.Contains("workstreams.md: v1 only", v1Config.Stdout, StringComparison.Ordinal);
+        Assert.Contains("language: Unknown key.", v1Config.Stdout, StringComparison.Ordinal);
+        Assert.Equal(1, v1Config.ExitCode);
     }
 
     [Fact]
@@ -114,33 +117,112 @@ public sealed class InitAndServeTests : IAsyncLifetime
         await _cli.InitAsync();
         using var stop = new CancellationTokenSource();
         var serving = _cli.RunAsync(["serve"], cancellationToken: stop.Token);
-        using var http = new HttpClient();
-        HttpResponseMessage? status = null;
-        for (var i = 0; i < 200 && status is null; i++)
-        {
-            try
-            {
-                status = await http.GetAsync($"http://127.0.0.1:{_cli.Port}/api/status");
-            }
-            catch (HttpRequestException)
-            {
-                await Task.Delay(50);
-            }
-        }
+        var status = await StatusAsync(_cli.Port);
         await stop.CancelAsync();
         var served = await serving;
 
-        Assert.Equal(HttpStatusCode.OK, status?.StatusCode);
+        Assert.NotNull(status);
         Assert.Equal(0, served.ExitCode);
         Assert.Contains($"listening on http://127.0.0.1:{_cli.Port}/", served.Stdout, StringComparison.Ordinal);
+        Assert.Contains("private networks only", served.Stdout, StringComparison.Ordinal);
+    }
 
+    [Fact]
+    public async Task Serve_starts_right_after_init_without_models()
+    {
+        await _cli.RunAsync("init");
+        File.WriteAllText(Path.Combine(Home, "config.yaml"), $"server:\n  port: {_cli.Port}\n");
+        using var stop = new CancellationTokenSource();
+        var serving = _cli.RunAsync(["serve"], cancellationToken: stop.Token);
+        var status = await StatusAsync(_cli.Port);
+        using var http = new HttpClient();
+        using var search = await http.PostAsync($"http://127.0.0.1:{_cli.Port}/api/search", Body("""{"query":"anything"}"""));
+        await stop.CancelAsync();
+        var served = await serving;
+
+        Assert.Equal(0, served.ExitCode);
+        Assert.Null(status!["embedding"]);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, search.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_restart_applies_the_saved_settings_in_the_same_process()
+    {
+        await _cli.InitAsync();
+        using var stop = new CancellationTokenSource();
+        var serving = _cli.RunAsync(["serve"], cancellationToken: stop.Token);
+        await StatusAsync(_cli.Port);
+        File.WriteAllText(Path.Combine(Home, "config.yaml"), _cli.Config.Replace("name: workstation", "name: workstation\n  description: Main box", StringComparison.Ordinal));
+        var pending = await StatusAsync(_cli.Port);
+
+        await RestartAsync(_cli.Port);
+        var restarted = await StatusAsync(_cli.Port, status => !status["restartNeeded"]!.GetValue<bool>());
+        await stop.CancelAsync();
+        var served = await serving;
+
+        Assert.True(pending!["restartNeeded"]!.GetValue<bool>());
+        Assert.NotNull(restarted);
+        Assert.Null(restarted["restartProblem"]);
+        Assert.Equal(0, served.ExitCode);
+    }
+
+    [Fact]
+    public async Task A_restart_whose_settings_do_not_start_keeps_the_running_ones()
+    {
+        await _cli.InitAsync();
+        using var taken = new TcpListener(IPAddress.Loopback, 0);
+        taken.Start();
+        var takenPort = ((IPEndPoint)taken.LocalEndpoint).Port;
+        using var stop = new CancellationTokenSource();
+        var serving = _cli.RunAsync(["serve"], cancellationToken: stop.Token);
+        await StatusAsync(_cli.Port);
+        File.WriteAllText(Path.Combine(Home, "config.yaml"), _cli.Config.Replace($"port: {_cli.Port}", $"port: {takenPort}", StringComparison.Ordinal));
+
+        await RestartAsync(_cli.Port);
+        var kept = await StatusAsync(_cli.Port, status => status["restartProblem"] is not null);
+        await stop.CancelAsync();
+        var served = await serving;
+
+        Assert.Contains($"Port {takenPort} is in use", kept!["restartProblem"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.True(kept["restartNeeded"]!.GetValue<bool>());
+        Assert.Equal(0, served.ExitCode);
+    }
+
+    private static StringContent Body(string json) => new(json, System.Text.Encoding.UTF8, "application/json");
+
+    private static async Task RestartAsync(int port)
+    {
+        using var http = new HttpClient();
+        using var response = await http.PostAsync($"http://127.0.0.1:{port}/api/restart", Body("{}"));
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+    }
+
+    // Polls the status until the service answers and the condition holds; null after about ten seconds.
+    private static async Task<JsonNode?> StatusAsync(int port, Func<JsonNode, bool>? until = null)
+    {
+        using var http = new HttpClient();
+        for (var i = 0; i < 200; i++)
+        {
+            try
+            {
+                var status = JsonNode.Parse(await http.GetStringAsync($"http://127.0.0.1:{port}/api/status"))!;
+                if (until is null || until(status))
+                    return status;
+            }
+            catch (HttpRequestException)
+            {
+            }
+            await Task.Delay(50);
+        }
+        return null;
     }
 
     [Fact]
     public async Task Serve_on_a_port_in_use_leaves_the_index_alone()
     {
         await _cli.InitAsync();
-        using var taken = new TcpListener(IPAddress.Loopback, _cli.Port);
+        // As a running serve holds it: on all addresses, where a probe of loopback alone may still bind beside it.
+        using var taken = new TcpListener(IPAddress.Any, _cli.Port);
         taken.Start();
 
         var refused = await _cli.RunAsync("serve");

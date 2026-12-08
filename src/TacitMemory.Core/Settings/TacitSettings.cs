@@ -1,5 +1,3 @@
-using System.Net;
-
 namespace TacitMemory.Core.Settings;
 
 /// <summary>A client of this machine: its context file gets the managed block; its sessions, when given, are captured.</summary>
@@ -13,9 +11,10 @@ internal sealed record TacitSettings
 {
     public required string TacitHome { get; init; }
 
-    public required int Port { get; init; }
+    /// <summary>The hash of the config.yaml text these settings were read from, to tell whether the file changed since.</summary>
+    public required string ConfigHash { get; init; }
 
-    public IPAddress? ExtraAddress { get; init; }
+    public required int Port { get; init; }
 
     public IReadOnlyList<string> AllowedHosts { get; init; } = [];
 
@@ -33,9 +32,11 @@ internal sealed record TacitSettings
 
     public required IReadOnlyList<ClientSettings> Clients { get; init; }
 
-    public required ModelConfig Embedding { get; init; }
+    /// <summary>Null when config.yaml does not set it: searches and writes are then refused.</summary>
+    public ModelConfig? Embedding { get; init; }
 
-    public required ModelConfig Decision { get; init; }
+    /// <summary>Null when config.yaml does not set it: searches and writes are then refused.</summary>
+    public ModelConfig? Decision { get; init; }
 
     public required int TopK { get; init; }
 

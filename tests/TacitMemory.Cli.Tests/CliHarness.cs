@@ -69,7 +69,7 @@ internal sealed class CliHarness : IAsyncDisposable
         _http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         var (embed, decide) = TacitService.Models(settings, _http, Home.Clock, NullLogger.Instance);
         _service = new TacitService(settings, Home.Clock, NullLogger.Instance, embed, decide);
-        _host = await TacitHost.TryStartAsync(_service, Home.Options(), Port, null, NullLoggerProvider.Instance)
+        _host = await TacitHost.TryStartAsync(_service, Home.Options(), Port, IPAddress.Loopback, NullLoggerProvider.Instance, TacitHost.IsLoopback)
             ?? throw new InvalidOperationException($"Port {Port} is in use.");
         // The watcher is left off: the tests change memory only through the service.
         _service.Start(watch: false);

@@ -1,6 +1,6 @@
 # TacitMemory 配置参考
 
-本文档说明 `TACIT_HOME`、环境变量与 `config.yaml` 的全部配置项及校验规则。配置变更后一律重启 `tacit serve` 生效，不支持进程内热重载。
+本文档说明 `TACIT_HOME`、环境变量与 `config.yaml` 的全部配置项及校验规则。配置变更在重启后生效：可在网页设置页点「重启」（`POST /api/restart`，在同一进程内按磁盘上的配置重新启动），也可手动重启 `tacit serve`。
 
 ## 1. `TACIT_HOME` 与环境变量
 
@@ -13,12 +13,11 @@
 
 ## 2. `config.yaml` 结构与校验
 
-`tacit init` 生成初始模板；配置加载严格校验全部字段，**任意未知键（包括已移除的旧版配置键）与多文档 YAML 均会报错并列出键路径**。除 `models` 为必填外，其余各节均可省略并采用默认值。
+`tacit init` 生成的配置不带注释，只写与默认值不同的项（全新安装时为空文件）；网页设置页保存时同样整份重写，改回默认值的项会从文件中删除，手写的注释不会保留。配置加载严格校验全部字段，**任意未知键（包括已移除的旧版配置键，如 `server.host`）与多文档 YAML 均会报错并列出键路径**。所有节均可省略并采用默认值。
 
 ```yaml
 server:
   port: 18888
-  host: 100.64.0.1
   allowedHosts: [dev-box, dev-box.tailnet.ts.net]
 machine:
   name: dev-box
@@ -43,8 +42,7 @@ clients:
     sessionsDir: ~/.gemini/antigravity-cli/brain
 models:
   embedding:
-    provider: cloudflare   # 可选，省略时走通用 OpenAI Embeddings 协议
-    url: https://...
+    url: https://...       # OpenAI Embeddings 协议
     model: ...
     apiKey: ...            # 可选，建议改用 TACIT_EMBEDDING_API_KEY
   decision:
@@ -59,9 +57,8 @@ retrieval:
 
 ### `server`
 
-- `server.port`：HTTP API 监听端口，默认 `18888`（范围 `1–65535`），服务始终监听 `127.0.0.1:<port>`。
-- `server.host`：可选，额外监听的单个纯 IP 地址（如 Tailscale 网卡 IP 或内网接口 IP），不接受主机名、端口或 IPv6 方括号；写 `127.0.0.1` 等效于省略。额外地址**无登录鉴权**，启动日志会输出告警；若该地址启动时不可用（如私网尚未就绪），服务会退回仅监听 `127.0.0.1` 并在 `tacit status` 中报告原因。
-- `server.allowedHosts`：可选，允许非本机请求使用的额外主机名白名单（如 MagicDNS 主机名），每项须为不含协议、端口、通配符或首尾点号的纯 DNS 主机名（自动规范为小写并去重）。留空时，来自其他设备的请求仅允许使用服务端监听的纯 IP 作为 `Host`。
+- `server.port`：HTTP API 监听端口，默认 `18888`（范围 `1–65535`）。服务监听本机全部 IPv4 地址的该端口，但只服务本机与私网来源（见 [`design.md`](design.md) 第 7 节），**无登录鉴权**。若无法监听全部地址，服务退回仅监听 `127.0.0.1` 并在 `tacit status` 中报告原因。
+- `server.allowedHosts`：可选，其他设备访问时额外允许的主机名（如自定义 DNS 名），每项须为不含协议、端口、通配符或首尾点号的纯 DNS 主机名（自动规范为小写并去重）。本机名、`<本机名>.local`、`<本机名>.<tailnet>.ts.net` 与请求所连的 IP 已自动放行，无需写入。
 
 ### `machine`
 
@@ -87,14 +84,15 @@ retrieval:
 - `sessionsDir`（可选）：该客户端的原始会话目录；省略时只注入托管区块、不采集会话。
 - `format`（可选）：会话格式，取值 `claude`、`omp`、`antigravity`（别名 `agy`）。当 `sessionsDir` 非空且 `name` 不是上述内置名称或 `agy` 时必填。
 
-### `models`（必填）
+### `models`
 
-`models.embedding` 与 `models.decision` **均为启动必填项**，缺失任一项时 `tacit serve` 与配置校验直接失败。可用 `tacit probe [embedding|decision]` 测试连通性。
+`models.embedding` 与 `models.decision` 可以留空，服务照常启动，以便先启动再到网页设置页填写。**未配置期间检索与所有记忆写入（Pages、Workstreams、规则、候选审核）一律拒绝**（HTTP 503 `ModelsNotConfigured`，错误信息指出缺哪个模型并指向设置页），后台向量补算跳过，`tacit status` 显示该模型「not configured」。可用 `tacit probe [embedding|decision]` 测试连通性。
 
-- `url`（必填）：完整 `http` 或 `https` 请求地址，程序原样发起 POST，不自动拼接路径。
-- `model`（必填）：模型名称。
-- `provider`（可选）：省略时按通用协议请求（嵌入：OpenAI Embeddings；决策：System One）；填 `cloudflare` 时使用 Cloudflare Workers AI 响应适配。
-- `apiKey`（可选）：配置时以 `Authorization: Bearer` 发送；对应环境变量非空时优先使用环境变量。`GET /api/config` 会将所有明文密钥掩码为占位符，`tacit status` 仅展示密钥来源，绝不回显明文。
+已配置但暂时连不上的模型沿用原有行为：写入因决策模型无应答而拒绝，检索退回全文或未精排结果并附说明。
+
+- `url`、`model`：写了模型就两者都必填。`url` 为完整 `http` 或 `https` 请求地址，程序原样发起 POST，不自动拼接路径。
+- `provider`（仅决策模型，可选）：省略时按 System One 协议请求；填 `cloudflare` 时使用 Cloudflare Workers AI 响应适配。嵌入模型只走 OpenAI Embeddings 协议，写 `provider` 报未知键。
+- `apiKey`（可选）：配置时以 `Authorization: Bearer` 发送，未配置则不带认证头；对应环境变量非空时优先使用环境变量。设置接口只返回密钥来源、从不返回明文，来自环境变量的密钥在网页上不可修改；`tacit status` 同样只展示来源。
 
 ### `retrieval`
 
@@ -102,3 +100,13 @@ retrieval:
 - `retrieval.abstainThreshold`：决策模型整体弃答阈值 `P(none)`，默认 `0.80`（范围 `0–1`）。
 
 > 每层召回候选数（`30`）、融合池上限（`16`，Pages 与 Transcripts 各占 8 席互补）、单条最低概率（`0.01`）及写入守门员查重阈值（`0.50`）均为内置常量，不暴露为配置项。
+
+## 3. 网页设置页可改范围
+
+`GET /api/settings` 返回每一项的当前值、默认值、来源（默认 / 配置文件）与是否可在网页修改，以及客户端预设；`PUT /api/settings` 只提交改动项，并带上读取时的 `hash`，期间文件被改过则返回 409。
+
+| 可在网页修改 | 只读（改 `config.yaml` 后重启） |
+| :--- | :--- |
+| `server.allowedHosts`、`machine.description`、`raw.scanMinutes`、`raw.idleMinutes`、`sync.pullMinutes`、`clients`（全部字段）、两个模型、`retrieval` | `server.port`、`memory.path`、`raw.path`、`machine.name` |
+
+提交中带有只读项时整体拒绝。客户端预设共 8 个（Claude Code、Codex、OpenCode、Pi、Oh My Pi、Antigravity、DeepSeek Harness、Hermes），路径中的 `~` 已按当前系统展开，选用后可再修改。

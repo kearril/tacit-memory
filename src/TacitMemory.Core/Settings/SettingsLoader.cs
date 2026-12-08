@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using TacitMemory.Core.Configuration;
 using TacitMemory.Core.Injection;
@@ -12,11 +10,16 @@ namespace TacitMemory.Core.Settings;
 
 /// <summary>
 /// Reads the v2 config.yaml. Every problem is reported with its key path at once; an unknown key is a problem, so a key
-/// left from v1 is refused like any typo. Both models are required.
+/// left from v1 is refused like any typo. The models may be left out: the service then starts, but refuses searches and
+/// writes until they are set.
 /// </summary>
 internal static class SettingsLoader
 {
     public const int DefaultPort = 18888;
+    public const int DefaultScanMinutes = 60;
+    public const int DefaultIdleMinutes = 5;
+    public const int DefaultPullMinutes = 30;
+    public const int DefaultTopK = 5;
     public const string EmbeddingKeyVariable = "TACIT_EMBEDDING_API_KEY";
     public const string DecisionKeyVariable = "TACIT_DECISION_API_KEY";
 
@@ -24,23 +27,30 @@ internal static class SettingsLoader
 
     public static TacitSettings Load(TacitOptions options)
     {
-        var path = Path.Combine(options.TacitHome, "config.yaml");
-        if (!File.Exists(path))
-            throw new TacitException(TacitError.NotInitialized, $"No config at {path}. Run `tacit init` first.");
-        return Read(options, path, File.ReadAllText(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)));
+        var path = PathOf(options.TacitHome);
+        return Read(options, path, Text(path));
     }
 
+    public static string PathOf(string tacitHome) => Path.Combine(tacitHome, "config.yaml");
+
+    /// <summary>config.yaml as written; refused when there is none.</summary>
+    public static string Text(string path) =>
+        File.Exists(path) ? File.ReadAllText(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+        : throw new TacitException(TacitError.NotInitialized, $"No config at {path}. Run `tacit init` first.");
+
+    /// <summary>Whether the environment holds the model's key, which then wins over config.yaml.</summary>
+    public static bool KeyFromEnvironment(TacitOptions options, string variable) =>
+        options.Secrets.TryGetValue(variable, out var key) && !string.IsNullOrWhiteSpace(key);
+
     /// <summary>
-    /// The port the CLI calls: only server.port is read, so a config whose models are not filled in yet still lets the
-    /// CLI say that the service is not running.
+    /// The port the CLI calls: only server.port is read, so a config with a problem elsewhere still lets the CLI say
+    /// that the service is not running.
     /// </summary>
     public static int Port(TacitOptions options)
     {
-        var path = Path.Combine(options.TacitHome, "config.yaml");
-        if (!File.Exists(path))
-            throw new TacitException(TacitError.NotInitialized, $"No config at {path}. Run `tacit init` first.");
+        var path = PathOf(options.TacitHome);
         var reader = new Reader();
-        var server = reader.Mapping(Parse(File.ReadAllText(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)), path), "", "server");
+        var server = reader.Mapping(Parse(Text(path), path), "", "server");
         var port = reader.Integer(server, "server", "port", DefaultPort, 1, 65535);
         return reader.Problems.Count == 0 ? port
             : throw new TacitException(TacitError.ConfigInvalid, $"{path} has problems:\n" + string.Join('\n', reader.Problems.Select(problem => "- " + problem)));
@@ -49,11 +59,9 @@ internal static class SettingsLoader
     /// <summary>The memory folder alone, so `tacit check` also works beside a config v2 does not accept yet, such as v1's.</summary>
     public static string MemoryPath(TacitOptions options)
     {
-        var path = Path.Combine(options.TacitHome, "config.yaml");
-        if (!File.Exists(path))
-            throw new TacitException(TacitError.NotInitialized, $"No config at {path}. Run `tacit init` first.");
+        var path = PathOf(options.TacitHome);
         var reader = new Reader();
-        var memory = reader.Mapping(Parse(File.ReadAllText(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)), path), "", "memory");
+        var memory = reader.Mapping(Parse(Text(path), path), "", "memory");
         var configured = reader.Text(memory, "memory", "path");
         return reader.Problems.Count == 0 ? Expand(configured, options, "memory")
             : throw new TacitException(TacitError.ConfigInvalid, $"{path} has problems:\n" + string.Join('\n', reader.Problems.Select(problem => "- " + problem)));
@@ -66,9 +74,8 @@ internal static class SettingsLoader
         reader.OnlyKnown(root, "", "server", "machine", "memory", "raw", "sync", "clients", "models", "retrieval");
 
         var server = reader.Mapping(root, "", "server");
-        reader.OnlyKnown(server, "server", "port", "host", "allowedHosts");
+        reader.OnlyKnown(server, "server", "port", "allowedHosts");
         var port = reader.Integer(server, "server", "port", DefaultPort, 1, 65535);
-        var host = ReadHost(reader, server);
         var allowedHosts = ReadAllowedHosts(reader, server);
 
         var machineMap = reader.Mapping(root, "", "machine");
@@ -88,33 +95,33 @@ internal static class SettingsLoader
         var raw = reader.Mapping(root, "", "raw");
         reader.OnlyKnown(raw, "raw", "path", "scanMinutes", "idleMinutes");
         var rawPath = Expand(reader.Text(raw, "raw", "path"), options, "raw");
-        var scanMinutes = reader.Integer(raw, "raw", "scanMinutes", 60, 0, 1440);
-        var idleMinutes = reader.Integer(raw, "raw", "idleMinutes", 5, 1, 1440);
+        var scanMinutes = reader.Integer(raw, "raw", "scanMinutes", DefaultScanMinutes, 0, 1440);
+        var idleMinutes = reader.Integer(raw, "raw", "idleMinutes", DefaultIdleMinutes, 1, 1440);
 
         var sync = reader.Mapping(root, "", "sync");
         reader.OnlyKnown(sync, "sync", "pullMinutes");
-        var pullMinutes = reader.Integer(sync, "sync", "pullMinutes", 30, 0, 1440);
+        var pullMinutes = reader.Integer(sync, "sync", "pullMinutes", DefaultPullMinutes, 0, 1440);
 
         var clients = ReadClients(reader, root, options);
 
-        var models = reader.Mapping(root, "", "models", required: true);
+        var models = reader.Mapping(root, "", "models");
         reader.OnlyKnown(models, "models", "embedding", "decision");
-        var embedding = ReadModel(reader, models, "embedding", EmbeddingKeyVariable, options.Secrets);
-        var decision = ReadModel(reader, models, "decision", DecisionKeyVariable, options.Secrets);
+        var embedding = ReadModel(reader, models, "embedding", EmbeddingKeyVariable, options.Secrets, withProvider: false);
+        var decision = ReadModel(reader, models, "decision", DecisionKeyVariable, options.Secrets, withProvider: true);
 
         var retrieval = reader.Mapping(root, "", "retrieval");
         reader.OnlyKnown(retrieval, "retrieval", "topK", "abstainThreshold");
-        var topK = reader.Integer(retrieval, "retrieval", "topK", 5, 1, 16);
+        var topK = reader.Integer(retrieval, "retrieval", "topK", DefaultTopK, 1, 16);
         var abstain = reader.Probability(retrieval, "retrieval", "abstainThreshold", MemorySearch.DefaultAbstain);
 
-        if (reader.Problems.Count > 0 || embedding is null || decision is null)
+        if (reader.Problems.Count > 0)
             throw new TacitException(TacitError.ConfigInvalid, $"{path} has problems:\n" + string.Join('\n', reader.Problems.Select(problem => "- " + problem)));
 
         return new TacitSettings
         {
             TacitHome = options.TacitHome,
+            ConfigHash = ContentHash.Of(text),
             Port = port,
-            ExtraAddress = host,
             AllowedHosts = allowedHosts,
             Machine = machine,
             MemoryPath = memoryPath,
@@ -130,7 +137,8 @@ internal static class SettingsLoader
         };
     }
 
-    private static string Expand(string? configured, TacitOptions options, string fallback) =>
+    /// <summary>A repository folder: the configured path, or the default under TACIT_HOME.</summary>
+    public static string Expand(string? configured, TacitOptions options, string fallback) =>
         configured is null ? Path.Combine(options.TacitHome, fallback) : HomePaths.Expand(configured, options.UserHome);
 
     private static IReadOnlyList<ClientSettings> ReadClients(Reader reader, YamlMappingNode root, TacitOptions options)
@@ -183,19 +191,26 @@ internal static class SettingsLoader
     private static string? FormatOf(string name) =>
         name == "agy" ? SessionFormats.Antigravity : StandardClients.FirstOrDefault(standard => standard == name);
 
-    private static ModelConfig? ReadModel(Reader reader, YamlMappingNode? models, string key, string variable, IReadOnlyDictionary<string, string> secrets)
+    // A model left out is not configured; one that is written needs both its url and its model.
+    private static ModelConfig? ReadModel(
+        Reader reader, YamlMappingNode? models, string key, string variable, IReadOnlyDictionary<string, string> secrets, bool withProvider)
     {
         var path = "models." + key;
-        var map = reader.Mapping(models, "models", key, required: true);
+        var map = reader.Mapping(models, "models", key);
         if (map is null)
             return null;
-        reader.OnlyKnown(map, path, "provider", "url", "model", "apiKey");
-        var providerText = reader.Text(map, path, "provider");
+        if (withProvider)
+            reader.OnlyKnown(map, path, "provider", "url", "model", "apiKey");
+        else
+            reader.OnlyKnown(map, path, "url", "model", "apiKey");
         var provider = ModelProvider.Generic;
-        if (string.Equals(providerText, "cloudflare", StringComparison.OrdinalIgnoreCase))
-            provider = ModelProvider.Cloudflare;
-        else if (providerText is not null)
-            reader.Error(path + ".provider", $"\"{providerText}\" is not a provider: leave it out, or use cloudflare.");
+        if (withProvider && reader.Text(map, path, "provider") is { } providerText)
+        {
+            if (string.Equals(providerText, "cloudflare", StringComparison.OrdinalIgnoreCase))
+                provider = ModelProvider.Cloudflare;
+            else
+                reader.Error(path + ".provider", $"\"{providerText}\" is not a provider: leave it out, or use cloudflare.");
+        }
         var url = reader.Url(map, path, "url");
         var model = reader.Text(map, path, "model", required: true);
         var configured = reader.Text(map, path, "apiKey");
@@ -203,19 +218,6 @@ internal static class SettingsLoader
             ? new SecretValue(fromEnvironment.Trim(), SecretSource.Environment)
             : configured is null ? null : new SecretValue(configured, SecretSource.ConfigFile);
         return url is null || model is null ? null : new ModelConfig(url, model, apiKey, provider);
-    }
-
-    private static IPAddress? ReadHost(Reader reader, YamlMappingNode? server)
-    {
-        var text = reader.Text(server, "server", "host");
-        if (text is null)
-            return null;
-        // IPAddress.TryParse also takes shorthand such as "127.1"; only a literal that prints back the same is an address.
-        if (IPAddress.TryParse(text, out var address) && text.IndexOfAny(['%', '[']) < 0
-            && (address.AddressFamily == AddressFamily.InterNetworkV6 ? text.Contains(':', StringComparison.Ordinal) : address.ToString() == text))
-            return address.Equals(IPAddress.Loopback) ? null : address;
-        reader.Error("server.host", $"\"{text}\" is not an IP address.");
-        return null;
     }
 
     private static IReadOnlyList<string> ReadAllowedHosts(Reader reader, YamlMappingNode? server)

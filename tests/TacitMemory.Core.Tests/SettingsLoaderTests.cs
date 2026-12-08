@@ -39,7 +39,6 @@ public sealed class SettingsLoaderTests
         var settings = Read(Models);
 
         Assert.Equal(18888, settings.Port);
-        Assert.Null(settings.ExtraAddress);
         Assert.Empty(settings.AllowedHosts);
         Assert.Equal("dev-box", settings.Machine.Name);
         Assert.Equal(At(".tacit/memory"), settings.MemoryPath);
@@ -48,18 +47,32 @@ public sealed class SettingsLoaderTests
         Assert.Equal((5, 0.80), (settings.TopK, settings.AbstainThreshold));
         Assert.Empty(settings.Clients);
         Assert.Equal(At(".tacit/cache/index.db"), settings.IndexPath);
-        Assert.Null(settings.Embedding.ApiKey);
+        Assert.Null(settings.Embedding!.ApiKey);
     }
 
     [Fact]
-    public void Missing_models_are_named()
+    public void Models_may_be_left_out_but_a_written_one_needs_url_and_model()
     {
-        var message = Problems("server:\n  port: 18990\n");
+        var none = Read("");
+        Assert.Null(none.Embedding);
+        Assert.Null(none.Decision);
 
-        Assert.Contains("models: Required.", message, StringComparison.Ordinal);
+        var one = Read("models:\n  embedding:\n    url: http://localhost:9000/v1\n    model: bge-m3\n");
+        Assert.NotNull(one.Embedding);
+        Assert.Null(one.Decision);
 
-        var one = Problems("models:\n  embedding:\n    url: http://localhost:9000/v1\n    model: bge-m3\n");
-        Assert.Contains("models.decision: Required.", one, StringComparison.Ordinal);
+        var half = Problems("models:\n  embedding:\n    url: http://localhost:9000/v1\n");
+        Assert.Contains("models.embedding.model: Required.", half, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Only_the_decision_model_has_a_provider()
+    {
+        var cloudflare = Read("models:\n  decision:\n    provider: cloudflare\n    url: http://localhost:9001/v1\n    model: clef\n");
+        Assert.Equal(ModelProvider.Cloudflare, cloudflare.Decision!.Provider);
+
+        var embedding = Problems("models:\n  embedding:\n    provider: cloudflare\n    url: http://localhost:9000/v1\n    model: bge-m3\n");
+        Assert.Contains("models.embedding.provider: Unknown key.", embedding, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -115,30 +128,27 @@ public sealed class SettingsLoaderTests
     {
         var settings = Read(Models, new Dictionary<string, string> { [SettingsLoader.DecisionKeyVariable] = "env-decision-key" });
 
-        Assert.Equal("env-decision-key", settings.Decision.ApiKey!.Value);
+        Assert.Equal("env-decision-key", settings.Decision!.ApiKey!.Value);
         Assert.Equal(SecretSource.Environment, settings.Decision.ApiKey.Source);
         Assert.DoesNotContain("env-decision-key", settings.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("plain-decision-key", settings.ToString(), StringComparison.Ordinal);
-        Assert.Equal("plain-decision-key", Read(Models).Decision.ApiKey!.Value);
+        Assert.Equal("plain-decision-key", Read(Models).Decision!.ApiKey!.Value);
     }
 
     [Fact]
     public void Bad_values_are_all_reported_together()
     {
-        var message = Problems(Models + "\nserver:\n  port: 70000\n  host: 127.1\nmachine:\n  name: Dev Box\nretrieval:\n  abstainThreshold: 2\n");
+        var message = Problems(Models + "\nserver:\n  port: 70000\nmachine:\n  name: Dev Box\nretrieval:\n  abstainThreshold: 2\n");
 
         Assert.Contains("server.port", message, StringComparison.Ordinal);
-        Assert.Contains("server.host", message, StringComparison.Ordinal);
         Assert.Contains("machine.name", message, StringComparison.Ordinal);
         Assert.Contains("retrieval.abstainThreshold", message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Only_127_0_0_1_is_the_default_address()
+    public void Server_host_is_gone()
     {
-        Assert.Null(Read(Models + "\nserver:\n  host: 127.0.0.1\n").ExtraAddress);
-        Assert.Equal("127.0.0.2", Read(Models + "\nserver:\n  host: 127.0.0.2\n").ExtraAddress!.ToString());
-        Assert.Contains("server.host", Problems(Models + "\nserver:\n  host: \"[::1]\"\n"), StringComparison.Ordinal);
+        Assert.Contains("server.host: Unknown key.", Problems(Models + "\nserver:\n  host: 127.0.0.1\n"), StringComparison.Ordinal);
     }
 
     [Fact]
