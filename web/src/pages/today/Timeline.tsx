@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { ClientIcon } from "../../components/client-icons";
@@ -45,47 +46,69 @@ export function Timeline({
           vectorEffect="non-scaling-stroke"
         />
       </svg>
-      {entries.map((entry, i) => (
-        <li key={keyOf(entry, i)} className="pen-enter relative flex gap-3.5 pb-10 desk:gap-4.5">
-          <span className="w-14 flex-none pt-0.5 text-right text-sm text-ink-muted tabular-nums">
-            {entry.kind === "chat" ? text.periods[entry.group.period] : text.clock(entry.at)}
-          </span>
-          <span className="mt-0.5 grid size-4.5 flex-none place-items-center rounded-full bg-paper">
-            {entry.kind === "ask" ? (
-              <StarDoodle sway={!decided.has(candidateKey(entry.candidate))} />
-            ) : entry.kind === "note" ? (
-              <BlobDoodle />
-            ) : (
-              <BubblesDoodle />
-            )}
-          </span>
-          <div className="min-w-0 flex-1">
-            {entry.kind === "ask" ? (
-              <Ask
-                candidate={entry.candidate}
-                decided={decided.get(candidateKey(entry.candidate))}
-                busy={busy}
-                onReview={onReview}
-              />
-            ) : entry.kind === "note" ? (
-              <Note write={entry.write} />
-            ) : (
-              <Chat group={entry.group} />
-            )}
-          </div>
-        </li>
-      ))}
+      {/* Entries a filter takes away fade out of the flow at once, and the rest slide to their new places. */}
+      <AnimatePresence initial={false} mode="popLayout">
+        {keysOf(entries).map(([entry, key]) => (
+          <motion.li
+            key={key}
+            layout="position"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.16, ease: "easeOut" } }}
+            transition={{ type: "spring", duration: 0.42, bounce: 0.22 }}
+            className="relative flex gap-3.5 pb-10 desk:gap-4.5"
+          >
+            <span className="w-14 flex-none pt-0.5 text-right text-sm text-ink-muted tabular-nums">
+              {entry.kind === "chat" ? text.periods[entry.group.period] : text.clock(entry.at)}
+            </span>
+            <span className="mt-0.5 grid size-4.5 flex-none place-items-center rounded-full bg-paper">
+              {entry.kind === "ask" ? (
+                <StarDoodle sway={!decided.has(candidateKey(entry.candidate))} />
+              ) : entry.kind === "note" ? (
+                <BlobDoodle />
+              ) : (
+                <BubblesDoodle />
+              )}
+            </span>
+            <div className="min-w-0 flex-1">
+              {entry.kind === "ask" ? (
+                <Ask
+                  candidate={entry.candidate}
+                  decided={decided.get(candidateKey(entry.candidate))}
+                  busy={busy}
+                  onReview={onReview}
+                />
+              ) : entry.kind === "note" ? (
+                <Note write={entry.write} />
+              ) : (
+                <Chat group={entry.group} />
+              )}
+            </div>
+          </motion.li>
+        ))}
+      </AnimatePresence>
     </ol>
   );
 }
 
-// Two writes can share their second, kind and target, so a write's key also carries its place in the list.
-function keyOf(entry: Entry, index: number): string {
+// Two writes can share their second, kind and target, so such a write's key also counts the ones before it. The count,
+// unlike a place in the list, stays the same when a filter takes other kinds away, so an entry keeps its key and moves.
+function keysOf(entries: readonly Entry[]): [Entry, string][] {
+  const seen = new Map<string, number>();
+  return entries.map((entry) => {
+    const key = keyOf(entry);
+    const repeat = seen.get(key) ?? 0;
+    seen.set(key, repeat + 1);
+    return [entry, `${key}:${repeat}`];
+  });
+}
+
+function keyOf(entry: Entry): string {
   switch (entry.kind) {
     case "ask":
       return `ask:${candidateKey(entry.candidate)}`;
     case "note":
-      return `note:${entry.write.at}:${entry.write.kind}:${entry.write.target ?? ""}:${index}`;
+      return `note:${entry.write.at}:${entry.write.kind}:${entry.write.target ?? ""}`;
     case "chat":
       return `chat:${entry.group.period}:${entry.group.machine}`;
   }
