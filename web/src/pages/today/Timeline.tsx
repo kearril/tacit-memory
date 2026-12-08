@@ -12,6 +12,9 @@ import type { Verdict } from "./queries";
 
 const text = copy.today;
 
+// One spring for the entries and the pencil line, so the line reaches its new length as the entries settle.
+const settle = { type: "spring", duration: 0.42, bounce: 0.22 } as const;
+
 /** A candidate the person has just decided on; kept on the page after the list itself has moved on. */
 export interface Decided {
   readonly candidate: DayCandidate;
@@ -31,21 +34,24 @@ export function Timeline({
 }) {
   return (
     <ol className="relative m-0 list-none p-0">
-      {/* The pencil line the entries hang from. */}
-      <svg
+      {/* The pencil line the entries hang from; it grows and shrinks with them rather than jumping to the new length.
+          Motion animates the layout of HTML elements only, so a box around the drawing carries it. */}
+      <motion.div
+        layout
+        transition={settle}
         aria-hidden="true"
         className="absolute top-2.5 left-[69px] h-[calc(100%-20px)] w-1.5 desk:left-[83px]"
-        viewBox="0 0 6 100"
-        preserveAspectRatio="none"
       >
-        <path
-          className="stroke-pencil-soft"
-          d="M3 0C1.6 12 4.4 22 3 34 1.8 46 4.2 58 3 70 2 82 4 92 3 100"
-          fill="none"
-          strokeWidth={1.4}
-          vectorEffect="non-scaling-stroke"
-        />
-      </svg>
+        <svg className="block size-full" viewBox="0 0 6 100" preserveAspectRatio="none">
+          <path
+            className="stroke-pencil-soft"
+            d="M3 0C1.6 12 4.4 22 3 34 1.8 46 4.2 58 3 70 2 82 4 92 3 100"
+            fill="none"
+            strokeWidth={1.4}
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      </motion.div>
       {/* Entries a filter takes away fade out of the flow at once, and the rest slide to their new places. */}
       <AnimatePresence initial={false} mode="popLayout">
         {keysOf(entries).map(([entry, key]) => (
@@ -55,7 +61,7 @@ export function Timeline({
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.16, ease: "easeOut" } }}
-            transition={{ type: "spring", duration: 0.42, bounce: 0.22 }}
+            transition={settle}
             className="relative flex gap-3.5 pb-10 desk:gap-4.5"
           >
             <span className="w-14 flex-none pt-0.5 text-right text-sm text-ink-muted tabular-nums">
