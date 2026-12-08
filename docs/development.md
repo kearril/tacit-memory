@@ -57,15 +57,8 @@ flowchart LR
 - **文案**：界面上的所有文字（含 `aria-label`、`placeholder`、`title`）只写在 `src/copy/` 中，组件不写中文字面量；带数字或日期的句子写成函数。新增语言时只需按 `zh.ts` 的结构新增一份文案，并在 `copy/index.ts` 中选用。结构词（Must、Defaults 等）保留英文原样。
 - **样式**：配色、字体、手绘圆角、线宽等设计令牌集中在 `src/styles/index.css` 的 `@theme` 中，组件只引用令牌类名，不写死色值。手绘元素（纸片卡片、和纸胶带、波浪下划线、标签、对勾与划线、手绘图标）统一由 `src/components/pen.tsx` 与 `doodles.tsx` 提供，保持同一种笔触。会自己动的效果放在 `prefers-reduced-motion: no-preference` 内。
 - **字体**：标题用 Noto Serif SC，手写用 Long Cang，均通过 `@fontsource` 本地分片按需加载（构建时只保留 WOFF2）；正文使用系统中文字体。运行时不请求任何外部域名。
-- **开发实例**：`bun run dev` 必须通过 `TACIT_SERVICE_PORT` 指向一个使用独立 `TACIT_HOME` 的开发实例，没有默认端口，以免开发页面误连存放真实记忆的服务：
-
-  ```bash
-  export TACIT_HOME=$(mktemp -d)/home
-  tacit init                                    # 然后在 $TACIT_HOME/config.yaml 中设置 server.port: 18990，
-                                                # models.* 的 url / model 填任意占位值即可启动
-  tacit serve                                   # 另开终端
-  cd web && TACIT_SERVICE_PORT=18990 bun run dev
-  ```
+- **开发实例**：`bun run dev` 必须通过 `TACIT_SERVICE_PORT` 指向一个使用独立 `TACIT_HOME` 的开发实例，没有默认端口，以免开发页面误连存放真实记忆的服务。`just web-dev` 一步完成：构建 CLI，在 `.dev/home` 建一个不挂任何客户端、模型为占位值的实例并起在 18990，再把 Vite 起在 5199 并对局域网开放，Ctrl-C 同时停止两者；`just dev-reset` 清空这份数据。局域网或 MagicDNS 主机名写进仓库根目录未追踪的 `.env`（`TACIT_DEV_HOSTS=name1,name2`），IP 访问无需配置。
+- **测试**：`*.test.ts` 在 Node 中测纯逻辑；`*.test.tsx` 在 jsdom 中用 Testing Library 渲染组件、以 `user-event` 模拟操作，锁住交互行为。视觉与动效仍靠浏览器目视验收。
 
 ## 2. 测试接缝与常用命令
 
