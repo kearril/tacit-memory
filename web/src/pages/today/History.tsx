@@ -15,12 +15,13 @@ const shades = ["", "bg-forest-wash", "bg-forest-mist", "bg-forest/70", "bg-fore
 // Each square is drawn a little differently: three hand-cut corner sets, turned slightly.
 const corners = ["rounded-[3px_4px_2px_4px]", "rounded-[4px_2px_4px_3px]", "rounded-[2px_4px_3px_2px]"] as const;
 const turns = ["-rotate-3", "rotate-2", "-rotate-1", "rotate-3", "rotate-1", "-rotate-2"] as const;
-// Near either edge the hint hangs from that edge's side of the square, so it stays inside the column.
+// A hint is about as wide as twelve columns, so over the first and last six it hangs from that edge's side of the
+// square instead of its middle, to stay inside the column.
 const hintAlign = ["", "-translate-x-1/2", "-translate-x-full"] as const;
 
-/** The square under the pointer: what its hint says and where it hangs. */
+/** The square under the pointer and where its hint hangs; the words are read afresh, as the counts may still arrive. */
 interface Hint {
-  readonly words: string;
+  readonly key: string;
   readonly left: number;
   readonly top: number;
   readonly align: 0 | 1 | 2;
@@ -62,11 +63,10 @@ export function History({
         {/* A pointer's shortcut to any day: kept out of the tab order and from screen readers, which have the list. */}
         <div
           aria-hidden="true"
-          onMouseLeave={() => setHint(null)}
+          onPointerLeave={() => setHint(null)}
           className="relative mb-7 grid grid-flow-col grid-cols-[repeat(18,minmax(0,1fr))] grid-rows-[repeat(7,9px)] gap-[3px]"
         >
           {cells.map((key, i) => {
-            const words = text.sessionsLabel(dayLabel(key, today), counts.get(key) ?? 0);
             const column = Math.floor(i / 7);
             const shade = shadeOf(counts.get(key) ?? 0);
             const look = shade === 0 ? "border-[1.2px] border-pencil-soft" : shades[shade];
@@ -77,11 +77,15 @@ export function History({
                 key={key}
                 to={to(key)}
                 tabIndex={-1}
-                onMouseEnter={(event) => {
+                onPointerEnter={(event) => {
+                  // A tap would leave the hint behind on the next page: only a mouse ever leaves a square.
+                  if (event.pointerType !== "mouse") {
+                    return;
+                  }
                   const cell = event.currentTarget;
-                  const align = column < 4 ? 0 : column > 13 ? 2 : 1;
+                  const align = column < 6 ? 0 : column > 11 ? 2 : 1;
                   const left = cell.offsetLeft + [0, cell.offsetWidth / 2, cell.offsetWidth][align];
-                  setHint({ words, left, top: cell.offsetTop, align });
+                  setHint({ key, left, top: cell.offsetTop, align });
                 }}
                 className={`block ${corners[i % 3]} ${turns[i % 6]} ${look} ${marked} hover:outline-[1.4px] hover:outline-offset-1 hover:outline-ink-muted hover:outline-solid`}
               />
@@ -92,7 +96,7 @@ export function History({
               className={`-mt-2 -translate-y-full ${hintAlign[hint.align]}`}
               style={{ left: hint.left, top: hint.top }}
             >
-              {hint.words}
+              {text.sessionsLabel(dayLabel(hint.key, today), counts.get(hint.key) ?? 0)}
             </PaperHint>
           )}
         </div>
