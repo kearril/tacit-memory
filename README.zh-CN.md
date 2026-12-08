@@ -15,6 +15,8 @@
   </p>
 </div>
 
+# V2版本正在重做，开发进度可看V2分支
+
 ![TacitMemory 仪表盘](docs/images/dashboard.png)
 
 ## 为什么做 TacitMemory

@@ -15,6 +15,8 @@
   </p>
 </div>
 
+The V2 version is being redone, and the development progress can be found on the V2 branch.
+
 ![TacitMemory Dashboard](docs/images/dashboard.png)
 
 ## Why TacitMemory
