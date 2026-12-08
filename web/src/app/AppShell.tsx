@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useMatch } from "react-router";
 import { BrandDoodle, GearDoodle, MoonDoodle, NotebookDoodle, SearchDoodle, SunDoodle } from "../components/doodles";
+import { PaperHint } from "../components/pen";
 import { copy } from "../copy";
 import { isDaytime } from "../lib/daytime";
 import { dayPath, paths } from "../lib/routes";
@@ -105,12 +106,12 @@ export function AppShell() {
               onBlur={(event) => setSearchOpen(event.currentTarget.value !== "")}
               className="w-full min-w-0 border-0 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-muted desk:w-56"
             />
-            <kbd
-              title={copy.search.shortcutHint}
-              className="hidden rounded-sketch border-pen border-pencil-soft px-1.5 font-sans text-xs desk:inline"
-            >
-              /
-            </kbd>
+            <span className="group relative hidden desk:inline">
+              <kbd className="rounded-sketch border-pen border-pencil-soft px-1.5 font-sans text-xs">/</kbd>
+              <PaperHint className="top-full right-0 mt-2 hidden group-hover:block">
+                {copy.search.shortcutHint}
+              </PaperHint>
+            </span>
           </label>
         </search>
       </header>

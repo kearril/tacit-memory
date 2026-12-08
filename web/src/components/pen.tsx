@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
 
 // The pieces of the notebook that hold content, drawn with the one pen. Every page builds from these and the
 // doodles; none of them carries words of its own.
@@ -98,14 +98,15 @@ type SketchButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { readonly va
 
 /** A button with uneven hand-drawn corners; the primary one carries an offset marker shadow. */
 export function SketchButton({ variant = "primary", className = "", type = "button", ...rest }: SketchButtonProps) {
+  // Lifted a little off the paper under the pointer, pressed flat into it on a click.
   const look =
     variant === "primary"
-      ? "border-forest-deep bg-forest text-ink-on-forest shadow-[2px_3px_0_var(--color-forest-deep)]"
-      : "border-ink-muted bg-sheet text-ink";
+      ? "border-forest-deep bg-forest text-ink-on-forest shadow-[2px_3px_0_var(--color-forest-deep)] enabled:hover:shadow-[3px_4px_0_var(--color-forest-deep)]"
+      : "border-ink-muted bg-sheet text-ink enabled:hover:shadow-[2px_3px_0_var(--color-pencil)]";
   return (
     <button
       type={type}
-      className={`min-h-11 cursor-pointer rounded-sketch border-pen px-5 text-[15px] transition-transform active:scale-[0.97] motion-reduce:transition-none ${look} ${className}`}
+      className={`min-h-11 cursor-pointer rounded-sketch border-pen px-5 text-[15px] transition-[translate,box-shadow] duration-150 ease-out enabled:hover:-translate-x-px enabled:hover:-translate-y-px enabled:active:translate-x-0.5 enabled:active:translate-y-0.5 enabled:active:shadow-none disabled:cursor-default disabled:opacity-60 motion-reduce:transition-none ${look} ${className}`}
       {...rest}
     />
   );
@@ -149,5 +150,26 @@ export function EmptyState({
       <p className="m-0 font-hand text-3xl text-ink-soft">{message}</p>
       {action}
     </div>
+  );
+}
+
+/** A small note on paper, standing in for the browser's own tooltip. Place it inside a positioned element. */
+export function PaperHint({
+  className = "",
+  style,
+  children,
+}: {
+  readonly className?: string;
+  readonly style?: CSSProperties;
+  readonly children: string;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      style={style}
+      className={`pen-hint pointer-events-none absolute z-10 rounded-sketch border-pen border-pencil bg-sheet px-2.5 py-1 text-[13px] whitespace-nowrap text-ink shadow-[1px_2px_0_var(--color-pencil-soft)] ${className}`}
+    >
+      {children}
+    </span>
   );
 }

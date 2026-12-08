@@ -99,6 +99,20 @@
   }
 }
 
+/* A hint on paper: a small note that appears beside the pointer. It animates scale, not translate, which positions it. */
+.pen-hint {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-hint 0.12s ease-out both;
+  }
+}
+
+@keyframes pen-hint {
+  from {
+    opacity: 0;
+    scale: 0.94;
+  }
+}
+
 @keyframes pen-sway {
   50% {
     transform: rotate(-8deg) scale(1.06);

@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { Link } from "react-router";
+import { PaperHint } from "../../components/pen";
 import { copy } from "../../copy";
 import { dayPath, paths } from "../../lib/routes";
 import { dayOf, daysBetween, shadeOf, shiftKey } from "../../lib/today";
@@ -13,6 +15,16 @@ const shades = ["", "bg-forest-wash", "bg-forest-mist", "bg-forest/70", "bg-fore
 // Each square is drawn a little differently: three hand-cut corner sets, turned slightly.
 const corners = ["rounded-[3px_4px_2px_4px]", "rounded-[4px_2px_4px_3px]", "rounded-[2px_4px_3px_2px]"] as const;
 const turns = ["-rotate-3", "rotate-2", "-rotate-1", "rotate-3", "rotate-1", "-rotate-2"] as const;
+// Near either edge the hint hangs from that edge's side of the square, so it stays inside the column.
+const hintAlign = ["", "-translate-x-1/2", "-translate-x-full"] as const;
+
+/** The square under the pointer: what its hint says and where it hangs. */
+interface Hint {
+  readonly words: string;
+  readonly left: number;
+  readonly top: number;
+  readonly align: 0 | 1 | 2;
+}
 
 function dayLabel(key: string, today: string): string {
   const distance = daysBetween(key, today);
@@ -41,6 +53,7 @@ export function History({
   const cells = Array.from({ length: HISTORY_DAYS }, (_, i) => shiftKey(today, i + 1 - HISTORY_DAYS));
   const listed = Array.from({ length: LISTED_DAYS }, (_, i) => shiftKey(today, -i));
   const to = (key: string) => (key === today ? paths.today : dayPath(key));
+  const [hint, setHint] = useState<Hint | null>(null);
 
   return (
     <nav aria-label={text.days}>
@@ -49,9 +62,12 @@ export function History({
         {/* A pointer's shortcut to any day: kept out of the tab order and from screen readers, which have the list. */}
         <div
           aria-hidden="true"
-          className="mb-7 grid grid-flow-col grid-cols-[repeat(18,minmax(0,1fr))] grid-rows-[repeat(7,9px)] gap-[3px]"
+          onMouseLeave={() => setHint(null)}
+          className="relative mb-7 grid grid-flow-col grid-cols-[repeat(18,minmax(0,1fr))] grid-rows-[repeat(7,9px)] gap-[3px]"
         >
           {cells.map((key, i) => {
+            const words = text.sessionsLabel(dayLabel(key, today), counts.get(key) ?? 0);
+            const column = Math.floor(i / 7);
             const shade = shadeOf(counts.get(key) ?? 0);
             const look = shade === 0 ? "border-[1.2px] border-pencil-soft" : shades[shade];
             const marked =
@@ -61,11 +77,24 @@ export function History({
                 key={key}
                 to={to(key)}
                 tabIndex={-1}
-                title={text.sessionsLabel(dayLabel(key, today), counts.get(key) ?? 0)}
+                onMouseEnter={(event) => {
+                  const cell = event.currentTarget;
+                  const align = column < 4 ? 0 : column > 13 ? 2 : 1;
+                  const left = cell.offsetLeft + [0, cell.offsetWidth / 2, cell.offsetWidth][align];
+                  setHint({ words, left, top: cell.offsetTop, align });
+                }}
                 className={`block ${corners[i % 3]} ${turns[i % 6]} ${look} ${marked} hover:outline-[1.4px] hover:outline-offset-1 hover:outline-ink-muted hover:outline-solid`}
               />
             );
           })}
+          {hint && (
+            <PaperHint
+              className={`-mt-2 -translate-y-full ${hintAlign[hint.align]}`}
+              style={{ left: hint.left, top: hint.top }}
+            >
+              {hint.words}
+            </PaperHint>
+          )}
         </div>
       </div>
       <ul className="m-0 flex list-none gap-1.5 overflow-x-auto p-0 pb-1 desk:flex-col desk:gap-0.5 desk:overflow-visible">
