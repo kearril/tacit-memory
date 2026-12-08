@@ -11,6 +11,7 @@ type ServiceLogDay = components["schemas"]["ServiceLogDay"];
 function testStatus(overrides: Partial<TacitStatus> = {}): TacitStatus {
   return {
     version: "2.0.0",
+    files: { home: "/home/me/.tacit", config: "/home/me/.tacit/config.yaml", logs: "/home/me/.tacit/logs" },
     machine: "workstation",
     description: null,
     repos: [],

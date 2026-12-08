@@ -24,13 +24,9 @@ internal sealed record ApiKeyState(SecretSource? Source, string Variable);
 /// <summary>A model; null <see cref="Url"/> and <see cref="Model"/> when it is not configured.</summary>
 internal sealed record ModelSetting(string? Url, string? Model, ModelProvider Provider, ApiKeyState ApiKey);
 
-/// <summary>Where the service keeps its files on this machine: TACIT_HOME, config.yaml in it, and the service log folder.</summary>
-internal sealed record SettingsFiles(string Home, string Config, string Logs);
-
 internal sealed record SettingsDocument(
     string Hash,
     bool RestartNeeded,
-    SettingsFiles Files,
     Setting<int> Port,
     Setting<IReadOnlyList<string>> AllowedHosts,
     Setting<string> MachineName,
@@ -79,7 +75,8 @@ internal sealed record SettingsSaved(string Hash, bool RestartNeeded);
 /// use once saved: the environment's, else the one config.yaml holds.
 /// </summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record ModelDraft(ModelRole Role, string Url, string Model, ModelProvider Provider = ModelProvider.Generic, string? ApiKey = null);
+internal sealed record ModelDraft(
+    ModelRole Role, string Url, string Model, ModelProvider Provider = ModelProvider.Generic, string? ApiKey = null, bool ClearApiKey = false);
 
 /// <summary>
 /// config.yaml as settings: read with defaults and sources, and changed by rewriting the whole file with only what
@@ -99,7 +96,6 @@ internal static class SettingsEditor
         return new SettingsDocument(
             ContentHash.Of(text),
             restartNeeded,
-            new SettingsFiles(options.TacitHome, path, Logging.ServiceLogFiles.DirectoryOf(options.TacitHome)),
             Fixed(settings.Port, SettingsLoader.DefaultPort, file.Port),
             new Setting<IReadOnlyList<string>>(settings.AllowedHosts, [], SourceOf(file.AllowedHosts), Editable: true),
             Fixed(settings.Machine.Name, MachineName.FromHost(options.HostName), file.MachineName),
@@ -155,7 +151,7 @@ internal static class SettingsEditor
         var key = SettingsLoader.KeyFromEnvironment(options, variable)
             ? new SecretValue(options.Secrets[variable].Trim(), SecretSource.Environment)
             : Blank(draft.ApiKey) is { } typed ? new SecretValue(typed, SecretSource.ConfigFile)
-            : saved is null ? null : new SecretValue(saved, SecretSource.ConfigFile);
+            : saved is null || draft.ClearApiKey ? null : new SecretValue(saved, SecretSource.ConfigFile);
         var config = new ModelConfig(url, model, key, draft.Provider);
         return draft.Role == ModelRole.Embedding ? settings with { Embedding = config } : settings with { Decision = config };
     }

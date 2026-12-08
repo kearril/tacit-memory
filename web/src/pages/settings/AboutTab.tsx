@@ -1,9 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, call } from "../../api/client";
 import { useStatus } from "../../api/queries";
-import type { components } from "../../api/schema";
-import { CopyDoodle, LinkDoodle, SpinnerDoodle, TickDoodle, WaveDoodle } from "../../components/doodles";
+import { CopyDoodle, LinkDoodle, SpinnerDoodle, TickDoodle, WarningDoodle, WaveDoodle } from "../../components/doodles";
 import { PaperCard, PathText, SketchButton } from "../../components/pen";
 import { copy } from "../../copy";
 import { copyText } from "../../lib/clipboard";
@@ -11,8 +10,6 @@ import { PROJECT_URL } from "../../lib/routes";
 import { isNewer } from "../../lib/today";
 
 const text = copy.settings.about;
-
-type SettingsFiles = components["schemas"]["SettingsFiles"];
 
 function UpdateCheck({ version }: { readonly version: string }) {
   const queries = useQueryClient();
@@ -56,30 +53,39 @@ function UpdateCheck({ version }: { readonly version: string }) {
 }
 
 function PathLine({ label, path }: { readonly label: string; readonly path: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"no" | "yes" | "refused">("no");
+  useEffect(() => {
+    if (copied === "no") {
+      return;
+    }
+    const timer = setTimeout(() => setCopied("no"), copied === "yes" ? 1400 : 4000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
   return (
     <li className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-paper motion-reduce:transition-none">
       <span className="w-18 flex-none text-sm text-ink-soft">{label}</span>
       <PathText path={path} className="flex-1" />
       <button
         type="button"
-        aria-label={copied ? text.copied : text.copy(label)}
+        aria-label={{ no: text.copy(label), yes: text.copied, refused: text.copyFailed }[copied]}
+        title={copied === "refused" ? text.copyFailed : undefined}
         onClick={() =>
-          void copyText(path).then(() => {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1400);
-          })
+          void copyText(path).then(
+            () => setCopied("yes"),
+            () => setCopied("refused"),
+          )
         }
         className="grid size-8 flex-none cursor-pointer place-items-center rounded-full text-ink-muted hover:bg-forest-wash"
       >
-        {copied ? <TickDoodle drawn size={16} /> : <CopyDoodle />}
+        {{ no: <CopyDoodle />, yes: <TickDoodle drawn size={16} />, refused: <WarningDoodle size={16} /> }[copied]}
       </button>
     </li>
   );
 }
 
 /** What is running and where its files are. */
-export function AboutTab({ files }: { readonly files: SettingsFiles | null }) {
+export function AboutTab() {
   const status = useStatus().data;
   return (
     <div className="pen-enter mt-10 grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-7">
@@ -100,13 +106,13 @@ export function AboutTab({ files }: { readonly files: SettingsFiles | null }) {
           {text.project}
         </a>
       </PaperCard>
-      {files && (
+      {status && (
         <PaperCard tape="right">
           <h2 className="m-0 mb-3 font-serif text-[17px] font-semibold">{text.files}</h2>
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
-            <PathLine label={text.home} path={files.home} />
-            <PathLine label={text.config} path={files.config} />
-            <PathLine label={text.logs} path={files.logs} />
+            <PathLine label={text.home} path={status.files.home} />
+            <PathLine label={text.config} path={status.files.config} />
+            <PathLine label={text.logs} path={status.files.logs} />
           </ul>
         </PaperCard>
       )}

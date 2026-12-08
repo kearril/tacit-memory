@@ -265,6 +265,7 @@ export const zh = {
       pick: "挑一个客户端",
       custom: "自定义",
       added: "已添加",
+      presetAdded: (label: string) => `${label}（已添加）`,
       contextFile: "上下文文件",
       sessionsDir: "会话目录",
       sessionsDirHint: "不存档会话就留空",
@@ -362,6 +363,7 @@ export const zh = {
       logs: "日志",
       copy: (what: string) => `复制${what}路径`,
       copied: "已复制",
+      copyFailed: "浏览器没让复制，请手动选中路径",
     },
   },
 

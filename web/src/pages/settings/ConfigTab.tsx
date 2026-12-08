@@ -171,6 +171,7 @@ function HostsField({
             placeholder={text.host.hostHint}
             spellCheck={false}
             aria-invalid={typedProblem ? true : undefined}
+            aria-describedby={(typedProblem ?? problem) ? "settings-hosts-problem" : undefined}
             onChange={(event) => setTyped(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
@@ -293,6 +294,7 @@ function MinutesRow({
                   inputMode="numeric"
                   aria-label={text.capture.minutesOf(label)}
                   aria-invalid={problem ? true : undefined}
+                  aria-describedby={problem ? `settings-${field}-problem` : undefined}
                   onChange={(event) => set(event.currentTarget.value)}
                   className={`${fieldLook(Boolean(problem))} min-h-9 w-16 text-center`}
                 />

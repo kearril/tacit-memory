@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, call } from "./client";
 
-// Queries more than one page reads.
+// Queries about the service as a whole, read across the interface.
 
 /** The service's health: repositories, models, clients and whether saved settings wait for a restart. */
 export function useStatus() {

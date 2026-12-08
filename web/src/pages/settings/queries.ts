@@ -89,15 +89,17 @@ const RESTART_POLL_MS = 600;
 
 /**
  * Restarts the service and watches it come back: done when the status no longer waits for a restart, failed when it
- * names a problem (the service drops any older one when a restart is asked for), late when neither happens in time.
- * While the service is down the status cannot be read; those failures are part of the wait.
+ * names a problem (the service drops any older one when a restart is asked for), late when neither has happened in
+ * time, though the watch goes on. While the service is down the status cannot be read; those failures are part of the
+ * wait.
  */
 export function useRestart() {
   const queries = useQueryClient();
   const [state, setState] = useState<RestartState>({ kind: "idle" });
+  const waiting = state.kind !== "idle";
 
   useEffect(() => {
-    if (state.kind !== "restarting") {
+    if (!waiting) {
       return;
     }
     const started = Date.now();
@@ -122,7 +124,6 @@ export function useRestart() {
       }
       if (Date.now() - started > RESTART_LIMIT_MS) {
         setState({ kind: "late" });
-        return;
       }
       timer = setTimeout(() => void check(), RESTART_POLL_MS);
     };
@@ -131,12 +132,22 @@ export function useRestart() {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [state.kind, queries]);
+  }, [waiting, queries]);
 
   const ask = useMutation({
     mutationFn: () => call(api.POST("/api/restart")),
     onSuccess: () => setState({ kind: "restarting" }),
   });
+  const busy = waiting || ask.isPending;
 
-  return { state, restart: () => ask.mutate(), error: ask.error };
+  return {
+    state,
+    busy,
+    restart: () => {
+      if (!busy) {
+        ask.mutate();
+      }
+    },
+    error: ask.error,
+  };
 }

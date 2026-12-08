@@ -45,7 +45,7 @@ function Notice({
  */
 export function RestartNotice() {
   const status = useStatus().data;
-  const { state, restart, error } = useRestart();
+  const { state, busy, restart, error } = useRestart();
 
   let notice: { readonly key: string; readonly node: ReactNode } | null = null;
   if (state.kind === "restarting") {
@@ -69,7 +69,11 @@ export function RestartNotice() {
           icon={<WarningDoodle size={28} />}
           title={text.failed}
           detail={error ? text.refused(error.message) : copy.settings.serviceSaid(status.restartProblem)}
-          action={<SketchButton onClick={restart}>{text.again}</SketchButton>}
+          action={
+            <SketchButton disabled={busy} onClick={restart}>
+              {text.again}
+            </SketchButton>
+          }
         />
       ),
     };
@@ -82,7 +86,11 @@ export function RestartNotice() {
           icon={<RestartDoodle className="pen-sway text-amber" />}
           title={text.pending}
           detail={error ? text.refused(error.message) : text.pendingWhy}
-          action={<SketchButton onClick={restart}>{text.now}</SketchButton>}
+          action={
+            <SketchButton disabled={busy} onClick={restart}>
+              {text.now}
+            </SketchButton>
+          }
         />
       ),
     };

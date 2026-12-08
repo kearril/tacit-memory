@@ -158,7 +158,8 @@ test("a save made on an old read of config.yaml is refused, and the page keeps t
   await userEvent.click(within(saveNote()).getByRole("button", { name: text.save.save }));
   expect(await screen.findByText(text.save.changedElsewhere)).toBeTruthy();
 
-  service.settings = testDocument({ hash: "hash-3" });
+  // Meanwhile topK was changed elsewhere: reading again takes that in rather than saving the old value back.
+  service.settings = testDocument({ hash: "hash-3", topK: { value: 8, default: 5, source: "file", editable: true } });
   service.on.delete("PUT /api/settings");
   await userEvent.click(screen.getByRole("button", { name: text.save.reload }));
   await waitFor(() => expect(screen.queryByText(text.save.changedElsewhere)).toBeNull());
@@ -267,6 +268,7 @@ test("a model is tried as typed, before it is saved", async () => {
     model: "jev",
     provider: "generic",
     apiKey: null,
+    clearApiKey: false,
   });
   expect(service.sentTo("PUT", "/api/settings")).toHaveLength(0);
 
@@ -282,7 +284,7 @@ test("a client is added from a preset, or filled in by hand with a format only b
 
   await userEvent.click(screen.getByRole("button", { name: text.clients.add }));
   expect(
-    (screen.getByRole("button", { name: `Claude Code（${text.clients.added}）` }) as HTMLButtonElement).disabled,
+    (screen.getByRole("button", { name: text.clients.presetAdded("Claude Code") }) as HTMLButtonElement).disabled,
   ).toBe(true);
   expect(screen.getByRole("button", { name: text.clients.custom })).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Oh My Pi" }));
@@ -319,6 +321,24 @@ test("a client is added from a preset, or filled in by hand with a format only b
       ],
     },
   ]);
+});
+
+test("a client whose format the page cannot tell from its name is asked for one beside a sessions folder", async () => {
+  const service = fakeService();
+  open();
+  await loaded();
+
+  const codex = screen.getByRole("heading", { name: "Codex" }).closest("li")!;
+  await userEvent.click(within(codex).getByRole("button", { name: text.more }));
+  await userEvent.click(screen.getByRole("menuitem", { name: text.clients.edit }));
+  await userEvent.type(within(codex).getByRole("textbox", { name: text.clients.sessionsDir }), "~/.codex/sessions");
+  expect(within(codex).getByText(text.problems.format)).toBeTruthy();
+  await userEvent.selectOptions(within(codex).getByRole("combobox", { name: text.clients.format }), "claude");
+  await userEvent.click(within(saveNote()).getByRole("button", { name: text.save.save }));
+
+  expect(sentChanges(service)[0]).toMatchObject({
+    clients: [{ name: "claude" }, { name: "codex", sessionsDir: "~/.codex/sessions", format: "claude" }],
+  });
 });
 
 test("a client's marks tell whether its block is written and its sessions kept, and a removed one leaves on save", async () => {
@@ -397,7 +417,7 @@ test("the log shows only warnings and errors, newest first by day, and counts to
   expect(lines[1]).toContain("The decision model did not answer.");
   expect(screen.queryByText("Listening.")).toBeNull();
   expect(screen.queryByRole("region", { name: text.logs.day(new Date(2026, 11, 6)) })).toBeNull();
-  expect(screen.getByLabelText(text.warningsToday(2))).toBeTruthy();
+  expect(screen.getByText(text.warningsToday(2))).toBeTruthy();
   expect(within(today).getByRole("button", { name: text.logs.levels.error })).toBeTruthy();
 });
 
@@ -406,7 +426,7 @@ test("a quiet log says so, with no count on its tab", async () => {
   open("/settings/logs");
 
   expect(await screen.findByText(text.logs.quiet)).toBeTruthy();
-  expect(screen.queryByLabelText(text.warningsToday(0))).toBeNull();
+  expect(screen.queryByText(text.warningsToday(0))).toBeNull();
 });
 
 test("about shows the version, checks for a newer one, and copies where the files are", async () => {

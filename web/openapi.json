@@ -3254,6 +3254,10 @@
               "null",
               "string"
             ]
+          },
+          "clearApiKey": {
+            "type": "boolean",
+            "default": false
           }
         },
         "additionalProperties": false
@@ -4299,7 +4303,6 @@
         "required": [
           "hash",
           "restartNeeded",
-          "files",
           "port",
           "allowedHosts",
           "machineName",
@@ -4323,9 +4326,6 @@
           },
           "restartNeeded": {
             "type": "boolean"
-          },
-          "files": {
-            "$ref": "#/components/schemas/SettingsFiles"
           },
           "port": {
             "$ref": "#/components/schemas/SettingOfint"
@@ -4374,25 +4374,6 @@
             "items": {
               "$ref": "#/components/schemas/ClientPreset"
             }
-          }
-        }
-      },
-      "SettingsFiles": {
-        "required": [
-          "home",
-          "config",
-          "logs"
-        ],
-        "type": "object",
-        "properties": {
-          "home": {
-            "type": "string"
-          },
-          "config": {
-            "type": "string"
-          },
-          "logs": {
-            "type": "string"
           }
         }
       },
@@ -4510,9 +4491,29 @@
           "UpdateCheckUnrecognized"
         ]
       },
+      "TacitFiles": {
+        "required": [
+          "home",
+          "config",
+          "logs"
+        ],
+        "type": "object",
+        "properties": {
+          "home": {
+            "type": "string"
+          },
+          "config": {
+            "type": "string"
+          },
+          "logs": {
+            "type": "string"
+          }
+        }
+      },
       "TacitStatus": {
         "required": [
           "version",
+          "files",
           "machine",
           "description",
           "repos",
@@ -4529,6 +4530,9 @@
         "properties": {
           "version": {
             "type": "string"
+          },
+          "files": {
+            "$ref": "#/components/schemas/TacitFiles"
           },
           "machine": {
             "type": "string"

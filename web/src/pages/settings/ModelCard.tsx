@@ -170,6 +170,7 @@ function useModelTest(role: ModelRole, form: ModelForm, ready: boolean) {
     model: form.model.trim(),
     provider: form.provider,
     apiKey: form.key.kind === "replace" && form.key.value.trim() !== "" ? form.key.value.trim() : null,
+    clearApiKey: form.key.kind === "clear",
   };
   const current = probe.variables !== undefined && JSON.stringify(probe.variables) === JSON.stringify(draft);
   const result = current ? probe.data : undefined;
@@ -210,14 +211,17 @@ function useModelTest(role: ModelRole, form: ModelForm, ready: boolean) {
     );
   }
 
+  const canTest = ready && !(current && probe.isPending);
+  const test = () => probe.mutate(draft);
   return {
-    test: () => probe.mutate(draft),
+    test,
+    canTest,
     line: (
       <div className="flex min-h-10 flex-wrap items-center gap-3">
         <SketchButton
           variant="secondary"
-          disabled={!ready || (current && probe.isPending)}
-          onClick={() => probe.mutate(draft)}
+          disabled={!canTest}
+          onClick={test}
           className="flex min-h-9 items-center gap-2 px-3.5 text-sm"
         >
           <PulseDoodle className="text-forest" />
@@ -249,7 +253,7 @@ export function ModelCard({
   const urlProblem = problemAt(problems, `${role}.url`);
   const modelProblem = problemAt(problems, `${role}.model`);
   const filled = form.url.trim() !== "" && form.model.trim() !== "";
-  const { test, line } = useModelTest(role, form, filled && !urlProblem && !modelProblem);
+  const { test, canTest, line } = useModelTest(role, form, filled && !urlProblem && !modelProblem);
 
   return (
     <PaperCard tone={configured ? "plain" : "warn"} tape={role === "embedding" ? "left" : "right"}>
@@ -267,7 +271,7 @@ export function ModelCard({
                 label: text.test,
                 icon: <PulseDoodle className="text-forest" />,
                 onSelect: test,
-                disabled: !filled || Boolean(urlProblem || modelProblem),
+                disabled: !canTest,
               },
               {
                 label: text.clear,

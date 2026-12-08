@@ -2,7 +2,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import type { components } from "../../api/schema";
 import { ClientIcon, ClientSticker } from "../../components/client-icons";
-import { hasClientIcon } from "../../components/client-marks";
 import { fieldLook } from "../../components/field-look";
 import { FieldProblem, TextField } from "../../components/controls";
 import {
@@ -94,7 +93,7 @@ function ClientEditor({
   readonly onDone: () => void;
 }) {
   const at = (field: string) => problemAt(problems, `clients[${index}].${field}`);
-  const asksFormat = !client.nameFixed && client.sessionsDir.trim() !== "" && formatFor(client.name) === undefined;
+  const asksFormat = client.sessionsDir.trim() !== "" && formatFor(client.name) === undefined;
   const formatProblem = at("format");
   const fields = ["name", "contextFile", "sessionsDir", "format"].map(at);
   return (
@@ -194,13 +193,7 @@ function ClientCard({
       <Edge />
       <div className="flex items-center gap-3">
         <span className="-rotate-3">
-          {hasClientIcon(client.name.trim()) ? (
-            <ClientSticker client={client.name.trim()} size={22} />
-          ) : (
-            <span className="grid size-8.5 place-items-center rounded-sketch border-pen border-pencil bg-sheet text-forest">
-              <PencilDoodle />
-            </span>
-          )}
+          <ClientSticker client={client.name.trim()} size={22} />
         </span>
         <div className="min-w-0 flex-1">
           <h3 className="m-0 truncate text-base font-semibold">{label}</h3>
@@ -288,7 +281,7 @@ function AddClient({
                     key={preset.name}
                     type="button"
                     disabled={used}
-                    aria-label={used ? `${preset.label}（${text.added}）` : preset.label}
+                    aria-label={used ? text.presetAdded(preset.label) : preset.label}
                     onClick={() => {
                       onAdd(newClient(preset));
                       close();

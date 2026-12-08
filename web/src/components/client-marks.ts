@@ -17,8 +17,3 @@ export const marks: Record<string, string | undefined> = {
   dsh: deepseek,
   hermes,
 };
-
-/** Whether a client has a mark of its own; Oh My Pi's is drawn rather than taken from the icon set. */
-export function hasClientIcon(client: string): boolean {
-  return client === "omp" || marks[client] !== undefined;
-}

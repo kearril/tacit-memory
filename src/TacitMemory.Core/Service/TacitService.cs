@@ -126,6 +126,8 @@ internal sealed class TacitService : IAsyncDisposable
         var transcripts = Path.Combine(_settings.RawPath, _settings.Machine.Name);
         return new TacitStatus(
             ProductVersion.Current,
+            new TacitFiles(
+                _settings.TacitHome, SettingsLoader.PathOf(_settings.TacitHome), ServiceLogFiles.DirectoryOf(_settings.TacitHome)),
             _settings.Machine.Name,
             _settings.Machine.Description,
             [Memory.Status, Raw.Status],

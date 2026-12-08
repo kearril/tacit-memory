@@ -10,10 +10,17 @@ type Align = "start" | "center" | "end";
 const GAP = 8;
 const MARGIN = 8;
 
-/** Puts the popover under the anchor (above it when there is no room below), kept inside the window. */
+/**
+ * Puts the popover under the anchor (above it when there is no room below), kept inside the window; one taller than
+ * the window scrolls within it.
+ */
 function place(popover: HTMLElement, anchor: HTMLElement, align: Align, above: boolean) {
   const at = anchor.getBoundingClientRect();
-  const size = popover.getBoundingClientRect();
+  const room = window.innerHeight - 2 * MARGIN;
+  popover.style.maxHeight = `${room}px`;
+  popover.style.overflowY = popover.scrollHeight > room ? "auto" : "";
+  // The layout size, not the drawn one: while the popover scales in, its drawn box is smaller than it will be.
+  const size = { width: popover.offsetWidth, height: popover.offsetHeight };
   const below = at.bottom + GAP;
   const over = at.top - GAP - size.height;
   const roomBelow = below + size.height <= window.innerHeight - MARGIN;
@@ -21,7 +28,8 @@ function place(popover: HTMLElement, anchor: HTMLElement, align: Align, above: b
   const wanted =
     align === "start" ? at.left : align === "end" ? at.right - size.width : at.left + at.width / 2 - size.width / 2;
   const left = Math.min(Math.max(wanted, MARGIN), window.innerWidth - size.width - MARGIN);
-  popover.style.top = `${Math.max(top, MARGIN)}px`;
+  // With room on neither side, it covers the anchor rather than run off the window.
+  popover.style.top = `${Math.max(Math.min(top, window.innerHeight - MARGIN - size.height), MARGIN)}px`;
   popover.style.left = `${Math.max(left, MARGIN)}px`;
 }
 
@@ -135,14 +143,12 @@ export function Bubble({
   buttonClassName = "",
   align = "start",
   className = "",
-  ariaLabel,
   children,
 }: {
   readonly label: ReactNode;
   readonly buttonClassName?: string;
   readonly align?: Align;
   readonly className?: string;
-  readonly ariaLabel?: string;
   readonly children: (close: () => void) => ReactNode;
 }) {
   const id = useId();
@@ -151,7 +157,7 @@ export function Bubble({
   const onToggle = usePlacement(panel, trigger, align, false, "input, select, button, [href]");
   return (
     <>
-      <button ref={trigger} type="button" popoverTarget={id} aria-label={ariaLabel} className={buttonClassName}>
+      <button ref={trigger} type="button" popoverTarget={id} className={buttonClassName}>
         {label}
       </button>
       <div
@@ -161,7 +167,7 @@ export function Bubble({
         onToggle={onToggle}
         className={`${POPOVER} rounded-sketch-soft border-pen border-ink-muted bg-sheet p-4 text-ink shadow-[3px_4px_0_var(--color-pencil-soft)] ${className}`}
       >
-        {/* Found by its id rather than its ref: the way to close it is handed out while it is drawn. */}
+        {/* By its id, not its ref: react-hooks/refs flags a function that reads a ref when it is passed during render. */}
         {children(() => document.getElementById(id)?.hidePopover())}
       </div>
     </>

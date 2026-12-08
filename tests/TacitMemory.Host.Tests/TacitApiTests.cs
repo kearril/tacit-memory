@@ -123,6 +123,8 @@ public sealed class TacitApiTests : TacitApiTestBase
         Assert.Equal(["memory", "raw"], status["repos"]!.AsArray().Select(repo => repo!["repo"]!.GetValue<string>()));
         Assert.Equal("configFile", status["embedding"]!["key"]!.GetValue<string>());
         Assert.True(status["clients"]![0]!["injected"]!.GetValue<bool>());
+        Assert.Equal(_home.TacitHome, status["files"]!["home"]!.GetValue<string>());
+        Assert.Equal(Path.Combine(_home.TacitHome, "config.yaml"), status["files"]!["config"]!.GetValue<string>());
         Assert.DoesNotContain("embed-secret", status.ToJsonString(), StringComparison.Ordinal);
     }
 
@@ -254,8 +256,6 @@ public sealed class TacitApiTests : TacitApiTestBase
         var machine = settings["machineName"]!;
         Assert.Equal(("workstation", "file", false), (machine["value"]!.GetValue<string>(), machine["source"]!.GetValue<string>(), machine["editable"]!.GetValue<bool>()));
         Assert.False(settings["port"]!["editable"]!.GetValue<bool>());
-        Assert.Equal(Path.Combine(_home.TacitHome, "config.yaml"), settings["files"]!["config"]!.GetValue<string>());
-        Assert.Equal(_home.TacitHome, settings["files"]!["home"]!.GetValue<string>());
         Assert.Equal(2, settings["clients"]!["value"]!.AsArray().Count);
         Assert.Equal("~/CLAUDE.md", settings["clients"]!["value"]![0]!["contextFile"]!.GetValue<string>());
 
@@ -289,6 +289,10 @@ public sealed class TacitApiTests : TacitApiTestBase
         // A key left out is the one config.yaml holds, as the model would use it once saved.
         await SendAsync(HttpMethod.Post, "/api/probe", new { role = "embedding", url = models.EmbeddingUrl.ToString(), model = "draft" });
         Assert.Equal("Bearer embed-secret", models.LastAuthorization);
+
+        // A key marked to be cleared is not sent, as the model would go without it once saved.
+        await SendAsync(HttpMethod.Post, "/api/probe", new { role = "embedding", url = models.EmbeddingUrl.ToString(), model = "draft", clearApiKey = true });
+        Assert.Null(models.LastAuthorization);
     }
 
     [Fact]

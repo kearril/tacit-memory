@@ -180,6 +180,36 @@ export function changesOf(document: SettingsDocument, form: SettingsForm): Setti
   return changes;
 }
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Edits made on an earlier read of config.yaml, carried onto a newer one: what the edits changed keeps its edited
+ * value, everything else takes what config.yaml holds now, so reading it again does not undo changes made elsewhere.
+ */
+export function rebase(base: SettingsDocument, edited: SettingsForm, latest: SettingsDocument): SettingsForm {
+  const before = formOf(base);
+  const now = formOf(latest);
+  const pick = <T>(was: T, edit: T, current: T): T => (same(was, edit) ? current : edit);
+  const model = (role: ModelRole): ModelForm => ({
+    url: pick(before[role].url, edited[role].url, now[role].url),
+    model: pick(before[role].model, edited[role].model, now[role].model),
+    provider: pick(before[role].provider, edited[role].provider, now[role].provider),
+    key: edited[role].key,
+  });
+  return {
+    description: pick(before.description, edited.description, now.description),
+    allowedHosts: pick(before.allowedHosts, edited.allowedHosts, now.allowedHosts),
+    scanMinutes: pick(before.scanMinutes, edited.scanMinutes, now.scanMinutes),
+    idleMinutes: pick(before.idleMinutes, edited.idleMinutes, now.idleMinutes),
+    pullMinutes: pick(before.pullMinutes, edited.pullMinutes, now.pullMinutes),
+    clients: pick(before.clients, edited.clients, now.clients),
+    embedding: model("embedding"),
+    decision: model("decision"),
+    topK: pick(before.topK, edited.topK, now.topK),
+    abstainThreshold: pick(before.abstainThreshold, edited.abstainThreshold, now.abstainThreshold),
+  };
+}
+
 /** How many things a save would change: each setting once, and each field of a model on its own. */
 export function changeCount(changes: SettingsChanges): number {
   let count = 0;

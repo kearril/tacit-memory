@@ -10,7 +10,6 @@ export function testDocument(overrides: Partial<SettingsDocument> = {}): Setting
   return {
     hash: "hash-1",
     restartNeeded: false,
-    files: { home: "/home/me/.tacit", config: "/home/me/.tacit/config.yaml", logs: "/home/me/.tacit/logs" },
     port: setting(18888, 18888, false),
     allowedHosts: setting<string[]>([], []),
     machineName: { value: "workstation", default: "workstation", source: "file", editable: false },

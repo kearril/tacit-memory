@@ -2791,6 +2791,8 @@ export interface components {
             model: string;
             provider?: components["schemas"]["ModelProvider"];
             apiKey?: null | string;
+            /** @default false */
+            clearApiKey?: boolean;
         };
         /**
          * @default generic
@@ -3052,7 +3054,6 @@ export interface components {
         SettingsDocument: {
             hash: string;
             restartNeeded: boolean;
-            files: components["schemas"]["SettingsFiles"];
             port: components["schemas"]["SettingOfint"];
             allowedHosts: components["schemas"]["SettingOfIReadOnlyListOfstring"];
             machineName: components["schemas"]["SettingOfstring"];
@@ -3068,11 +3069,6 @@ export interface components {
             topK: components["schemas"]["SettingOfint"];
             abstainThreshold: components["schemas"]["SettingOfdouble"];
             presets: components["schemas"]["ClientPreset"][];
-        };
-        SettingsFiles: {
-            home: string;
-            config: string;
-            logs: string;
         };
         /** @enum {unknown} */
         SettingSource: "default" | "file";
@@ -3103,8 +3099,14 @@ export interface components {
         SyncTarget: "all" | "memory" | "raw";
         /** @enum {unknown} */
         TacitError: "MemoryDirectoryNotEmpty" | "ConflictsWithConfig" | "NotInitialized" | "ConfigInvalid" | "MarkersBroken" | "FileNotUtf8" | "GitFailed" | "RequestInvalid" | "FileSystemFailed" | "InternalFailure" | "ConfigChanged" | "LogDateNotFound" | "MemoryNotFound" | "ApiOriginRefused" | "ApiHostRefused" | "ApiContentTypeRefused" | "ApiSourceRefused" | "SettingNotEditable" | "ModelsNotConfigured" | "UpdateCheckUnreachable" | "UpdateCheckRefused" | "UpdateCheckUnrecognized";
+        TacitFiles: {
+            home: string;
+            config: string;
+            logs: string;
+        };
         TacitStatus: {
             version: string;
+            files: components["schemas"]["TacitFiles"];
             machine: string;
             description: null | string;
             repos: components["schemas"]["RepoStatus"][];

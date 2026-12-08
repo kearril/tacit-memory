@@ -14,6 +14,7 @@ import {
   changeCount,
   changesOf,
   formOf,
+  rebase,
   type Problems,
   problemsOf,
   serverProblems,
@@ -53,12 +54,15 @@ function Tabs({ warningsToday }: { readonly warningsToday: number }) {
         >
           {text.tabs[tab]}
           {tab === "logs" && warningsToday > 0 && (
-            <span
-              aria-label={text.warningsToday(warningsToday)}
-              className="pen-breathe absolute -top-1 -right-4.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-amber px-1 text-xs font-semibold text-ink-on-forest"
-            >
-              {warningsToday}
-            </span>
+            <>
+              <span
+                aria-hidden
+                className="pen-breathe absolute -top-1 -right-4.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-amber px-1 text-xs font-semibold text-ink-on-forest"
+              >
+                {warningsToday}
+              </span>
+              <span className="sr-only">{text.warningsToday(warningsToday)}</span>
+            </>
           )}
         </NavLink>
       ))}
@@ -167,10 +171,11 @@ function Configure({
 }) {
   const status = useStatus();
   const save = useSaveSettings();
-  // Null until the first edit: the form then is what config.yaml holds.
-  const [edited, setEdited] = useState<SettingsForm | null>(null);
+  // Null until the first edit: the form then is what config.yaml holds. Edits keep the read they were made on, so a
+  // newer read carries them over without taking back what changed elsewhere.
+  const [edited, setEdited] = useState<{ readonly base: SettingsDocument; readonly form: SettingsForm } | null>(null);
   const [refusal, setRefusal] = useState<Refusal>(noRefusal);
-  const form = edited ?? formOf(document);
+  const form = edited === null ? formOf(document) : rebase(edited.base, edited.form, document);
   const changes = changesOf(document, form);
   const count = changeCount(changes);
   const found = problemsOf(form);
@@ -188,7 +193,7 @@ function Configure({
   }, [dirty]);
 
   const update = (next: SettingsForm) => {
-    setEdited(next);
+    setEdited({ base: document, form: next });
     // What the service refused no longer stands once the form changes, except that config.yaml moved underneath.
     setRefusal((now) => ({ ...noRefusal, changedElsewhere: now.changedElsewhere }));
   };
@@ -246,22 +251,22 @@ export function SettingsPage() {
         <Tabs warningsToday={today} />
       </div>
       <RestartNotice />
-      {settings.isPending ? (
-        tab === "config" && <p className="mt-10 text-ink-muted">{text.loading}</p>
-      ) : settings.isError ? (
-        tab === "config" && (
-          <div className="mt-10 flex flex-wrap items-center gap-4">
-            <p className="m-0 [overflow-wrap:anywhere] text-amber-ink">{text.loadFailed(settings.error.message)}</p>
-            <SketchButton variant="secondary" onClick={() => void settings.refetch()}>
-              {text.retry}
-            </SketchButton>
-          </div>
-        )
-      ) : (
+      {settings.isError && tab === "config" && (
+        <div className="mt-10 flex flex-wrap items-center gap-4">
+          <p className="m-0 [overflow-wrap:anywhere] text-amber-ink">{text.loadFailed(settings.error.message)}</p>
+          <SketchButton variant="secondary" onClick={() => void settings.refetch()}>
+            {text.retry}
+          </SketchButton>
+        </div>
+      )}
+      {/* A read that fails after one that worked leaves the form, and the edits in it, as they were. */}
+      {settings.data ? (
         <Configure document={settings.data} tab={tab} onReload={() => void settings.refetch()} />
+      ) : (
+        settings.isPending && tab === "config" && <p className="mt-10 text-ink-muted">{text.loading}</p>
       )}
       {tab === "logs" && <LogsTab warnings={warnings} />}
-      {tab === "about" && <AboutTab files={settings.data?.files ?? null} />}
+      {tab === "about" && <AboutTab />}
     </>
   );
 }

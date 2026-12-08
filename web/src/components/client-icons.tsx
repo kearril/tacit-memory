@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { marks } from "./client-marks";
+import { PencilDoodle } from "./doodles";
 
 // The clients' own marks. In their brand colours they sit in hand-drawn sticker frames; in the timeline they are drawn
 // in the text's colour, small, so they read as labels rather than logos.
@@ -57,11 +58,15 @@ export function ClientIcon({
   );
 }
 
-/** A client's mark in a small hand-drawn frame, as it stands in lists of clients. */
+/** A client's mark in a small hand-drawn frame, as it stands in lists of clients; a pencil for one without a mark. */
 export function ClientSticker({ client, size = 18 }: { readonly client: string; readonly size?: number }) {
   return (
-    <span className="grid size-8.5 flex-none place-items-center rounded-sketch border-pen border-pencil bg-sheet">
-      <ClientIcon client={client} tone="brand" size={size} />
+    <span className="grid size-8.5 flex-none place-items-center rounded-sketch border-pen border-pencil bg-sheet text-forest">
+      {client === "omp" || marks[client] !== undefined ? (
+        <ClientIcon client={client} tone="brand" size={size} />
+      ) : (
+        <PencilDoodle />
+      )}
     </span>
   );
 }

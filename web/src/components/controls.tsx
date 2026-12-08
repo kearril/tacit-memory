@@ -51,7 +51,7 @@ export function Segmented<T extends string>({
       aria-label={label}
       className="inline-flex self-start rounded-sketch border-pen border-pencil bg-sheet p-[3px]"
     >
-      {options.map((option) => {
+      {options.map((option, i) => {
         const picked = option.value === value;
         return (
           <button
@@ -59,7 +59,19 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={picked}
+            // As a radio group: one stop for Tab, the arrow keys move the choice.
+            tabIndex={picked ? 0 : -1}
             onClick={() => onChange(option.value)}
+            onKeyDown={(event) => {
+              const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+              if (step === undefined) {
+                return;
+              }
+              event.preventDefault();
+              const next = (i + step + options.length) % options.length;
+              onChange(options[next]!.value);
+              (event.currentTarget.parentElement?.children[next] as HTMLElement | undefined)?.focus();
+            }}
             className={`relative cursor-pointer px-3.5 py-1.5 text-sm transition-colors duration-200 motion-reduce:transition-none ${picked ? "text-ink-on-forest" : "text-ink-soft"}`}
           >
             {picked && (
