@@ -11,6 +11,13 @@ import { UI_BASE } from "./src/lib/routes.ts";
 // never reach the service that holds real memory by accident, so the port of a throwaway instance is named each time.
 const servicePort = process.env.TACIT_SERVICE_PORT;
 
+// Host names, beside localhost and IP addresses, that other devices may reach the dev server by, such as a machine's
+// LAN or MagicDNS name: comma-separated, kept out of the repository in each developer's own environment.
+const devHosts = (process.env.TACIT_DEV_HOSTS ?? "")
+  .split(",")
+  .map((host) => host.trim())
+  .filter(Boolean);
+
 // Packages that reach the build through a CSS @import, which the license plugin does not see: the font files, and the
 // base styles Tailwind writes into the stylesheet.
 const CSS_PACKAGES = ["@fontsource/noto-serif-sc", "@fontsource/long-cang", "tailwindcss"];
@@ -87,6 +94,7 @@ export default defineConfig(({ command }) => {
     base: `${UI_BASE}/`,
     plugins: [woff2Only, react(), tailwindcss(), thirdParty],
     server: {
+      allowedHosts: devHosts,
       proxy: {
         "/api": {
           target: `http://127.0.0.1:${servicePort}`,
@@ -102,9 +110,21 @@ export default defineConfig(({ command }) => {
       },
     },
     test: {
-      environment: "node",
-      include: ["src/**/*.test.ts"],
-      setupFiles: ["src/test-setup.ts"],
+      projects: [
+        {
+          extends: true,
+          test: { name: "unit", environment: "node", include: ["src/**/*.test.ts"], setupFiles: ["src/test-setup.ts"] },
+        },
+        {
+          extends: true,
+          test: {
+            name: "dom",
+            environment: "jsdom",
+            include: ["src/**/*.test.tsx"],
+            setupFiles: ["src/test-dom-setup.ts"],
+          },
+        },
+      ],
     },
   };
 });
