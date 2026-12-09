@@ -47,7 +47,7 @@ TacitMemory is a client-agnostic personal memory layer built for long-term colla
 
 ## Installation
 
-Only **`git`** on `PATH` is required at runtime. All prebuilt packages are **self-contained binaries—no .NET 11 runtime or Bun required**, covering `win-x64`, `osx-arm64`, and `linux-x64`.
+Only **`git`** on `PATH` is required at runtime. All prebuilt packages are **self-contained binaries—no .NET 11 runtime or Bun required**, covering `win-x64`, `osx-arm64`, `linux-x64`, and `linux-arm64`.
 
 ### Option 1: Let Your AI Agent Install & Configure It
 
@@ -79,7 +79,7 @@ scoop update tacit
 <details>
 <summary>Manual archive download / Build from source</summary>
 
-**Manual download**: Download the archive for your platform from [GitHub Releases](https://github.com/kearril/tacit-memory/releases) (`tacit-<version>-win-x64.zip`, `tacit-<version>-osx-arm64.tar.gz`, `tacit-<version>-linux-x64.tar.gz`), extract it into an empty directory, and add it to `PATH` or create a symlink:
+**Manual download**: Download the archive for your platform from [GitHub Releases](https://github.com/kearril/tacit-memory/releases) (`tacit-<version>-win-x64.zip`, `tacit-<version>-osx-arm64.tar.gz`, `tacit-<version>-linux-x64.tar.gz`, `tacit-<version>-linux-arm64.tar.gz`), extract it into an empty directory, and add it to `PATH` or create a symlink:
 
 ```bash
 mkdir -p <install-dir> && tar -xzf tacit-<version>-osx-arm64.tar.gz -C <install-dir>

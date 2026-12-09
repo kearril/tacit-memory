@@ -4,7 +4,7 @@
 #
 #   build/package.sh <runtime> <output>
 #
-# Publishes src/TacitMemory.Cli self-contained for <runtime> (win-x64, osx-arm64 or linux-x64) into <output>/tacit,
+# Publishes src/TacitMemory.Cli self-contained for <runtime> (win-x64, osx-arm64, linux-x64 or linux-arm64) into <output>/tacit,
 # writes THIRD-PARTY-NOTICES.txt beside the executable and copies LICENSE and NOTICE there, then archives the folder's
 # contents as tacit-<version>-<runtime>.zip on Windows or .tar.gz elsewhere, which keeps the executable bit, with a
 # .sha256 file beside it. <output> is emptied first. The version is the one the built executable reports, which MinVer
@@ -22,8 +22,8 @@ fi
 runtime=$1
 case $runtime in
     win-x64) executable=tacit.exe ;;
-    osx-arm64 | linux-x64) executable=tacit ;;
-    *) echo "unknown runtime '$runtime': win-x64, osx-arm64 or linux-x64" >&2; exit 2 ;;
+    osx-arm64 | linux-x64 | linux-arm64) executable=tacit ;;
+    *) echo "unknown runtime '$runtime': win-x64, osx-arm64, linux-x64 or linux-arm64" >&2; exit 2 ;;
 esac
 
 # Git Bash hands Windows programs converted paths, but a path printed for a workflow step must be one Windows reads.

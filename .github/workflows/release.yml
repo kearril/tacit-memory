@@ -28,6 +28,9 @@ jobs:
             os: macos-latest
           - runtime: linux-x64
             os: ubuntu-latest
+          # Built and smoke-tested on ARM itself, as each package is on its own platform.
+          - runtime: linux-arm64
+            os: ubuntu-24.04-arm
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -121,6 +124,7 @@ jobs:
           version=${tag#v}
           osx_sha=$(cut -d ' ' -f 1 "packages/tacit-${version}-osx-arm64.tar.gz.sha256")
           linux_sha=$(cut -d ' ' -f 1 "packages/tacit-${version}-linux-x64.tar.gz.sha256")
+          linux_arm_sha=$(cut -d ' ' -f 1 "packages/tacit-${version}-linux-arm64.tar.gz.sha256")
           win_sha=$(cut -d ' ' -f 1 "packages/tacit-${version}-win-x64.zip.sha256")
 
           work=$RUNNER_TEMP/package-repos
@@ -146,6 +150,10 @@ jobs:
               on_intel do
                 url "https://github.com/kearril/tacit-memory/releases/download/${tag}/tacit-${version}-linux-x64.tar.gz"
                 sha256 "${linux_sha}"
+              end
+              on_arm do
+                url "https://github.com/kearril/tacit-memory/releases/download/${tag}/tacit-${version}-linux-arm64.tar.gz"
+                sha256 "${linux_arm_sha}"
               end
             end
 

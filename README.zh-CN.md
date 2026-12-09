@@ -47,7 +47,7 @@ TacitMemory 是一个面向个人协作与事务连续性的去客户端化记�
 
 ## 安装
 
-运行时仅需本机 `PATH` 中有 **`git`**。以下发行包均为**自包含预编译包，无需预装 .NET 11 运行时或 Bun**（覆盖 `win-x64`、`osx-arm64` 与 `linux-x64`）。
+运行时仅需本机 `PATH` 中有 **`git`**。以下发行包均为**自包含预编译包，无需预装 .NET 11 运行时或 Bun**（覆盖 `win-x64`、`osx-arm64`、`linux-x64` 与 `linux-arm64`）。
 
 ### 方式一：由 AI Agent 自动安装与配置
 
@@ -79,7 +79,7 @@ scoop update tacit
 <details>
 <summary>手动下载预编译包 / 从源码构建</summary>
 
-**手动下载**：从 [GitHub Releases](https://github.com/kearril/tacit-memory/releases) 下载对应平台发行包（`tacit-<版本>-win-x64.zip`、`tacit-<版本>-osx-arm64.tar.gz`、`tacit-<版本>-linux-x64.tar.gz`），解压至空目录后加入 `PATH` 或建立符号链接：
+**手动下载**：从 [GitHub Releases](https://github.com/kearril/tacit-memory/releases) 下载对应平台发行包（`tacit-<版本>-win-x64.zip`、`tacit-<版本>-osx-arm64.tar.gz`、`tacit-<版本>-linux-x64.tar.gz`、`tacit-<版本>-linux-arm64.tar.gz`），解压至空目录后加入 `PATH` 或建立符号链接：
 
 ```bash
 mkdir -p <安装目录> && tar -xzf tacit-<版本>-osx-arm64.tar.gz -C <安装目录>

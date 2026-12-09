@@ -93,7 +93,7 @@ shasum -a 256 -c tacit-<版本>-osx-arm64.tar.gz.sha256   # macOS
 版本号由带 `v` 前缀的 Git tag 推导（需完整 Git 历史）。打包自包含裁剪发行包需 .NET 11 SDK、`jq` 与 bash，并在目标平台本机执行：
 
 ```bash
-build/package.sh <win-x64|osx-arm64|linux-x64> <输出目录>
+build/package.sh <win-x64|osx-arm64|linux-x64|linux-arm64> <输出目录>
 build/smoke.sh <输出目录>/tacit
 ```
 
