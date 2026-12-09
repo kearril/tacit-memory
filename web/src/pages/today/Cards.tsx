@@ -3,6 +3,7 @@ import { ClientSticker } from "../../components/client-icons";
 import { WaveDoodle } from "../../components/doodles";
 import { CardHeading, PaperCard } from "../../components/pen";
 import { copy } from "../../copy";
+import { plainExcerpt } from "../../lib/memory";
 import { paths, workstreamPath } from "../../lib/routes";
 import { isNewer, type Problem, problemOf, type TacitStatus } from "../../lib/today";
 import { clientName } from "../../lib/client-name";
@@ -149,28 +150,31 @@ export function ActiveCard({ workstreams }: { readonly workstreams: readonly Wor
       {workstreams.length === 0 ? (
         <p className="m-0 text-[15px] text-ink-muted">{copy.active.none}</p>
       ) : (
-        <ul className="m-0 flex list-none flex-col gap-5 p-0">
-          {workstreams.map((workstream) => (
-            <li key={workstream.name}>
-              <Link
-                to={workstreamPath(workstream.name)}
-                title={workstream.summary ?? undefined}
-                className="group block text-ink no-underline"
-              >
-                <span className="flex items-center gap-2 font-serif text-[17px] font-semibold">
-                  <span aria-hidden="true" className="size-2 flex-none rounded-full bg-forest" />
-                  <span className="decoration-forest-mist decoration-2 underline-offset-4 group-hover:underline">
-                    {workstream.name}
+        <ul className="m-0 flex list-none flex-col gap-3 p-0">
+          {workstreams.map((workstream) => {
+            const summary = workstream.summary ? plainExcerpt(workstream.summary) : null;
+            return (
+              <li key={workstream.name}>
+                <Link
+                  to={workstreamPath(workstream.name)}
+                  title={summary ?? undefined}
+                  className="group -mx-2 block rounded-sketch-soft px-2 py-1.5 text-ink no-underline transition-colors hover:bg-paper/80 motion-reduce:transition-none"
+                >
+                  <span className="flex items-center gap-2 font-serif text-[17px] font-semibold">
+                    <span aria-hidden="true" className="size-2 flex-none rounded-full bg-forest" />
+                    <span className="decoration-forest-mist decoration-2 underline-offset-4 group-hover:underline">
+                      {workstream.name}
+                    </span>
                   </span>
-                </span>
-                {workstream.summary && (
-                  <span className="mt-1 line-clamp-2 block pl-4 text-[13.5px] leading-relaxed text-ink-muted">
-                    {workstream.summary}
-                  </span>
-                )}
-              </Link>
-            </li>
-          ))}
+                  {summary && (
+                    <span className="mt-1 line-clamp-2 pl-4 text-[13.5px] leading-relaxed text-ink-muted">
+                      {summary}
+                    </span>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       )}
     </PaperCard>

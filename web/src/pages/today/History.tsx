@@ -64,12 +64,12 @@ export function History({
         <div
           aria-hidden="true"
           onPointerLeave={() => setHint(null)}
-          className="slide-mark mb-7 grid grid-flow-col grid-cols-[repeat(18,minmax(0,1fr))] grid-rows-[repeat(7,9px)] gap-[3px] [--mark-x:4px] [--mark-y:4px] [--mark:--heat-mark] before:rounded-full before:border-[1.6px] before:border-amber"
+          className="slide-mark mb-1.5 grid grid-flow-col grid-cols-[repeat(18,minmax(0,1fr))] grid-rows-[repeat(7,9px)] gap-[3px] [--mark-x:4px] [--mark-y:4px] [--mark:--heat-mark] before:rounded-full before:border-[1.6px] before:border-amber"
         >
           {cells.map((key, i) => {
             const column = Math.floor(i / 7);
             const shade = shadeOf(counts.get(key) ?? 0);
-            const look = shade === 0 ? "border-[1.2px] border-pencil-soft" : shades[shade];
+            const look = shade === 0 ? "border border-pencil-soft/55 bg-sheet/55" : shades[shade];
             return (
               <Link
                 key={key}
@@ -99,6 +99,11 @@ export function History({
             </PaperHint>
           )}
         </div>
+        <div aria-hidden="true" className="mb-6 flex justify-between px-0.5 text-[11px] text-ink-muted/80 tabular-nums">
+          <span>{copy.memory.raw.monthShort(dayOf(cells[0] ?? today).getMonth() + 1)}</span>
+          <span>{copy.memory.raw.monthShort(dayOf(cells[Math.floor(cells.length / 2)] ?? today).getMonth() + 1)}</span>
+          <span>{copy.memory.raw.monthShort(dayOf(today).getMonth() + 1)}</span>
+        </div>
       </div>
       <ul className="slide-mark m-0 flex list-none gap-1.5 overflow-x-auto p-0 pb-1 [--mark:--day-mark] before:rounded-sketch before:border-pen before:border-forest before:bg-sheet desk:flex-col desk:gap-0.5 desk:overflow-visible">
         {listed.map((key) => {
@@ -110,7 +115,7 @@ export function History({
                 to={to(key)}
                 aria-current={key === selected ? "page" : undefined}
                 aria-label={text.sessionsLabel(label, count)}
-                className="flex min-h-11 items-center justify-between gap-4 rounded-sketch border-pen border-transparent px-3.5 text-[15px] whitespace-nowrap text-ink no-underline aria-[current=page]:font-medium not-supports-[anchor-name:--a]:aria-[current=page]:border-forest not-supports-[anchor-name:--a]:aria-[current=page]:bg-sheet desk:min-h-0 desk:py-2"
+                className="flex min-h-11 items-center justify-between gap-4 rounded-sketch border-pen border-transparent px-3.5 text-[15px] whitespace-nowrap text-ink no-underline transition-colors hover:bg-sheet/70 aria-[current=page]:font-medium not-supports-[anchor-name:--a]:aria-[current=page]:border-forest not-supports-[anchor-name:--a]:aria-[current=page]:bg-sheet motion-reduce:transition-none desk:min-h-0 desk:py-2"
               >
                 <span>{label}</span>
                 <span className="text-ink-muted tabular-nums">{text.sessions(count)}</span>

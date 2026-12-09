@@ -253,7 +253,11 @@ export function ModelCard({
   const protocol = role === "embedding" ? "embedding" : form.provider;
 
   return (
-    <PaperCard tone={configured ? "plain" : "warn"} fasten={role === "embedding" ? "tape-left" : "tape-right"}>
+    <PaperCard
+      tone={configured ? "plain" : "warn"}
+      fasten={role === "embedding" ? "tape-left" : "tape-right"}
+      className="flex h-full flex-col [&>.pen-card-body]:flex [&>.pen-card-body]:flex-1 [&>.pen-card-body]:flex-col"
+    >
       <div className="flex items-center gap-2.5">
         <Tip text={configured ? text.configured : text.notConfigured}>
           {configured ? <DoneDoodle /> : <MissingDoodle className="pen-sway text-amber" />}
@@ -280,7 +284,7 @@ export function ModelCard({
           />
         </span>
       </div>
-      <div className="mt-4.5 flex flex-col gap-3.5">
+      <div className="mt-4.5 flex flex-1 flex-col gap-3.5">
         {role === "decision" && (
           <Segmented
             label={text.provider}
@@ -316,7 +320,7 @@ export function ModelCard({
           onChange={(event) => onChange({ ...form, model: event.currentTarget.value })}
         />
         <KeyField saved={saved.apiKey} form={form} onChange={onChange} />
-        {line}
+        <div className="mt-auto pt-1">{line}</div>
       </div>
     </PaperCard>
   );

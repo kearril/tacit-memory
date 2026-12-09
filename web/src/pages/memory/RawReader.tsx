@@ -3,7 +3,7 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/client";
 import { ClientIcon } from "../../components/client-icons";
 import { ChevronDoodle, GearDoodle, SpinnerDoodle, TeacupDoodle } from "../../components/doodles";
-import { EmptyState, TextButton } from "../../components/pen";
+import { EmptyState, TextButton, Unfold } from "../../components/pen";
 import { Prose } from "../../components/prose";
 import { copy } from "../../copy";
 import { clientName } from "../../lib/client-name";
@@ -66,7 +66,7 @@ function Turn({ line, found }: { readonly line: Shown & { kind: "turn" }; readon
         {at && <span className="ml-2">{at}</span>}
       </span>
       <div
-        className={`max-w-[min(44rem,92%)] rounded-sketch-soft border-pen px-4 py-2.5 ${mine ? "border-forest-mist bg-forest-wash text-ink" : "border-pencil-soft bg-sheet"} ${found ? "pen-found outline-2 outline-offset-3 outline-amber" : ""}`}
+        className={`max-w-[min(44rem,92%)] rounded-sketch-soft border-pen px-4 py-2.5 ${mine ? "border-forest-mist bg-forest-wash text-ink" : "border-pencil-soft bg-sheet [&_pre]:bg-paper/80"} ${found ? "pen-found outline-2 outline-offset-3 outline-amber" : ""}`}
       >
         {found && <span className="sr-only">{text.found}</span>}
         {mine ? (
@@ -103,8 +103,8 @@ function Tools({
           className={`transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
         />
       </button>
-      {open && (
-        <ol className="pen-enter mt-2 mb-0 flex list-none flex-col gap-1 border-l-[1.5px] border-dashed border-pencil-soft py-0.5 pl-3.5">
+      <Unfold open={open}>
+        <ol className="mt-2 mb-0 flex list-none flex-col gap-1 border-l-[1.5px] border-dashed border-pencil-soft py-0.5 pl-3.5">
           {group.lines.map((line) => (
             <li
               key={line.line}
@@ -116,7 +116,7 @@ function Tools({
             </li>
           ))}
         </ol>
-      )}
+      </Unfold>
     </li>
   );
 }
@@ -193,13 +193,13 @@ function Reader() {
   const at = dateOf(session.data?.started ?? null);
 
   return (
-    <article className="mt-8 max-w-3xl">
+    <article className="mx-auto mt-8 max-w-3xl">
       <BackLink to={memoryPaths.raw} className="inline-flex items-center gap-1.5 text-sm text-forest no-underline">
         <ChevronDoodle className="rotate-90" />
         {text.back}
       </BackLink>
       <header className="mt-5 border-b border-dashed border-pencil-soft pb-5">
-        <h2 className="m-0 line-clamp-3 font-serif text-2xl leading-snug font-semibold [overflow-wrap:anywhere] desk:text-[28px]">
+        <h2 className="m-0 line-clamp-3 font-serif text-xl leading-snug font-semibold [overflow-wrap:anywhere] desk:text-2xl">
           {title ?? text.title}
         </h2>
         <p className="mt-3 mb-0 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-muted">

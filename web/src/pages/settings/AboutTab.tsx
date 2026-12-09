@@ -88,7 +88,10 @@ export function AboutTab() {
   const status = useStatus().data;
   return (
     <div className="pen-enter mt-10 grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-7">
-      <PaperCard fasten="tape-left">
+      <PaperCard
+        fasten="tape-left"
+        className="flex h-full flex-col [&>.pen-card-body]:flex [&>.pen-card-body]:flex-1 [&>.pen-card-body]:flex-col"
+      >
         <h2 className="m-0 font-serif text-[22px] font-semibold">{copy.brand}</h2>
         <p className="m-0 mt-2 mb-3 flex items-center gap-2 text-ink-soft">
           {text.version}
@@ -99,14 +102,14 @@ export function AboutTab() {
           href={PROJECT_URL}
           target="_blank"
           rel="noreferrer"
-          className="mt-4 inline-flex items-center gap-2 text-[15px]"
+          className="mt-auto inline-flex items-center gap-2 self-start pt-5 text-[15px]"
         >
           <LinkDoodle />
           {text.project}
         </a>
       </PaperCard>
       {status && (
-        <PaperCard fasten="clip">
+        <PaperCard fasten="clip" className="h-full">
           <h2 className="m-0 mb-3 font-serif text-[17px] font-semibold">{text.files}</h2>
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
             <PathLine label={text.home} path={status.files.home} />

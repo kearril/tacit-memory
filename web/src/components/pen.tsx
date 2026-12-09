@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from "motion/react";
 import type { ButtonHTMLAttributes, ComponentPropsWithRef, CSSProperties, ReactNode } from "react";
 import { type Tone, titleInk } from "./tone";
 
@@ -412,6 +413,29 @@ export function InkBar({
         </g>
       </svg>
     </span>
+  );
+}
+
+/** Something that opens below its heading and folds away again, its height eased both ways. */
+export function Unfold({ open, children }: { readonly open: boolean; readonly children: ReactNode }) {
+  // Motion's own reduced-motion setting leaves height alone; with less motion asked for, it changes at once and only
+  // the fade is kept.
+  const still = useReducedMotion() === true;
+  return (
+    <motion.div
+      initial={false}
+      animate={open ? { height: "auto", opacity: 1 } : { height: 0, opacity: 0 }}
+      transition={
+        still
+          ? { height: { duration: 0 }, opacity: { duration: 0.2 } }
+          : { type: "spring", duration: 0.36, bounce: 0.1 }
+      }
+      className="overflow-hidden"
+      // Folded content is out of reach of the keyboard and the screen reader, not only out of sight.
+      inert={!open}
+    >
+      {children}
+    </motion.div>
   );
 }
 

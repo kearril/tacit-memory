@@ -1,40 +1,57 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { motion, useReducedMotion } from "motion/react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { ChevronDoodle, SpinnerDoodle, TeacupDoodle } from "../../components/doodles";
-import { SketchButton } from "../../components/pen";
+import { SketchButton, Unfold } from "../../components/pen";
 import { PenScroll } from "../../components/pen-scroll";
 import { copy } from "../../copy";
+
+export { Unfold };
 
 const text = copy.memory;
 
 /**
  * A list beside what is picked from it. Wide enough, the list stands in a column of its own that keeps its place as
- * the page scrolls; narrower, the page shows the list until something is picked, then only that, with a way back.
+ * the page scrolls; when nothing is picked yet, a default `preview` fills the wide pane while the address stays on the
+ * list. Narrower, the page shows the list until something is picked, then only that, with a way back.
  */
 export function ListAndDetail({
   list,
   detail,
+  preview = null,
+  activeKey,
   backTo,
   empty,
 }: {
   readonly list: ReactNode;
-  /** What is picked, or null when nothing is. */
+  /** What is explicitly picked in the URL, or null when on the list address. */
   readonly detail: ReactNode;
+  /** Optional first-item preview shown in the wide layout while `detail` is null. */
+  readonly preview?: ReactNode;
+  /** When this changes, the active list item is scrolled into view inside the sticky list. */
+  readonly activeKey?: string;
   readonly backTo: string;
-  /** What the wide layout shows beside the list while nothing is picked. */
+  /** What the wide layout shows beside the list when neither `detail` nor `preview` is present. */
   readonly empty: ReactNode;
 }) {
   const picked = detail !== null;
+  const listHost = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (activeKey === undefined) {
+      return;
+    }
+    const current = listHost.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    current?.scrollIntoView({ block: "nearest" });
+  }, [activeKey]);
+
   return (
     <div className="mt-8 grid items-start gap-x-12 gap-y-6 lg:grid-cols-[minmax(17rem,22rem)_minmax(0,1fr)]">
-      <PenScroll
-        className={`lg:sticky lg:top-4 ${picked ? "hidden lg:block" : ""}`}
-        boxClassName="lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:overscroll-contain lg:pr-4 lg:pb-6"
-      >
-        {list}
-      </PenScroll>
+      <div ref={listHost} className={`lg:sticky lg:top-4 ${picked ? "hidden lg:block" : ""}`}>
+        <PenScroll boxClassName="lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:overscroll-contain lg:pr-4 lg:pb-6">
+          {list}
+        </PenScroll>
+      </div>
       <div className={`min-w-0 ${picked ? "" : "hidden lg:block"}`}>
         {picked ? (
           <>
@@ -48,7 +65,7 @@ export function ListAndDetail({
             {detail}
           </>
         ) : (
-          empty
+          (preview ?? empty)
         )}
       </div>
     </div>
@@ -164,7 +181,7 @@ export function GroupHeading({
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="flex w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-2 py-2 text-left"
+        className="flex w-full cursor-pointer items-center gap-2.5 rounded-sketch-soft border-0 bg-transparent px-2 py-2 text-left transition-colors hover:bg-sheet/50 motion-reduce:transition-none"
       >
         {inner}
       </button>
@@ -174,32 +191,12 @@ export function GroupHeading({
   );
 }
 
-/** Something that opens below its heading and folds away again, its height eased both ways. */
-export function Unfold({ open, children }: { readonly open: boolean; readonly children: ReactNode }) {
-  // Motion's own reduced-motion setting leaves height alone; with less motion asked for, it changes at once and only
-  // the fade is kept.
-  const still = useReducedMotion() === true;
-  return (
-    <motion.div
-      initial={false}
-      animate={open ? { height: "auto", opacity: 1 } : { height: 0, opacity: 0 }}
-      transition={
-        still
-          ? { height: { duration: 0 }, opacity: { duration: 0.2 } }
-          : { type: "spring", duration: 0.38, bounce: 0.12 }
-      }
-      className="overflow-hidden"
-      // Folded content is out of reach of the keyboard and the screen reader, not only out of sight.
-      inert={!open}
-    >
-      {children}
-    </motion.div>
-  );
-}
-
 /** The look of a row in a list that leads to its detail; the current one is boxed by the list's sliding mark. */
 export const ROW =
-  "block rounded-sketch-soft border-pen border-transparent px-3 py-2.5 text-ink no-underline transition-colors hover:bg-sheet/70 not-supports-[anchor-name:--a]:aria-[current=page]:border-pencil not-supports-[anchor-name:--a]:aria-[current=page]:bg-sheet motion-reduce:transition-none";
+  "block rounded-sketch-soft border-pen border-transparent px-3 py-2.5 text-ink no-underline transition-[background-color,transform] duration-150 hover:bg-sheet/80 active:scale-[0.99] not-supports-[anchor-name:--a]:aria-[current=page]:border-pencil not-supports-[anchor-name:--a]:aria-[current=page]:bg-sheet motion-reduce:transition-none motion-reduce:active:scale-100";
+
+/** Soft paper highlight for the first row when shown as the wide-screen default preview before an explicit selection. */
+export const PREVIEW_ROW = "lg:border-pencil-soft lg:bg-sheet/75";
 
 /** A list whose current row the sliding mark boxes; `mark` names the anchor. */
 export const LIST =

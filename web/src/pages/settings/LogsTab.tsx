@@ -1,5 +1,7 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { motion } from "motion/react";
+import { Fragment, type ReactNode, useState } from "react";
+import { Segmented } from "../../components/controls";
 import { ErrorDoodle, RefreshDoodle, TeacupDoodle, WarningDoodle } from "../../components/doodles";
 import { EmptyState, IconButton, PaperCard, SketchButton } from "../../components/pen";
 import { Tip } from "../../components/popover";
@@ -8,6 +10,27 @@ import { dayOf, shiftKey } from "../../lib/today";
 import type { LogEntry, Warnings } from "./queries";
 
 const text = copy.settings.logs;
+
+type LogFilter = "all" | "error";
+
+// Matches Unix/Windows absolute or home-relative file paths (excluding trailing sentence punctuation).
+const PATH_IN_LOG = /((?:~\/|\/[A-Za-z0-9._-]+\/|[A-Za-z]:\\)[^\s,;:)"']*[^\s,;:)"'.])/g;
+
+function formatLogMessage(message: string): ReactNode {
+  const parts = message.split(PATH_IN_LOG);
+  if (parts.length === 1) {
+    return message;
+  }
+  return parts.map((part, i) =>
+    i % 2 === 1 ? (
+      <code key={i} className="rounded-[4px] bg-paper px-1 font-mono text-[13px] text-ink-muted">
+        {part}
+      </code>
+    ) : (
+      <Fragment key={i}>{part}</Fragment>
+    ),
+  );
+}
 
 function dayTitle(date: string, today: string): string {
   if (date === today) {
@@ -33,8 +56,8 @@ function Entry({ entry, index }: { readonly entry: LogEntry; readonly index: num
       <span className="w-11 flex-none pt-0.5 text-sm text-ink-muted tabular-nums">
         {entry.time ? text.clock(new Date(entry.time)) : ""}
       </span>
-      <span className="min-w-0 text-[15px] leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap">
-        {entry.message}
+      <span className="min-w-0 text-[15px] leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-ink-soft">
+        {formatLogMessage(entry.message)}
       </span>
     </motion.li>
   );
@@ -42,20 +65,42 @@ function Entry({ entry, index }: { readonly entry: LogEntry; readonly index: num
 
 /** The service's warnings and errors of the last days, newest first; read when the page opens and when asked. */
 export function LogsTab({ warnings }: { readonly warnings: UseQueryResult<Warnings> }) {
+  const [filter, setFilter] = useState<LogFilter>("all");
+  const allDays = warnings.data?.days ?? [];
+  const shownDays =
+    filter === "all"
+      ? allDays
+      : allDays
+          .map((day) => ({ ...day, entries: day.entries.filter((entry) => entry.level === "error") }))
+          .filter((day) => day.entries.length > 0);
+
   return (
     <div className="pen-enter mt-10">
-      <div className="mb-6 flex items-center gap-3">
+      <div className="mb-6 flex flex-wrap items-center gap-3">
         <p className="m-0 text-[15px] text-ink-soft">{text.lead}</p>
-        <IconButton
-          size="lg"
-          label={text.refresh}
-          disabled={warnings.isFetching}
-          onClick={() => void warnings.refetch()}
-          ink="forest"
-          className="ml-auto disabled:opacity-100"
-        >
-          <RefreshDoodle className={warnings.isFetching ? "pen-spin" : ""} />
-        </IconButton>
+        <div className="ml-auto flex items-center gap-3">
+          {allDays.length > 0 && (
+            <Segmented
+              label={text.filterLabel}
+              value={filter}
+              options={[
+                { value: "all" as const, label: text.filters.all },
+                { value: "error" as const, label: text.filters.error },
+              ]}
+              onChange={setFilter}
+            />
+          )}
+          <IconButton
+            size="lg"
+            label={text.refresh}
+            disabled={warnings.isFetching}
+            onClick={() => void warnings.refetch()}
+            ink="forest"
+            className="disabled:opacity-100"
+          >
+            <RefreshDoodle className={warnings.isFetching ? "pen-spin" : ""} />
+          </IconButton>
+        </div>
       </div>
       {warnings.isPending ? (
         <p className="text-ink-muted">{text.loading}</p>
@@ -66,11 +111,13 @@ export function LogsTab({ warnings }: { readonly warnings: UseQueryResult<Warnin
             {copy.settings.retry}
           </SketchButton>
         </div>
-      ) : warnings.data.days.length === 0 ? (
+      ) : allDays.length === 0 ? (
         <EmptyState picture={<TeacupDoodle />} message={text.quiet} />
+      ) : shownDays.length === 0 ? (
+        <EmptyState picture={<TeacupDoodle />} message={text.noErrors} />
       ) : (
         <div className="flex flex-col gap-8">
-          {warnings.data.days.map((day) => (
+          {shownDays.map((day) => (
             <section key={day.date} aria-label={dayTitle(day.date, warnings.data.today)}>
               <h2 className="m-0 mb-3 text-[15px] font-medium text-ink-soft">
                 {dayTitle(day.date, warnings.data.today)}

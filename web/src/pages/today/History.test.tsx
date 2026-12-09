@@ -37,3 +37,7 @@ test("pointing at a square shows its day and count in our own hint", async () =>
   await userEvent.unhover(square!.parentElement!);
   expect(container.textContent).not.toContain(text.sessionsLabel(text.yesterday, 3));
 });
+
+test("today date line uses spaced Chinese date and short weekday", () => {
+  expect(copy.today.dateLine(new Date(2026, 11, 10))).toBe("2026 年 12 月 10 日 · 周四");
+});
