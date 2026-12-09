@@ -229,13 +229,15 @@ public sealed class TacitApiTests : TacitApiTestBase
         var listed = (await GetAsync("/api/raw?machine=box"))["sessions"]![0]!;
         Assert.Equal(("2026-11-02T08:00:00Z", 4, "why so slow?"), (listed["started"]!.GetValue<string>(), listed["entries"]!.GetValue<int>(), listed["first"]!.GetValue<string>()));
 
-        // Half an emoji left by a client cutting text costs that session its first line, not the whole list.
+        // Half an emoji left by a client cutting text is passed over like any line that cannot be read, not the list
+        // or the session: the first turn that can be read names it, and a damaged first line does not lose its time.
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(late)!, "s3.jsonl"), """
+            not json
             {"ts":"2026-11-03T08:00:00Z","role":"user","text":"cut \ud83d"}
+            {"ts":"2026-11-03T08:01:00Z","role":"user","text":"try again"}
             """ + "\n");
-        var sessions = (await GetAsync("/api/raw?machine=box"))["sessions"]!.AsArray();
-        Assert.Equal(2, sessions.Count);
-        Assert.Null(sessions[1]!["first"]);
+        var cut = (await GetAsync("/api/raw?machine=box"))["sessions"]![1]!;
+        Assert.Equal(("2026-11-03T08:00:00Z", "try again"), (cut["started"]!.GetValue<string>(), cut["first"]!.GetValue<string>()));
 
         var first = await GetAsync("/api/raw/lines?id=workstation/claude/2026-10/s1&limit=10");
         Assert.Equal(10, first["lines"]!.AsArray().Count);

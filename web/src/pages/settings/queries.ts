@@ -14,8 +14,6 @@ export function useSettings() {
     queryKey: ["settings"],
     queryFn: () => call(api.GET("/api/settings")),
     refetchOnWindowFocus: false,
-    // A config.yaml that does not load stays that way until someone fixes it; asking again at once does not help.
-    retry: (failures, error) => !(error instanceof ApiError && error.status < 500) && failures < 3,
   });
 }
 

@@ -97,6 +97,20 @@ public sealed class ActivityReadsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_session_whose_first_turn_cannot_be_read_is_named_by_the_next_one()
+    {
+        var at = Utc(11, 2, 10);
+        SessionLines("workstation", "claude", at,
+            "not json",
+            $$"""{"ts":"{{at:O}}","role":"user","text":"cut \ud83d"}""",
+            $$"""{"ts":"{{at:O}}","role":"user","text":"try again"}""");
+
+        var day = await Reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None);
+
+        Assert.Equal(["try again"], day.Sessions.Select(session => session.First));
+    }
+
+    [Fact]
     public async Task A_waiting_candidate_belongs_to_the_day_of_the_commit_that_added_it()
     {
         Commit("candidates.md", "- [defaults] Prefer small commits.\n", "candidates: add", Utc(11, 1, 23), op: "c1");

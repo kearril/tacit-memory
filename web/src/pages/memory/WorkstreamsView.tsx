@@ -14,7 +14,8 @@ import {
   type WorkstreamStatus,
 } from "../../lib/memory";
 import { memoryPaths, workstreamPath } from "../../lib/routes";
-import { FROM_LIST, GroupHeading, LIST, ListAndDetail, Loaded, PickOne, ROW, Unfold } from "./layout";
+import { GroupHeading, LIST, ListAndDetail, Loaded, PickOne, ROW, Unfold } from "./layout";
+import { useStepsToList } from "./steps";
 import { titlesOf, usePages, useSetStatus, useWorkstream, useWorkstreams, type WorkstreamItem } from "./queries";
 
 const text = copy.memory.workstreams;
@@ -39,6 +40,7 @@ function Group({
   readonly folds: boolean;
 }) {
   const { name } = useParams();
+  const steps = useStepsToList(name !== undefined);
   // A finished workstream is out of the way until asked for, or while it is the one open; once asked, as asked.
   const [asked, setAsked] = useState<boolean | null>(null);
   const open = asked ?? (!folds || items.some((item) => item.name === name));
@@ -50,7 +52,7 @@ function Group({
     <ul className={`${LIST} mt-1`} style={{ "--mark": `--ws-${status}` } as CSSProperties}>
       {items.map((item) => (
         <li key={item.name}>
-          <NavLink to={workstreamPath(item.name)} state={FROM_LIST} className={ROW}>
+          <NavLink to={workstreamPath(item.name)} state={steps} className={ROW}>
             <span className="block font-medium [overflow-wrap:anywhere]">{item.name}</span>
             {item.summary && (
               <span className="mt-0.5 line-clamp-2 block text-sm leading-snug text-ink-soft">{item.summary}</span>
@@ -139,7 +141,8 @@ function Detail({ name, known }: { readonly name: string; readonly known: Readon
         picture={<TeacupDoodle />}
         message={text.notFound(name)}
         action={
-          <Link to={memoryPaths.workstreams} className="text-forest">
+          // Narrower, the detail's own way back already stands above it.
+          <Link to={memoryPaths.workstreams} className="hidden text-forest lg:inline">
             {copy.memory.back}
           </Link>
         }

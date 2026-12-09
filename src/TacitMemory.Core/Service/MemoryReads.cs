@@ -185,16 +185,17 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
         try
         {
             using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-            string? first = null;
+            string? started = null;
             var count = 0;
             while (reader.ReadLine() is { } line)
             {
                 if (line.Length == 0)
                     continue;
-                first ??= line;
+                // The first line with a time, as the day view takes it, so a damaged first line does not lose it.
+                started ??= Started(line);
                 count++;
             }
-            return new RawItem(id, machineName, client, first is null ? null : Started(first), count, ActivityReads.Opening(path)?.First);
+            return new RawItem(id, machineName, client, started, count, ActivityReads.Opening(path)?.First);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -217,10 +218,9 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
         {
             using var document = JsonDocument.Parse(line);
             var root = document.RootElement;
-            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("ts", out var ts) && ts.ValueKind == JsonValueKind.String ? ts.GetString() : null;
+            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("ts", out var ts) && ts.ValueKind == JsonValueKind.String ? ActivityReads.StringOf(ts) : null;
         }
-        // InvalidOperationException: a lone surrogate left by a client cutting text.
-        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
+        catch (JsonException)
         {
             return null;
         }

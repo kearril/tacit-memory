@@ -98,10 +98,17 @@ export function useRawSessions() {
   return useQuery({ queryKey: ["raw"], queryFn: () => call(api.GET("/api/raw")), staleTime: RAW_FRESH });
 }
 
-/** One session as the list has it, read from its own month's folder only; null when there is none. */
+/**
+ * One session as the list has it; null when there is none. Taken from the list when it has been read, as it has when
+ * the session was opened from it; otherwise read from the session's own month folder only.
+ */
 export function useRawSession(id: string) {
+  const queries = useQueryClient();
   const [machine, client, month] = id.split("/");
   return useQuery({
+    initialData: () =>
+      queries.getQueryData<{ sessions: readonly RawItem[] }>(["raw"])?.sessions.find((session) => session.id === id),
+    initialDataUpdatedAt: () => queries.getQueryState(["raw"])?.dataUpdatedAt,
     queryKey: ["raw-session", id],
     queryFn: async () => {
       const { sessions } = await call(api.GET("/api/raw", { params: { query: { machine, client, month } } }));

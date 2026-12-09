@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, call } from "./client";
+import { api, ApiError, call, worthRetrying } from "./client";
 
 function answerWith(response: Response) {
   const fetchMock = vi.fn<(request: Request) => Promise<Response>>(async () => response);
@@ -59,5 +59,14 @@ describe("call", () => {
     const failure = await call(api.GET("/api/status")).catch((error: unknown) => error);
 
     expect(failure).toMatchObject({ status: 502, error: null });
+  });
+});
+
+describe("worthRetrying", () => {
+  it("asks again after a failure on the way or of the service, up to three times, but not after a refusal", () => {
+    expect(worthRetrying(0, new TypeError("Failed to fetch"))).toBe(true);
+    expect(worthRetrying(0, new ApiError(503, { error: "Unavailable", message: "restarting" }))).toBe(true);
+    expect(worthRetrying(3, new ApiError(503, { error: "Unavailable", message: "restarting" }))).toBe(false);
+    expect(worthRetrying(0, new ApiError(404, { error: "MemoryNotFound", message: "no page" }))).toBe(false);
   });
 });

@@ -165,18 +165,31 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
                 if (started is null)
                 {
                     if (!root.TryGetProperty("ts", out var ts) || ts.ValueKind != JsonValueKind.String
-                        || !DateTimeOffset.TryParse(ts.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at))
+                        || !DateTimeOffset.TryParse(StringOf(ts), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at))
                         return null;
                     started = at;
                 }
                 if (root.TryGetProperty("role", out var role) && role.ValueEquals("user")
-                    && root.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String)
-                    return (started.Value, Cut(text.GetString() ?? ""));
+                    && root.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String
+                    && StringOf(text) is { } words)
+                    return (started.Value, Cut(words));
             }
             return null;
         }
-        // InvalidOperationException: a lone surrogate left by a client cutting text.
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    // A string with half an emoji, left by a client cutting text, cannot be read; it counts as missing, not the session.
+    internal static string? StringOf(JsonElement value)
+    {
+        try
+        {
+            return value.GetString();
+        }
+        catch (InvalidOperationException)
         {
             return null;
         }

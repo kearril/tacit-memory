@@ -222,6 +222,20 @@ test("pages are listed newest verified first, without the overturned ones unless
   expect(within(list).getByText("Cache uses Redis").className).toContain("line-through");
 });
 
+test("after opening one page after another beside the list, the way back goes to the list in one step", async () => {
+  fakeMemory();
+  const router = open("/memory/pages");
+  const list = await screen.findByRole("navigation", { name: text.tabs.pages });
+  await userEvent.click(within(list).getByRole("link", { name: /Cache uses Valkey/ }));
+  await screen.findByRole("heading", { name: "Cache uses Valkey" });
+  await userEvent.click(within(list).getByRole("link", { name: /Use PowerShell 7/ }));
+  await screen.findByRole("heading", { name: "Use PowerShell 7" });
+
+  await userEvent.click(screen.getAllByRole("link", { name: text.back })[0] as HTMLElement);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/memory/pages"));
+  expect(router.state.historyAction).toBe("POP");
+});
+
 test("a list row marks a page unconfirmed for more than 180 days", async () => {
   fakeMemory();
   open("/memory/pages");
@@ -329,10 +343,8 @@ test("a page without history says so", async () => {
 test("a page that does not exist offers the way back to the list", async () => {
   fakeMemory();
   open("/memory/pages/nope");
-  await screen.findByText(text.pages.notFound("nope"));
-  expect(screen.getAllByRole("link", { name: text.back }).map((link) => link.getAttribute("href"))).toContain(
-    "/memory/pages",
-  );
+  const missing = (await screen.findByText(text.pages.notFound("nope"))).parentElement as HTMLElement;
+  expect(within(missing).getByRole("link", { name: text.back }).getAttribute("href")).toBe("/memory/pages");
 });
 
 test("conversations are counted by month, and a month opens to its sessions by day", async () => {
@@ -365,6 +377,8 @@ test("the way back from a conversation opened from a month returns to that month
   const router = open("/memory/raw?month=2026-12");
   await userEvent.click(await screen.findByRole("link", { name: /Fix the build/ }));
   await screen.findByRole("heading", { name: "Fix the build" });
+  // The session came from the list already read, so its month was not read again to name it.
+  expect(memory.sentTo("GET", "/api/raw").filter((sent) => sent.query.has("month"))).toEqual([]);
   await userEvent.click(screen.getByRole("link", { name: text.reader.back }));
   await waitFor(() => expect(router.state.location.search).toBe("?month=2026-12"));
 });

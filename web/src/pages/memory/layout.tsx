@@ -53,9 +53,6 @@ export function ListAndDetail({
   );
 }
 
-/** The state a list's links carry, so the way back from what they open is the browser's own back. */
-export const FROM_LIST = "from-list";
-
 /**
  * The way back to a list. Opened from that list, it goes back in history, which returns to the list as it was left:
  * scrolled where it was and with what was open still open. Opened from elsewhere, it goes to the list afresh.
@@ -76,9 +73,9 @@ export function BackLink({
       to={to}
       className={className}
       onClick={(event) => {
-        if (state === FROM_LIST) {
+        if (typeof state === "number") {
           event.preventDefault();
-          void navigate(-1);
+          void navigate(-state);
         }
       }}
     >

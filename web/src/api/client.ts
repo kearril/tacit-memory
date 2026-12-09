@@ -64,3 +64,11 @@ function failureOf(body: unknown): { readonly message: string; readonly error: T
     ? { message: value.message, error: (value as Failure).error }
     : { message: value.message, error: null };
 }
+
+/**
+ * Whether a failed read is worth asking again. A request the service turned down (a missing page, a bad query, a
+ * config.yaml that does not load) gets the same answer again; a failure on the way, or of the service itself, may not.
+ */
+export function worthRetrying(failures: number, error: unknown): boolean {
+  return !(error instanceof ApiError && error.status < 500) && failures < 3;
+}

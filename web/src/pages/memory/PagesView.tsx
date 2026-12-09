@@ -18,7 +18,8 @@ import { copy } from "../../copy";
 import { pageBody, parseHistory, type Revision, STALE_DAYS } from "../../lib/memory";
 import { memoryPaths, pagePath } from "../../lib/routes";
 import { dateKey, daysBetween } from "../../lib/today";
-import { FROM_LIST, LIST, ListAndDetail, Loaded, PickOne, ROW, Unfold } from "./layout";
+import { LIST, ListAndDetail, Loaded, PickOne, ROW, Unfold } from "./layout";
+import { useStepsToList } from "./steps";
 import { type PageItem, titlesOf, useCorroborate, usePage, usePageHistory, usePages } from "./queries";
 
 const text = copy.memory.pages;
@@ -153,9 +154,17 @@ function VerifiedNote({ page, today }: { readonly page: PageItem; readonly today
   );
 }
 
-function PageRow({ page, today }: { readonly page: PageItem; readonly today: string }) {
+function PageRow({
+  page,
+  today,
+  steps,
+}: {
+  readonly page: PageItem;
+  readonly today: string;
+  readonly steps: number | undefined;
+}) {
   return (
-    <NavLink to={pagePath(page.slug)} state={FROM_LIST} className={ROW}>
+    <NavLink to={pagePath(page.slug)} state={steps} className={ROW}>
       <span className="flex items-start gap-2.5">
         <span className="mt-0.5 flex-none">
           <TypeIcon type={page.type} size={16} />
@@ -193,6 +202,7 @@ function PageRow({ page, today }: { readonly page: PageItem; readonly today: str
 
 function PageList({ pages, today }: { readonly pages: readonly PageItem[]; readonly today: string }) {
   const [filters, setFilters] = useState(noFilters);
+  const steps = useStepsToList(useParams().slug !== undefined);
   const shown = pages
     .filter((page) => matches(page, filters))
     .sort((a, b) => (b.verified ?? "").localeCompare(a.verified ?? "") || a.title.localeCompare(b.title));
@@ -220,7 +230,7 @@ function PageList({ pages, today }: { readonly pages: readonly PageItem[]; reado
                   exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.14 } }}
                   transition={{ type: "spring", duration: 0.4, bounce: 0.18 }}
                 >
-                  <PageRow page={page} today={today} />
+                  <PageRow page={page} today={today} steps={steps} />
                 </motion.li>
               ))}
             </AnimatePresence>
@@ -407,7 +417,8 @@ function Detail({
         picture={<TeacupDoodle />}
         message={text.notFound(slug)}
         action={
-          <Link to={memoryPaths.pages} className="text-forest">
+          // Narrower, the detail's own way back already stands above it.
+          <Link to={memoryPaths.pages} className="hidden text-forest lg:inline">
             {copy.memory.back}
           </Link>
         }
