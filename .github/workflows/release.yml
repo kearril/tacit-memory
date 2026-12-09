@@ -19,6 +19,8 @@ jobs:
   package:
     needs: check
     strategy:
+      # Every platform runs to the end, so one run shows all that fails; the release still waits for all of them.
+      fail-fast: false
       matrix:
         include:
           - runtime: win-x64
