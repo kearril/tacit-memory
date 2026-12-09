@@ -67,6 +67,7 @@ function Group({
       {folds ? (
         <>
           <GroupHeading
+            mark={<StatusDot status={status} />}
             label={label}
             count={text.groupCount(items.length)}
             open={open}
@@ -76,7 +77,7 @@ function Group({
         </>
       ) : (
         <>
-          <GroupHeading label={label} count={text.groupCount(items.length)} />
+          <GroupHeading mark={<StatusDot status={status} />} label={label} count={text.groupCount(items.length)} />
           {rows}
         </>
       )}
@@ -86,7 +87,7 @@ function Group({
 
 function WorkstreamList({ items }: { readonly items: readonly WorkstreamItem[] }) {
   return (
-    <nav aria-label={copy.memory.tabs.workstreams} className="flex flex-col gap-5">
+    <nav aria-label={copy.memory.tabs.workstreams} className="flex flex-col gap-7">
       {WORKSTREAM_STATUSES.map((status) => (
         <Group
           key={status}
@@ -156,11 +157,22 @@ function Detail({ name, known }: { readonly name: string; readonly known: Readon
         const status = ws.status ?? "active";
         return (
           <article key={name} className="pen-enter max-w-[46rem]">
-            <header className="flex items-start gap-4">
-              <div className="min-w-0 flex-1">
-                <h2 className="m-0 font-serif text-3xl leading-tight font-semibold [overflow-wrap:anywhere] desk:text-[34px]">
+            <header>
+              <div className="flex items-center gap-2">
+                <h2 className="m-0 min-w-0 font-serif text-3xl leading-tight font-semibold [overflow-wrap:anywhere] desk:text-[34px]">
                   {name}
                 </h2>
+                <MoreMenu
+                  label={text.status}
+                  items={WORKSTREAM_STATUSES.map((next) => ({
+                    label: text.setStatus(text.statuses[next] ?? next),
+                    icon: <StatusDot status={next} />,
+                    disabled: next === status || setStatus.isPending,
+                    onSelect: () => setStatus.mutate(next),
+                  }))}
+                />
+              </div>
+              <div>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   <StatusStamp key={status} status={status} />
                   {setStatus.isSuccess && (
@@ -176,15 +188,6 @@ function Detail({ name, known }: { readonly name: string; readonly known: Readon
                   )}
                 </div>
               </div>
-              <MoreMenu
-                label={text.status}
-                items={WORKSTREAM_STATUSES.map((next) => ({
-                  label: text.setStatus(text.statuses[next] ?? next),
-                  icon: <StatusDot status={next} />,
-                  disabled: next === status || setStatus.isPending,
-                  onSelect: () => setStatus.mutate(next),
-                }))}
-              />
             </header>
             {ws.summary && (
               <p className="mt-6 mb-0 font-serif text-xl leading-relaxed text-ink-soft desk:text-[22px]">
@@ -217,7 +220,7 @@ function Detail({ name, known }: { readonly name: string; readonly known: Readon
 const dotLook = { active: "bg-forest", paused: "bg-amber", done: "bg-pencil" };
 
 function StatusDot({ status }: { readonly status: WorkstreamStatus }) {
-  return <span aria-hidden="true" className={`size-2.5 rounded-full ${dotLook[status]}`} />;
+  return <span aria-hidden="true" className={`size-2.5 flex-none rounded-full ${dotLook[status]}`} />;
 }
 
 /** The workstreams, grouped by how they stand; one picked is read in full beside them. */

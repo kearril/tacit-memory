@@ -149,13 +149,24 @@ export function ActiveCard({ workstreams }: { readonly workstreams: readonly Wor
       {workstreams.length === 0 ? (
         <p className="m-0 text-[15px] text-ink-muted">{copy.active.none}</p>
       ) : (
-        <ul className="m-0 flex list-none flex-col gap-4 p-0">
+        <ul className="m-0 flex list-none flex-col gap-5 p-0">
           {workstreams.map((workstream) => (
             <li key={workstream.name}>
-              <Link to={workstreamPath(workstream.name)} className="block text-ink no-underline">
-                <span className="block text-base font-medium">{workstream.name}</span>
+              <Link
+                to={workstreamPath(workstream.name)}
+                title={workstream.summary ?? undefined}
+                className="group block text-ink no-underline"
+              >
+                <span className="flex items-center gap-2 font-serif text-[17px] font-semibold">
+                  <span aria-hidden="true" className="size-2 flex-none rounded-full bg-forest" />
+                  <span className="decoration-forest-mist decoration-2 underline-offset-4 group-hover:underline">
+                    {workstream.name}
+                  </span>
+                </span>
                 {workstream.summary && (
-                  <span className="mt-0.5 block text-sm text-ink-muted">{workstream.summary}</span>
+                  <span className="mt-1 line-clamp-2 block pl-4 text-[13.5px] leading-relaxed text-ink-muted">
+                    {workstream.summary}
+                  </span>
                 )}
               </Link>
             </li>

@@ -25,4 +25,11 @@ Object.assign(HTMLDialogElement.prototype, {
   },
 });
 
+// jsdom has no layout, so nothing ever resizes; an observer that never reports is all it needs.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
 afterEach(cleanup);

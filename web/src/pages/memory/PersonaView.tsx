@@ -13,8 +13,12 @@ const text = copy.memory.persona;
 /** Where a rule holds, as small pencilled labels: each AND clause one label, its OR choices joined by "or". */
 function ScopeLabels({ scope }: { readonly scope: Scope }) {
   return (
-    <span className="inline-flex flex-wrap items-center gap-1 align-middle" aria-label={text.onlyOn}>
+    <span
+      className="inline-flex flex-wrap items-center gap-1 align-middle text-[12.5px] text-ink-muted"
+      aria-label={text.onlyOn}
+    >
       <ScreenDoodle size={13} className="text-ink-muted" />
+      <span>{text.onlyOnShort}</span>
       {scope.map((clause) => (
         <span
           key={clause.join("|")}
@@ -45,18 +49,23 @@ function RuleList({
   }
   const mark = marks[part.name.toLowerCase()] ?? "bg-pencil";
   return (
-    <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+    <ul className="m-0 flex list-none flex-col gap-3 p-0">
       {part.rules.map((rule: Rule, i) => (
-        <li key={i} className="flex gap-3">
-          <span aria-hidden="true" className={`mt-[0.72em] h-[3px] w-2.5 flex-none -rotate-6 rounded-full ${mark}`} />
-          <div className="min-w-0 flex-1">
-            <Prose text={rule.text} pages={pages} className="text-[15.5px]! leading-relaxed!" />
-            {rule.scope && (
-              <div className="mt-1">
-                <ScopeLabels scope={rule.scope} />
-              </div>
-            )}
-          </div>
+        // Each rule a slip of its own, a stroke of the part's colour down its margin.
+        <li
+          key={i}
+          className="relative rounded-sketch-soft border-pen border-pencil-soft bg-paper/70 py-3 pr-4 pl-5 transition-colors duration-200 hover:border-pencil hover:bg-paper motion-reduce:transition-none"
+        >
+          <span
+            aria-hidden="true"
+            className={`absolute top-3.5 bottom-3.5 left-2 w-[3px] rounded-full opacity-80 ${mark}`}
+          />
+          {rule.scope && (
+            <div className="mb-1.5">
+              <ScopeLabels scope={rule.scope} />
+            </div>
+          )}
+          <Prose text={rule.text} pages={pages} className="text-[15px]! leading-[1.75]!" />
         </li>
       ))}
     </ul>
@@ -136,7 +145,7 @@ function DomainCard({
   const tilt = ["rotate-[-0.6deg]", "rotate-[0.5deg]", "rotate-[-0.2deg]"][index % 3];
   return (
     <li
-      className={`pen-enter rounded-sketch-soft border-pen border-pencil bg-sheet shadow-[2px_3px_0_var(--color-pencil-soft)] transition-[rotate,box-shadow] duration-300 motion-reduce:transition-none ${open ? "rotate-0 shadow-[3px_5px_0_var(--color-pencil-soft)]" : tilt}`}
+      className={`pen-enter rounded-sketch-soft border-pen border-pencil bg-sheet shadow-[2px_3px_0_var(--color-pencil-soft)] transition-[rotate,translate,box-shadow] duration-300 hover:-translate-y-0.5 hover:rotate-0 hover:shadow-[4px_6px_0_var(--color-pencil-soft)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${open ? "rotate-0 shadow-[3px_5px_0_var(--color-pencil-soft)]" : tilt}`}
       style={{ animationDelay: `${0.1 + Math.min(index, 8) * 0.05}s` }}
     >
       {/* The red line every index card has under its title. */}

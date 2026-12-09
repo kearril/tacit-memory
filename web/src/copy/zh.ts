@@ -181,6 +181,7 @@ export const zh = {
         Capabilities: "手边有的工具、环境和服务。",
       } as Record<string, string | undefined>,
       onlyOn: "只在这些条件下生效",
+      onlyOnShort: "只在",
       or: " 或 ",
       // Structure words stay as the persona file writes them.
       domains: "Domain",

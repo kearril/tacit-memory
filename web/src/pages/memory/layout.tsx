@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { ChevronDoodle, SpinnerDoodle, TeacupDoodle } from "../../components/doodles";
 import { SketchButton } from "../../components/pen";
+import { PenScroll } from "../../components/pen-scroll";
 import { copy } from "../../copy";
 
 const text = copy.memory;
@@ -28,11 +29,12 @@ export function ListAndDetail({
   const picked = detail !== null;
   return (
     <div className="mt-8 grid items-start gap-x-12 gap-y-6 lg:grid-cols-[minmax(17rem,22rem)_minmax(0,1fr)]">
-      <div
-        className={`lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:overscroll-contain lg:pr-2 lg:pb-6 ${picked ? "hidden lg:block" : ""}`}
+      <PenScroll
+        className={`lg:sticky lg:top-4 ${picked ? "hidden lg:block" : ""}`}
+        boxClassName="lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:overscroll-contain lg:pr-4 lg:pb-6"
       >
         {list}
-      </div>
+      </PenScroll>
       <div className={`min-w-0 ${picked ? "" : "hidden lg:block"}`}>
         {picked ? (
           <>
@@ -126,25 +128,32 @@ export function Loaded<T>({
   );
 }
 
-/** A heading for a group in a list, with how many it holds; `toggle` makes it open and close the group. */
+/**
+ * A heading for a group in a list, with how many it holds, ruled across the list so the groups stand apart; `mark`
+ * is a small badge before the label, `toggle` makes it open and close the group.
+ */
 export function GroupHeading({
   label,
   count,
+  mark,
   open,
   onToggle,
 }: {
   readonly label: string;
   readonly count: string;
+  readonly mark?: ReactNode;
   readonly open?: boolean;
   readonly onToggle?: () => void;
 }) {
   const inner = (
     <>
-      <span className="font-serif text-[15px] font-semibold text-ink">{label}</span>
+      {mark}
+      <span className="font-serif text-[17px] font-semibold text-ink">{label}</span>
       <span className="text-[13px] text-ink-muted">{count}</span>
+      <span aria-hidden="true" className="h-px flex-1 border-0 border-t border-dashed border-pencil" />
       {onToggle && (
         <ChevronDoodle
-          className={`ml-auto text-ink-muted transition-transform duration-200 motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+          className={`text-ink-muted transition-transform duration-200 motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
         />
       )}
     </>
@@ -155,13 +164,13 @@ export function GroupHeading({
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent px-2 py-1.5 text-left"
+        className="flex w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-2 py-2 text-left"
       >
         {inner}
       </button>
     </h3>
   ) : (
-    <h3 className="m-0 flex items-center gap-2 px-2 py-1.5">{inner}</h3>
+    <h3 className="m-0 flex items-center gap-2.5 px-2 py-2">{inner}</h3>
   );
 }
 

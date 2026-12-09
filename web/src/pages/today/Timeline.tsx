@@ -251,14 +251,14 @@ function Chat({ group }: { readonly group: ChatGroup }) {
       {open && (
         <ul className="pen-enter mt-3.5 mb-0 flex list-none flex-col gap-3 p-0">
           {group.sessions.map((session) => (
-            <li key={session.id} className="flex flex-wrap gap-x-3.5 gap-y-0.5 text-[15px]">
+            <li key={session.id} className="flex items-baseline gap-x-3.5 text-[15px]">
               <span className="w-11 flex-none text-ink-muted tabular-nums">
                 {text.clock(new Date(session.started))}
               </span>
               <span className="w-26 flex-none text-ink-soft">{clientName(session.client)}</span>
               <Link
                 to={rawPath(session.id)}
-                className="min-w-0 [overflow-wrap:anywhere] text-ink no-underline decoration-pencil hover:underline"
+                className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere] text-ink no-underline decoration-pencil hover:underline"
               >
                 {session.first}
               </Link>
