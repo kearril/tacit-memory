@@ -9,6 +9,11 @@ export type DayWrite = components["schemas"]["DayWrite"];
 export type DayCandidate = components["schemas"]["DayCandidate"];
 export type TacitStatus = components["schemas"]["TacitStatus"];
 
+/** Gap between consecutive events that begins a new working chapter on the day spread. */
+const CHAPTER_GAP_MS = 45 * 60_000;
+
+export const PERIODS: readonly Period[] = ["night", "morning", "afternoon", "evening"];
+
 /** The browser's time zone, as the API takes it (an IANA name such as Asia/Shanghai). */
 export function browserZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -71,43 +76,6 @@ export interface ClientCount {
   readonly count: number;
 }
 
-/** The sessions of one part of the day on one machine, newest first. */
-export interface ChatGroup {
-  readonly period: Period;
-  readonly machine: string;
-  readonly latest: Date;
-  readonly sessions: readonly DaySession[];
-  readonly clients: readonly ClientCount[];
-}
-
-export function groupChats(sessions: readonly DaySession[]): ChatGroup[] {
-  const groups = new Map<string, DaySession[]>();
-  for (const session of sessions) {
-    const key = `${periodOf(new Date(session.started))}\u0000${session.machine}`;
-    groups.set(key, [...(groups.get(key) ?? []), session]);
-  }
-  return [...groups.values()].map((members) => {
-    const sorted = [...members].sort((a, b) => Date.parse(b.started) - Date.parse(a.started));
-    const counts = new Map<string, number>();
-    for (const session of sorted) {
-      counts.set(session.client, (counts.get(session.client) ?? 0) + 1);
-    }
-    const first = sorted[0]!;
-    return {
-      period: periodOf(new Date(first.started)),
-      machine: first.machine,
-      latest: new Date(first.started),
-      sessions: sorted,
-      clients: [...counts].map(([client, count]) => ({ client, count })).sort((a, b) => b.count - a.count),
-    };
-  });
-}
-
-export type Entry =
-  | { readonly kind: "ask"; readonly at: Date; readonly candidate: DayCandidate }
-  | { readonly kind: "note"; readonly at: Date; readonly write: DayWrite }
-  | { readonly kind: "chat"; readonly at: Date; readonly group: ChatGroup };
-
 export type Filter = "all" | "note" | "ask";
 
 /** Two candidates are the same while their text and the moment they were added agree; numbers shift. */
@@ -115,16 +83,294 @@ export function candidateKey(candidate: DayCandidate): string {
   return `${candidate.added}\u0000${candidate.text}`;
 }
 
-/** The day's events, newest first; a filter keeps only what was written down, or only what waits for you. */
-export function timeline(day: ActivityDay, candidates: readonly DayCandidate[], filter: Filter = "all"): Entry[] {
-  const entries: Entry[] = [
-    ...candidates.map((candidate) => ({ kind: "ask" as const, at: new Date(candidate.added), candidate })),
-    ...day.writes.map((write) => ({ kind: "note" as const, at: new Date(write.at), write })),
-    ...groupChats(day.sessions).map((group) => ({ kind: "chat" as const, at: group.latest, group })),
-  ];
-  return entries
-    .filter((entry) => filter === "all" || entry.kind === filter)
-    .sort((a, b) => b.at.getTime() - a.at.getTime());
+export type RelativeAge =
+  | { readonly kind: "today"; readonly date: Date }
+  | { readonly kind: "yesterday"; readonly date: Date }
+  | { readonly kind: "daysAgo"; readonly days: number; readonly date: Date }
+  | { readonly kind: "date"; readonly days: number; readonly date: Date };
+
+/** How many local calendar days before `referenceKey` a candidate was added. */
+export function relativeAge(added: string, referenceKey: string): RelativeAge {
+  const date = new Date(added);
+  const days = daysBetween(dateKey(date), referenceKey);
+  if (days <= 0) {
+    return { kind: "today", date };
+  }
+  if (days === 1) {
+    return { kind: "yesterday", date };
+  }
+  if (days <= 6) {
+    return { kind: "daysAgo", days, date };
+  }
+  return { kind: "date", days, date };
+}
+
+export type HeadingKind = "sessions" | "writes" | "waiting" | "quiet";
+
+/** Picks the day's leading headline so a day with writes or waiting rules never announces "0 conversations". */
+export function headingKind(sessions: number, writes: number, waiting: number): HeadingKind {
+  if (sessions > 0) {
+    return "sessions";
+  }
+  if (writes > 0) {
+    return "writes";
+  }
+  if (waiting > 0) {
+    return "waiting";
+  }
+  return "quiet";
+}
+
+export interface DayMark {
+  readonly id: string;
+  readonly kind: "chat" | "note" | "ask";
+  readonly at: Date;
+  readonly period: Period;
+  /** Horizontal percentage across the 24-hour local day, inset slightly so edge marks stay inside the track. */
+  readonly position: number;
+  readonly label: string;
+}
+
+function dayPosition(at: Date): number {
+  const minutes = at.getHours() * 60 + at.getMinutes() + at.getSeconds() / 60;
+  const pct = (minutes / (24 * 60)) * 100;
+  return Math.min(98.6, Math.max(1.4, pct));
+}
+
+/** Projects the day's own events onto the 24-hour daylight horizon, chronologically ascending. */
+export function dayMarks(day: ActivityDay, todayCandidates: readonly DayCandidate[]): DayMark[] {
+  const marks: DayMark[] = [];
+  for (const session of day.sessions) {
+    const at = new Date(session.started);
+    marks.push({
+      id: `chat:${session.id}`,
+      kind: "chat",
+      at,
+      period: periodOf(at),
+      position: dayPosition(at),
+      label: session.first,
+    });
+  }
+  day.writes.forEach((write, index) => {
+    const at = new Date(write.at);
+    marks.push({
+      id: `note:${write.at}:${write.kind}:${write.target ?? ""}:${index}`,
+      kind: "note",
+      at,
+      period: periodOf(at),
+      position: dayPosition(at),
+      label: write.title ?? write.target ?? write.excerpt ?? write.kind,
+    });
+  });
+  for (const candidate of todayCandidates) {
+    const at = new Date(candidate.added);
+    marks.push({
+      id: `ask:${candidateKey(candidate)}`,
+      kind: "ask",
+      at,
+      period: periodOf(at),
+      position: dayPosition(at),
+      label: candidate.text,
+    });
+  }
+  return marks.sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+export type NoteCategory = "workstream" | "page" | "rule" | "other";
+
+/** One or more writes to the same target folded together inside a working chapter. */
+export interface NoteCard {
+  readonly id: string;
+  readonly category: NoteCategory;
+  readonly target: string | null;
+  readonly title: string | null;
+  /** Folded writes, newest first. */
+  readonly writes: readonly DayWrite[];
+  /** Distinct op kinds among the folded writes, newest first. */
+  readonly kinds: readonly string[];
+  readonly latest: Date;
+  readonly excerpt: string | null;
+  readonly excerptKind: string | null;
+}
+
+export interface MachineChats {
+  readonly machine: string;
+  /** Sessions on this machine in this chapter, newest first. */
+  readonly sessions: readonly DaySession[];
+  /** Client breakdown, most frequent first. */
+  readonly clients: readonly ClientCount[];
+}
+
+/** A natural working chapter: events separated by at most `CHAPTER_GAP_MS`. */
+export interface Chapter {
+  readonly id: string;
+  readonly start: Date;
+  readonly end: Date;
+  readonly period: Period;
+  readonly notes: readonly NoteCard[];
+  readonly chats: readonly MachineChats[];
+  readonly writeCount: number;
+  readonly sessionCount: number;
+}
+
+const EXCERPT_PRIORITY: Record<string, number> = {
+  "ws-log": 5,
+  "rule-add": 5,
+  "page-new": 4,
+  "page-supersede": 4,
+  "page-update": 4,
+  "ws-set": 3,
+  "ws-status": 2,
+};
+
+function categoryOf(kind: string): NoteCategory {
+  if (kind.startsWith("ws-")) {
+    return "workstream";
+  }
+  if (kind.startsWith("page-")) {
+    return "page";
+  }
+  if (kind === "rule-add") {
+    return "rule";
+  }
+  return "other";
+}
+
+function foldNotes(writes: readonly DayWrite[]): NoteCard[] {
+  const sorted = [...writes].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const grouped = new Map<string, DayWrite[]>();
+  sorted.forEach((write, index) => {
+    const category = categoryOf(write.kind);
+    const key =
+      (category === "workstream" || category === "page") && write.target !== null
+        ? `${category}:${write.target}`
+        : `${category}:${write.at}:${index}`;
+    const bucket = grouped.get(key);
+    if (bucket) {
+      bucket.push(write);
+    } else {
+      grouped.set(key, [write]);
+    }
+  });
+
+  const cards: NoteCard[] = [];
+  for (const [key, members] of grouped) {
+    const first = members[0];
+    const category = categoryOf(first.kind);
+    const kinds = [...new Set(members.map((item) => item.kind))];
+    const title = members.find((item) => item.title !== null)?.title ?? null;
+    const best = [...members]
+      .filter((item): item is DayWrite & { readonly excerpt: string } => Boolean(item.excerpt))
+      .sort((a, b) => {
+        const priority = (EXCERPT_PRIORITY[b.kind] ?? 1) - (EXCERPT_PRIORITY[a.kind] ?? 1);
+        return priority !== 0 ? priority : Date.parse(b.at) - Date.parse(a.at);
+      })[0];
+    cards.push({
+      id: `${key}:${first.at}`,
+      category,
+      target: first.target,
+      title,
+      writes: members,
+      kinds,
+      latest: new Date(first.at),
+      excerpt: best?.excerpt ?? null,
+      excerptKind: best?.kind ?? null,
+    });
+  }
+  return cards.sort((a, b) => b.latest.getTime() - a.latest.getTime());
+}
+
+function groupByMachine(sessions: readonly DaySession[]): MachineChats[] {
+  const byMachine = new Map<string, DaySession[]>();
+  for (const session of sessions) {
+    const bucket = byMachine.get(session.machine);
+    if (bucket) {
+      bucket.push(session);
+    } else {
+      byMachine.set(session.machine, [session]);
+    }
+  }
+  return [...byMachine.entries()]
+    .map(([machine, list]) => {
+      const sorted = [...list].sort((a, b) => Date.parse(b.started) - Date.parse(a.started));
+      const counts = new Map<string, number>();
+      for (const session of sorted) {
+        counts.set(session.client, (counts.get(session.client) ?? 0) + 1);
+      }
+      return {
+        machine,
+        sessions: sorted,
+        clients: [...counts].map(([client, count]) => ({ client, count })).sort((a, b) => b.count - a.count),
+      };
+    })
+    .sort((a, b) => Date.parse(b.sessions[0].started) - Date.parse(a.sessions[0].started));
+}
+
+type ChapterItem =
+  | { readonly kind: "note"; readonly at: Date; readonly write: DayWrite }
+  | { readonly kind: "chat"; readonly at: Date; readonly session: DaySession };
+
+/**
+ * Clusters the day's writes and sessions into natural working chapters (newest first), folding consecutive writes to
+ * the same workstream or page within each chapter into a single card.
+ */
+export function buildChapters(
+  day: ActivityDay,
+  { filter = "all", period = null }: { readonly filter?: Filter; readonly period?: Period | null } = {},
+): Chapter[] {
+  if (filter === "ask") {
+    return [];
+  }
+  const items: ChapterItem[] = [];
+  for (const write of day.writes) {
+    const at = new Date(write.at);
+    if (period === null || periodOf(at) === period) {
+      items.push({ kind: "note", at, write });
+    }
+  }
+  if (filter === "all") {
+    for (const session of day.sessions) {
+      const at = new Date(session.started);
+      if (period === null || periodOf(at) === period) {
+        items.push({ kind: "chat", at, session });
+      }
+    }
+  }
+  if (items.length === 0) {
+    return [];
+  }
+  items.sort((a, b) => a.at.getTime() - b.at.getTime());
+
+  const buckets: ChapterItem[][] = [[items[0]]];
+  for (let i = 1; i < items.length; i++) {
+    const current = items[i];
+    const lastBucket = buckets[buckets.length - 1];
+    const prev = lastBucket[lastBucket.length - 1];
+    if (current.at.getTime() - prev.at.getTime() > CHAPTER_GAP_MS) {
+      buckets.push([current]);
+    } else {
+      lastBucket.push(current);
+    }
+  }
+
+  return buckets
+    .map((bucket) => {
+      const start = bucket[0].at;
+      const end = bucket[bucket.length - 1].at;
+      const writes = bucket.flatMap((item) => (item.kind === "note" ? [item.write] : []));
+      const sessions = bucket.flatMap((item) => (item.kind === "chat" ? [item.session] : []));
+      return {
+        id: `${start.toISOString()}-${end.toISOString()}`,
+        start,
+        end,
+        period: periodOf(end),
+        notes: foldNotes(writes),
+        chats: groupByMachine(sessions),
+        writeCount: writes.length,
+        sessionCount: sessions.length,
+      };
+    })
+    .sort((a, b) => b.end.getTime() - a.end.getTime());
 }
 
 const WORKSTREAM_WRITES = new Set(["ws-set", "ws-log", "ws-status"]);

@@ -221,4 +221,77 @@ public sealed class ActivityReadsTests : IDisposable
             [("claude", "dev-box", Utc(11, 1, 8)), ("omp", "workstation", Utc(11, 2, 7))],
             clients.Select(client => (client.Client, client.Machine, client.Started.ToUniversalTime())));
     }
+
+    [Fact]
+    public async Task Earlier_waiting_candidates_are_returned_separately_from_the_requested_day()
+    {
+        Commit("candidates.md", "- [defaults] Prefer small commits.\n", "candidates: add", Utc(11, 1, 23), op: "c1");
+        Commit("candidates.md", "- [defaults] Prefer small commits.\n- [must] Ask before deleting a branch.\n", "candidates: add", Utc(11, 2, 9, 30), op: "c2");
+
+        var yesterday = await Reads.DayAsync(new DateOnly(2026, 11, 1), TimeZoneInfo.Utc, CancellationToken.None);
+        var today = await Reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None);
+
+        Assert.Equal(["Prefer small commits."], yesterday.Candidates.Select(candidate => candidate.Text));
+        Assert.Empty(yesterday.EarlierCandidates);
+        Assert.Equal(["Ask before deleting a branch."], today.Candidates.Select(candidate => candidate.Text));
+        var earlier = Assert.Single(today.EarlierCandidates);
+        Assert.Equal((1, "Prefer small commits.", Utc(11, 1, 23)), (earlier.Number, earlier.Text, earlier.Added.ToUniversalTime()));
+    }
+
+    [Fact]
+    public async Task Writes_extract_clean_excerpts_for_all_seven_write_kinds()
+    {
+        Commit("pages/old-pool.md", "---\ntitle: Old pool\ntype: decision\n---\nOld settings.\n", "page: new old-pool", Utc(11, 1, 10), op: "w0");
+        Commit("pages/db-pool.md", "---\ntitle: DB pool\ntype: decision\nverified: 2026-11-02\n---\n\nUse `max_conns=20` with **PgBouncer**; see [[old-pool|previous config]].\n", "page: new db-pool", Utc(11, 2, 1), op: "w1");
+        Commit("pages/db-pool.md", "---\ntitle: DB pool\ntype: decision\nverified: 2026-11-02\nupdated: 2026-11-02\n---\n\nUse `max_conns=20` with **PgBouncer**; see [[old-pool|previous config]].\n\n## Limits\nCap idle timeout at 30s.\n\n## Sources\n- raw:dev-box/claude/2026-11/abc\n", "page: update db-pool", Utc(11, 2, 2), op: "w2");
+
+        // Supersede changes both old and new files in one commit; excerpt must come from the new page.
+        File.WriteAllText(Path.Combine(Memory, "pages/old-pool.md"), "---\ntitle: Old pool\ntype: decision\ndeprecated: true\nreplaced_by: new-pool\n---\nOld settings.\n");
+        TestHome.Git(Memory, "add", "--", "pages/old-pool.md");
+        Commit("pages/new-pool.md", "---\ntitle: New pool\ntype: decision\nsupersedes:\n  - old-pool\n---\nSwitch to transaction pooling.\n", "page: supersede old-pool with new-pool", Utc(11, 2, 3), op: "w3");
+
+        Commit("workstreams/my-app.md", "---\nstatus: active\nsummary: \"Migrate billing service\"\n---\n\n## State\nShadow reads enabled in staging.\n", "ws: set my-app State", Utc(11, 2, 4), op: "w4");
+        Commit("workstreams/my-app.md", "---\nstatus: active\nsummary: \"Migrate billing service\"\n---\n\n## State\nShadow reads enabled in staging.\n\n## Log\n- 2026-11-02 (dev-box): Verified zero diff across `10k` invoices.\n", "ws: log my-app", Utc(11, 2, 5), op: "w5");
+        Commit("workstreams/my-app.md", "---\nstatus: paused\nsummary: \"Waiting on vendor webhook\"\n---\n\n## State\nShadow reads enabled in staging.\n\n## Log\n- 2026-11-02 (dev-box): Verified zero diff across `10k` invoices.\n", "ws: status my-app paused", Utc(11, 2, 6), op: "w6");
+        Commit("persona.md", "## Must\n- Keep commit messages concise.\n\n## Domains\n\n### deploy\n> when touching deploy scripts\n\n#### Defaults\n- Dry-run migrations before applying.\n", "persona: add rule", Utc(11, 2, 7), op: "w7");
+
+        var day = await Reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None);
+
+        Assert.Equal(
+            [
+                (WriteOp.PageNew, "Use max_conns=20 with PgBouncer; see previous config."),
+                (WriteOp.PageUpdate, "Cap idle timeout at 30s."),
+                (WriteOp.PageSupersede, "Switch to transaction pooling."),
+                (WriteOp.WorkstreamSet, "Shadow reads enabled in staging."),
+                (WriteOp.WorkstreamLog, "Verified zero diff across 10k invoices."),
+                (WriteOp.WorkstreamStatus, "Waiting on vendor webhook"),
+                (WriteOp.RuleAdd, "Keep commit messages concise."),
+            ],
+            day.Writes.Select(write => (write.Kind, write.Excerpt)));
+    }
+
+    [Fact]
+    public async Task Write_excerpt_handles_metadata_only_commits_status_only_and_emoji_truncation()
+    {
+        Commit("pages/notes.md", "---\ntitle: Notes\ntype: reference\n---\nInitial body.\n\n## Sources\n- raw:dev-box/claude/2026-11/s1\n", "page: new notes", Utc(11, 1, 10), op: "m0");
+        Commit("pages/notes.md", "---\ntitle: Notes\ntype: reference\ntags:\n  - ops\nupdated: 2026-11-02\n---\nInitial body.\n\n## Sources\n- raw:dev-box/claude/2026-11/s1\n- raw:dev-box/claude/2026-11/s2\n", "page: update notes", Utc(11, 2, 1), op: "m1");
+        Commit("pages/prose-fields.md", "---\ntitle: Prose fields\ntype: reference\n---\nStatus: staging healthy.\n", "page: new prose-fields", Utc(11, 2, 2), op: "m2");
+        Commit("pages/code-plus.md", "---\ntitle: Plus lines\ntype: reference\n---\n++ counter\n", "page: new code-plus", Utc(11, 2, 3), op: "m3");
+        Commit("workstreams/my-app.md", "---\nstatus: active\n---\n", "ws: set my-app State", Utc(11, 1, 11), op: "m4");
+        Commit("workstreams/my-app.md", "---\nstatus: done\n---\n", "ws: status my-app done", Utc(11, 2, 4), op: "m5");
+        var longNote = new string('a', ActivityReads.FirstLength - 2) + "\ud83d\ude00 trailing";
+        Commit("workstreams/my-app.md", $"---\nstatus: done\n---\n\n## Log\n- 2026-11-02 (dev-box): {longNote}\n", "ws: log my-app", Utc(11, 2, 5), op: "m6");
+
+        var day = await Reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None);
+
+        Assert.Equal(
+            [
+                (WriteOp.PageUpdate, (string?)null),
+                (WriteOp.PageNew, "Status: staging healthy."),
+                (WriteOp.PageNew, "++ counter"),
+                (WriteOp.WorkstreamStatus, "done"),
+                (WriteOp.WorkstreamLog, new string('a', ActivityReads.FirstLength - 2) + "…"),
+            ],
+            day.Writes.Select(write => (write.Kind, write.Excerpt)));
+    }
 }

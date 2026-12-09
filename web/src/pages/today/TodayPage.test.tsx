@@ -1,0 +1,308 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { components } from "../../api/schema";
+import { copy } from "../../copy";
+import { TodayPage } from "./TodayPage";
+
+type ActivityDay = components["schemas"]["ActivityDay"];
+
+const text = copy.today;
+const localIso = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).toISOString();
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+const healthyStatus = {
+  files: { home: "/home/me/.tacit", config: "/home/me/.tacit/config.yaml", logs: "/home/me/.tacit/logs" },
+  version: "2.0.0",
+  machine: "workstation",
+  description: null,
+  repos: [
+    { repo: "memory", path: "/m", state: "synced", ahead: 0, message: null, pulled: false },
+    { repo: "raw", path: "/r", state: "synced", ahead: 0, message: null, pulled: false },
+  ],
+  candidates: 0,
+  embedding: { url: "http://127.0.0.1:9/v1", model: "stub", key: null },
+  decision: { url: "http://127.0.0.1:9/v1", model: "stub", key: null },
+  transcripts: 0,
+  clients: [],
+  listener: null,
+  restartNeeded: false,
+  restartProblem: null,
+};
+
+function stubTodayApi(
+  day: ActivityDay,
+  { onApprove }: { readonly onApprove?: (body: unknown) => Response | void } = {},
+) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
+      const method = input instanceof Request ? input.method : (init?.method ?? "GET");
+      if (url.pathname === `/api/activity/${day.date}`) {
+        return json(day);
+      }
+      if (url.pathname === "/api/activity/days") {
+        return json({ from: "2026-08-01", to: "2026-12-10", days: [], clients: [] });
+      }
+      if (url.pathname === "/api/status") {
+        return json(healthyStatus);
+      }
+      if (url.pathname === "/api/workstreams") {
+        return json({ workstreams: [] });
+      }
+      if (url.pathname === "/api/release") {
+        return json({ latestVersion: null, releaseUrl: null });
+      }
+      if (url.pathname === "/api/candidates/approve" && method === "POST") {
+        const body =
+          input instanceof Request
+            ? await input.clone().json()
+            : typeof init?.body === "string"
+              ? JSON.parse(init.body)
+              : null;
+        return onApprove?.(body) ?? json({ status: "done", message: "Approved." });
+      }
+      return json({ error: "not_found", message: url.pathname }, 404);
+    }),
+  );
+}
+
+function open(path = "/") {
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter(
+    [
+      { path: "/", element: <TodayPage /> },
+      { path: "/day/:date", element: <TodayPage /> },
+    ],
+    { initialEntries: [path] },
+  );
+  render(
+    <QueryClientProvider client={queries}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 10, 14, 0));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+test("quiet day with no sessions, writes or candidates shows the quiet empty state", async () => {
+  stubTodayApi({ date: "2026-12-10", sessions: [], writes: [], candidates: [], earlierCandidates: [] });
+  open("/");
+
+  expect(await screen.findByRole("heading", { level: 1, name: text.quietTodayHeading })).toBeTruthy();
+  expect(screen.getByText(text.quiet)).toBeTruthy();
+});
+
+test("today with only earlier waiting candidates shows the sticky board with age tags and allows approval", async () => {
+  const approved: unknown[] = [];
+  const day: ActivityDay = {
+    date: "2026-12-10",
+    sessions: [],
+    writes: [],
+    candidates: [],
+    earlierCandidates: [
+      {
+        number: 1,
+        section: "Defaults",
+        domain: null,
+        trigger: null,
+        tags: null,
+        text: "Prefer focused unit tests.",
+        added: localIso(9, 18, 30),
+      },
+      {
+        number: 2,
+        section: "Must",
+        domain: "deploy",
+        trigger: "when releasing",
+        tags: null,
+        text: "Dry-run migrations first.",
+        added: localIso(7, 11, 0),
+      },
+    ],
+  };
+  stubTodayApi(day, {
+    onApprove: (body) => {
+      approved.push(body);
+      day.earlierCandidates = day.earlierCandidates.slice(1);
+    },
+  });
+  open("/");
+
+  expect(await screen.findByRole("heading", { level: 1, name: text.headingWaiting(2) })).toBeTruthy();
+  expect(screen.queryByText(text.quiet)).toBeNull();
+  const board = screen.getByRole("region", { name: text.board.heading });
+  expect(within(board).getByText(text.board.earlierYesterday)).toBeTruthy();
+  expect(within(board).getByText(text.board.earlierDaysAgo(3))).toBeTruthy();
+
+  const firstKeep = screen.getAllByRole("button", { name: text.ask.keep })[0];
+  expect(firstKeep).toBeDefined();
+  if (firstKeep) {
+    await userEvent.click(firstKeep);
+  }
+
+  expect(approved).toEqual([{ numbers: [1], expected: ["Prefer focused unit tests."] }]);
+  expect(await screen.findByText(text.ask.kept, { exact: false })).toBeTruthy();
+  // Approving the first sticky note keeps it in slot 0 ahead of the second note so the grid does not jump.
+  const cards = within(board).getAllByRole("article");
+  expect(cards[0]?.textContent).toContain("Prefer focused unit tests.");
+  expect(cards[1]?.textContent).toContain("Dry-run migrations first.");
+});
+
+test("a day with writes and zero sessions leads with writes and folds same-target writes with excerpts", async () => {
+  stubTodayApi({
+    date: "2026-12-10",
+    sessions: [],
+    writes: [
+      {
+        at: localIso(10, 2, 10),
+        kind: "ws-set",
+        target: "my-app",
+        title: null,
+        excerpt: "Updated staging notes.",
+      },
+      {
+        at: localIso(10, 2, 21),
+        kind: "ws-log",
+        target: "my-app",
+        title: null,
+        excerpt: "Verified release checklist.",
+      },
+      {
+        at: localIso(10, 2, 25),
+        kind: "ws-set",
+        target: "billing",
+        title: null,
+        excerpt: null,
+      },
+      {
+        at: localIso(10, 2, 26),
+        kind: "ws-status",
+        target: "billing",
+        title: null,
+        excerpt: "paused",
+      },
+    ],
+    candidates: [],
+    earlierCandidates: [],
+  });
+  open("/");
+
+  expect(await screen.findByRole("heading", { level: 1, name: text.headingWrites(4) })).toBeTruthy();
+  expect(screen.queryByText(/聊了 0 次/)).toBeNull();
+  expect(screen.getByText("Verified release checklist.")).toBeTruthy();
+  expect(screen.getAllByText(text.chapter.foldedWrites(2))).toHaveLength(2);
+  expect(screen.getByText(text.chapter.statusChanged("已暂停"))).toBeTruthy();
+});
+
+test("past days ignore earlier carryover candidates from other days", async () => {
+  stubTodayApi({
+    date: "2026-12-08",
+    sessions: [],
+    writes: [],
+    candidates: [],
+    earlierCandidates: [
+      {
+        number: 1,
+        section: "Must",
+        domain: null,
+        trigger: null,
+        tags: null,
+        text: "Should not appear on past day.",
+        added: localIso(5, 10, 0),
+      },
+    ],
+  });
+  open("/day/2026-12-08");
+
+  expect(await screen.findByRole("heading", { level: 1, name: text.quietHeading })).toBeTruthy();
+  expect(screen.queryByText("Should not appear on past day.")).toBeNull();
+});
+
+test("daylight ribbon filters chapters by period, cooperates with summary filters, and chat strip previews two sessions", async () => {
+  stubTodayApi({
+    date: "2026-12-10",
+    sessions: [
+      {
+        id: "workstation/claude/2026-12/s1",
+        machine: "workstation",
+        client: "claude",
+        started: localIso(10, 9, 10),
+        first: "Morning chat one",
+      },
+      {
+        id: "workstation/claude/2026-12/s2",
+        machine: "workstation",
+        client: "claude",
+        started: localIso(10, 9, 20),
+        first: "Morning chat two",
+      },
+      {
+        id: "workstation/omp/2026-12/s3",
+        machine: "workstation",
+        client: "omp",
+        started: localIso(10, 9, 30),
+        first: "Morning chat three",
+      },
+    ],
+    writes: [
+      {
+        at: localIso(10, 15, 15),
+        kind: "page-new",
+        target: "db-pool",
+        title: "DB pool",
+        excerpt: "Cap pool size at 20.",
+      },
+    ],
+    candidates: [
+      {
+        number: 1,
+        section: "Defaults",
+        domain: null,
+        trigger: null,
+        tags: null,
+        text: "Run format before committing.",
+        added: localIso(10, 15, 20),
+      },
+    ],
+    earlierCandidates: [],
+  });
+  open("/");
+
+  expect(await screen.findByRole("heading", { level: 1, name: text.heading(3) })).toBeTruthy();
+  // Latest two morning sessions are shown by default; the oldest one is tucked behind the expand toggle.
+  expect(screen.getByText("Morning chat three")).toBeTruthy();
+  expect(screen.getByText("Morning chat two")).toBeTruthy();
+  const expand = screen.getByRole("button", { name: text.chapter.moreSessions(1) });
+  expect(expand.getAttribute("aria-expanded")).toBe("false");
+  await userEvent.click(expand);
+  expect(expand.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("Morning chat one")).toBeTruthy();
+
+  // Clicking "上午" on the ribbon hides the afternoon note card and candidate.
+  const ribbon = screen.getByRole("region", { name: text.ribbon.label });
+  const morningButton = within(ribbon).getByRole("button", { name: text.ribbon.periodLabel(text.periods.morning, 3) });
+  await userEvent.click(morningButton);
+  expect(morningButton.getAttribute("aria-pressed")).toBe("true");
+  await waitFor(() => expect(screen.queryByText("DB pool")).toBeNull());
+  expect(screen.queryByText("Run format before committing.")).toBeNull();
+
+  // Picking "1 条规则" in the summary resets period and focuses the sticky board.
+  await userEvent.click(screen.getByRole("button", { name: text.summary.rules(1) }));
+  expect(screen.getByText("Run format before committing.")).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText("Morning chat three")).toBeNull());
+});

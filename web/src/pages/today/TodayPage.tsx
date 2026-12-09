@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
+import { useLatestRelease, useStatus } from "../../api/queries";
 import { useDocumentTitle } from "../../app/use-document-title";
 import { MoonDoodle, SunDoodle, TeacupDoodle } from "../../components/doodles";
 import { EmptyState, Encircle, SketchButton, TextButton } from "../../components/pen";
@@ -8,20 +9,26 @@ import { isDaytime } from "../../lib/daytime";
 import { paths } from "../../lib/routes";
 import {
   type ActivityDay,
+  buildChapters,
   candidateKey,
   dateKey,
   dateOf,
   type DayCandidate,
+  dayMarks,
   type Filter,
+  headingKind,
+  type Period,
+  periodOf,
+  relativeAge,
   summarize,
-  timeline,
 } from "../../lib/today";
 import { NotFound } from "../NotFound";
 import { ActiveCard, ClientsCard, StatusCard, StatusLine } from "./Cards";
+import { ChapterStream } from "./ChapterStream";
+import { DaylightRibbon } from "./DaylightRibbon";
 import { History } from "./History";
-import { useLatestRelease, useStatus } from "../../api/queries";
-import { isMovedList, useActiveWorkstreams, useDay, useHistory, useReview, useWaiting, type Verdict } from "./queries";
-import { type Decided, Timeline } from "./Timeline";
+import { isMovedList, useActiveWorkstreams, useDay, useHistory, useReview, type Verdict } from "./queries";
+import { type Decided, StickyBoard } from "./StickyBoard";
 
 const text = copy.today;
 
@@ -67,16 +74,12 @@ function Day({
   const status = useStatus();
   const active = useActiveWorkstreams();
   const release = useLatestRelease();
-  const waiting = useWaiting();
 
   const counts = useMemo(
     () => new Map((history.data?.days ?? []).map((item) => [item.date, item.sessions] as const)),
     [history.data],
   );
   const latest = release.data?.latestVersion ?? null;
-  // Today also recalls the rules added on earlier days that still wait: they would otherwise sit unseen on their day.
-  const earlier =
-    isToday && waiting.data && day.data ? Math.max(0, waiting.data.candidates.length - day.data.candidates.length) : 0;
 
   return (
     <div className="flex flex-col gap-8 desk:flex-row desk:flex-wrap desk:items-start desk:gap-12 desk:pt-8">
@@ -103,7 +106,7 @@ function Day({
           // Keyed by the day, so a filter or a decision on one day does not carry over to another, and each day
           // arrives with its own small entrance; the frame around it stays, so the marks in it can slide.
           <div key={date} className="pen-enter">
-            <DayStory day={day.data} isToday={isToday} earlier={earlier} night={!isDaytime(now)} />
+            <DayStory day={day.data} isToday={isToday} night={!isDaytime(now)} />
           </div>
         )}
       </section>
@@ -127,47 +130,99 @@ function Day({
 function DayStory({
   day,
   isToday,
-  earlier,
   night,
 }: {
   readonly day: ActivityDay;
   readonly isToday: boolean;
-  /** Rules added on earlier days that still wait; counted on today only. */
-  readonly earlier: number;
   readonly night: boolean;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
+  const [period, setPeriod] = useState<Period | null>(null);
   const [decided, setDecided] = useState<ReadonlyMap<string, Decided>>(new Map());
+  const [pinnedOrder, setPinnedOrder] = useState<readonly string[] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const review = useReview(day.date);
 
-  // What the service still lists, plus what was decided here: those stay, ticked or struck through.
-  const candidates = useMemo(() => {
-    const waiting = day.candidates.filter((candidate) => !decided.has(candidateKey(candidate)));
-    return [...waiting, ...[...decided.values()].map((item) => item.candidate)];
-  }, [day.candidates, decided]);
-  const waiting = candidates.filter((candidate) => !decided.has(candidateKey(candidate))).length;
+  // On today, unresolved rules from earlier days join the sticky board so the inbox can be cleared in one place.
+  const liveCandidates = useMemo(
+    () => (isToday ? [...day.candidates, ...day.earlierCandidates] : day.candidates),
+    [day.candidates, day.earlierCandidates, isToday],
+  );
+  // Once a review starts, keep every note in its original slot so neighboring cards never swap places or tilt.
+  const boardCandidates = useMemo(() => {
+    if (pinnedOrder === null) {
+      return liveCandidates;
+    }
+    const byKey = new Map<string, DayCandidate>();
+    for (const candidate of liveCandidates) {
+      byKey.set(candidateKey(candidate), candidate);
+    }
+    for (const [key, item] of decided) {
+      if (!byKey.has(key)) {
+        byKey.set(key, item.candidate);
+      }
+    }
+    const ordered: DayCandidate[] = [];
+    for (const key of pinnedOrder) {
+      const candidate = byKey.get(key);
+      if (candidate) {
+        ordered.push(candidate);
+        byKey.delete(key);
+      }
+    }
+    return [...ordered, ...byKey.values()];
+  }, [liveCandidates, decided, pinnedOrder]);
+
+  const waiting = boardCandidates.filter((candidate) => !decided.has(candidateKey(candidate))).length;
   const summary = summarize(day, waiting);
-  const entries = timeline(day, candidates, filter);
+  const kind = headingKind(summary.sessions, summary.writes, boardCandidates.length);
+
+  // Today's own candidates (for the 24-hour horizon) exclude earlier carryover rules.
+  const todayCandidates = useMemo(() => {
+    const live = day.candidates.filter((candidate) => !decided.has(candidateKey(candidate)));
+    const decidedToday = [...decided.values()]
+      .map((item) => item.candidate)
+      .filter((candidate) => relativeAge(candidate.added, day.date).kind === "today");
+    return [...live, ...decidedToday];
+  }, [day.candidates, day.date, decided]);
+
+  const marks = useMemo(() => dayMarks(day, todayCandidates), [day, todayCandidates]);
+  const chapters = useMemo(() => buildChapters(day, { filter, period }), [day, filter, period]);
+
+  const visibleBoard = useMemo(() => {
+    if (filter === "note") {
+      return [];
+    }
+    if (period === null) {
+      return boardCandidates;
+    }
+    return boardCandidates.filter(
+      (candidate) =>
+        relativeAge(candidate.added, day.date).kind === "today" && periodOf(new Date(candidate.added)) === period,
+    );
+  }, [boardCandidates, day.date, filter, period]);
 
   function onReview(candidate: DayCandidate, verdict: Verdict) {
     setNotice(null);
+    const snapshot = boardCandidates.map(candidateKey);
     review.mutate(
       { candidate, verdict },
       {
-        onSuccess: () => setDecided((before) => new Map(before).set(candidateKey(candidate), { candidate, verdict })),
+        onSuccess: () => {
+          setPinnedOrder((before) => before ?? snapshot);
+          setDecided((before) => new Map(before).set(candidateKey(candidate), { candidate, verdict }));
+        },
         onError: (error) => setNotice(isMovedList(error) ? text.ask.moved : text.ask.failed(error.message)),
       },
     );
   }
 
-  if (day.sessions.length === 0 && day.writes.length === 0 && candidates.length === 0) {
+  if (kind === "quiet") {
     return (
       <>
         <h1 id="day-heading" className="m-0 font-serif text-4xl leading-tight font-semibold desk:text-[50px]">
           {isToday ? text.quietTodayHeading : text.quietHeading}
         </h1>
-        {earlier > 0 && <p className="mt-4.5 mb-0 text-lg text-ink-soft">{text.summary.earlier(earlier)}</p>}
         <EmptyState
           picture={<TeacupDoodle />}
           message={text.quiet}
@@ -183,43 +238,70 @@ function DayStory({
     );
   }
 
-  const pick = (next: Filter) => setFilter(filter === next ? "all" : next);
+  const heading =
+    kind === "sessions"
+      ? isToday
+        ? text.heading(summary.sessions)
+        : text.pastHeading(summary.sessions)
+      : kind === "writes"
+        ? isToday
+          ? text.headingWrites(summary.writes)
+          : text.pastHeadingWrites(summary.writes)
+        : summary.waiting > 0
+          ? text.headingWaiting(summary.waiting)
+          : text.headingAllReviewed;
+
+  const pick = (next: Filter) => {
+    const target = filter === next ? "all" : next;
+    setFilter(target);
+    if (target === "ask") {
+      setPeriod(null);
+    }
+  };
+  const clearFilters = () => {
+    setFilter("all");
+    setPeriod(null);
+  };
+  const isFiltered = filter !== "all" || period !== null;
+  const nothingShown = visibleBoard.length === 0 && chapters.length === 0;
+
   return (
     <>
       <h1 id="day-heading" className="m-0 font-serif text-4xl leading-tight font-semibold desk:text-[50px]">
-        {isToday ? text.heading(summary.sessions) : text.pastHeading(summary.sessions)}
+        {heading}
       </h1>
-      <p className="mt-4.5 mb-0 text-lg leading-loose text-ink-soft">
-        {summary.writes > 0 ? (
-          <>
-            {text.summary.wrote}
-            <Pick on={filter === "note"} tone="forest" onClick={() => pick("note")}>
-              {text.summary.things(summary.writes)}
-            </Pick>
-            {text.summary.period}
-          </>
-        ) : (
-          text.summary.nothingWritten
-        )}
-        {summary.workstreams.length > 0 && text.summary.moved(summary.workstreams.join(text.summary.join))}
-        {summary.waiting > 0 ? (
-          <>
-            {text.summary.waitingLead}
-            <Pick on={filter === "ask"} tone="amber" onClick={() => pick("ask")}>
-              {text.summary.rules(summary.waiting)}
-            </Pick>
-            {text.summary.waitingTail}
-          </>
-        ) : (
-          candidates.length > 0 && text.summary.allReviewed
-        )}
-        {earlier > 0 && text.summary.earlier(earlier)}
-        {filter !== "all" && (
-          <TextButton onClick={() => setFilter("all")} className="ml-2.5 text-[15px]">
-            {text.summary.showAll}
-          </TextButton>
-        )}
-      </p>
+      {kind !== "waiting" && (
+        <p className="mt-4.5 mb-0 text-lg leading-loose text-ink-soft">
+          {summary.writes > 0 ? (
+            <>
+              {text.summary.wrote}
+              <Pick on={filter === "note"} tone="forest" onClick={() => pick("note")}>
+                {text.summary.things(summary.writes)}
+              </Pick>
+              {text.summary.period}
+            </>
+          ) : (
+            text.summary.nothingWritten
+          )}
+          {summary.workstreams.length > 0 && text.summary.moved(summary.workstreams.join(text.summary.join))}
+          {summary.waiting > 0 ? (
+            <>
+              {text.summary.waitingLead}
+              <Pick on={filter === "ask"} tone="amber" onClick={() => pick("ask")}>
+                {text.summary.rules(summary.waiting)}
+              </Pick>
+              {text.summary.waitingTail}
+            </>
+          ) : (
+            boardCandidates.length > 0 && text.summary.allReviewed
+          )}
+          {isFiltered && (
+            <TextButton onClick={clearFilters} className="ml-2.5 text-[15px]">
+              {text.summary.showAll}
+            </TextButton>
+          )}
+        </p>
+      )}
       {notice && (
         <p
           role="alert"
@@ -228,20 +310,32 @@ function DayStory({
           {notice}
         </p>
       )}
-      <div className="mt-12">
-        <Timeline entries={entries} decided={decided} busy={review.isPending} onReview={onReview} />
-        {isToday && filter === "all" && (
-          <p className="m-0 flex items-center gap-3.5 pl-16 text-ink-soft">
-            {night ? <MoonDoodle size={36} /> : <SunDoodle size={36} />}
-            <span className="font-hand text-[26px]">{night ? text.endOfDay : text.dayGoesOn}</span>
-          </p>
-        )}
-      </div>
+      {marks.length > 0 && <DaylightRibbon marks={marks} period={period} filter={filter} onSelectPeriod={setPeriod} />}
+      <StickyBoard
+        candidates={visibleBoard}
+        referenceDate={day.date}
+        decided={decided}
+        busy={review.isPending}
+        onReview={onReview}
+      />
+      {chapters.length > 0 && <ChapterStream chapters={chapters} />}
+      {nothingShown && isFiltered && (
+        <p className="mt-8 flex items-center gap-3 text-base text-ink-muted">
+          <span>{text.ribbon.filteredEmpty}</span>
+          <TextButton onClick={clearFilters}>{text.summary.showAll}</TextButton>
+        </p>
+      )}
+      {isToday && !isFiltered && (
+        <p className="mt-10 mb-0 flex items-center gap-3.5 text-ink-soft">
+          {night ? <MoonDoodle size={36} /> : <SunDoodle size={36} />}
+          <span className="font-hand text-[26px]">{night ? text.endOfDay : text.dayGoesOn}</span>
+        </p>
+      )}
     </>
   );
 }
 
-/** A number in the summary that filters the timeline; picked, a hand-drawn loop goes round it. */
+/** A number in the summary that filters the spread; picked, a hand-drawn loop goes round it. */
 function Pick({
   on,
   tone,

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using TacitMemory.Core.Documents;
 using TacitMemory.Core.Git;
@@ -15,12 +16,20 @@ internal sealed record ActivityDays(DateOnly From, DateOnly To, IReadOnlyList<Da
 
 internal sealed record DaySession(string Id, string Machine, string Client, DateTimeOffset Started, string First);
 
-/// <summary>A service write of the day: <see cref="Kind"/> is the write's op name, <see cref="Target"/> the page slug or workstream name it changed.</summary>
-internal sealed record DayWrite(DateTimeOffset At, string Kind, string? Target, string? Title);
+/// <summary>
+/// A service write of the day: <see cref="Kind"/> is the write's op name, <see cref="Target"/> the page slug or
+/// workstream name it changed, and <see cref="Excerpt"/> a single-line plain excerpt of the added content when available.
+/// </summary>
+internal sealed record DayWrite(DateTimeOffset At, string Kind, string? Target, string? Title, string? Excerpt);
 
 internal sealed record DayCandidate(int Number, string Section, string? Domain, string? Trigger, string? Tags, string Text, DateTimeOffset Added);
 
-internal sealed record ActivityDay(DateOnly Date, IReadOnlyList<DaySession> Sessions, IReadOnlyList<DayWrite> Writes, IReadOnlyList<DayCandidate> Candidates);
+internal sealed record ActivityDay(
+    DateOnly Date,
+    IReadOnlyList<DaySession> Sessions,
+    IReadOnlyList<DayWrite> Writes,
+    IReadOnlyList<DayCandidate> Candidates,
+    IReadOnlyList<DayCandidate> EarlierCandidates);
 
 /// <summary>
 /// What happened on a day, in a given time zone: the sessions that started (from raw/), the service writes to memory/
@@ -70,8 +79,13 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
         var end = Midnight(date.AddDays(1), zone);
         var sessions = Sessions(start, end).OrderBy(session => session.Started).ToList();
         var writes = await WritesAsync(start, end, cancellationToken);
-        var candidates = (await CandidatesAsync(cancellationToken)).Where(candidate => candidate.Added >= start && candidate.Added < end).ToList();
-        return new ActivityDay(date, sessions, writes, candidates);
+        var allCandidates = await CandidatesAsync(cancellationToken);
+        var candidates = allCandidates.Where(candidate => candidate.Added >= start && candidate.Added < end).ToList();
+        var earlierCandidates = allCandidates
+            .Where(candidate => candidate.Added < start)
+            .OrderByDescending(candidate => candidate.Added)
+            .ToList();
+        return new ActivityDay(date, sessions, writes, candidates, earlierCandidates);
     }
 
     private static DateTimeOffset Midnight(DateOnly date, TimeZoneInfo zone)
@@ -224,6 +238,12 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
         return line[..length] + "…";
     }
 
+    private static readonly HashSet<string> FrontMatterKeys = new(StringComparer.Ordinal)
+    {
+        "title", "type", "tags", "sources", "created", "updated", "verified", "corroborated",
+        "deprecated", "replaced_by", "supersedes", "status", "summary",
+    };
+
     private async Task<IReadOnlyList<DayWrite>> WritesAsync(DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken)
     {
         var git = new GitCli(memoryPath);
@@ -233,25 +253,31 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
         // date, when the write was made, decides the day. So only the start bounds the log, with room for clock skew.
         var since = start.AddDays(-2).ToString("O", CultureInfo.InvariantCulture);
         var (exitCode, output, _) = await git.TryRunAsync(cancellationToken,
-            "log", $"--since={since}", $"--format=%aI%x1f%s%x1f%(trailers:key={WriteOp.Trailer},valueonly,separator=%x2C)%x1e");
+            "log", $"--since={since}", $"--format=%H%x1f%aI%x1f%s%x1f%(trailers:key={WriteOp.Trailer},valueonly,separator=%x2C)%x1e");
         // A repository without commits has no log.
         if (exitCode != 0)
             return [];
-        var writes = new List<DayWrite>();
+        var matches = new List<(string Sha, DateTimeOffset At, string Kind, string? Target)>();
         foreach (var record in output.Split('\x1e', StringSplitOptions.RemoveEmptyEntries))
         {
             var fields = record.Trim('\n').Split('\x1f');
-            if (fields.Length < 3 || fields[2].Trim().Length == 0
-                || !DateTimeOffset.TryParse(fields[0], CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+            if (fields.Length < 4 || fields[3].Trim().Length == 0
+                || !DateTimeOffset.TryParse(fields[1], CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
                 || at < start || at >= end
-                || Write(fields[1], at) is not { } write)
+                || ParseWrite(fields[2]) is not { } parsed)
                 continue;
-            writes.Add(write);
+            matches.Add((fields[0].Trim(), at, parsed.Kind, parsed.Target));
         }
-        return writes.OrderBy(write => write.At).ToList();
+        if (matches.Count == 0)
+            return [];
+        var patches = await PatchesAsync(git, matches.Select(match => match.Sha).ToList(), cancellationToken);
+        return matches
+            .OrderBy(match => match.At)
+            .Select(match => BuildWrite(match.At, match.Kind, match.Target, patches.GetValueOrDefault(match.Sha)))
+            .ToList();
     }
 
-    private DayWrite? Write(string subject, DateTimeOffset at)
+    private static (string Kind, string? Target)? ParseWrite(string subject)
     {
         foreach (var (prefix, kind) in Recorded)
         {
@@ -265,13 +291,339 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
                 WriteOp.PageSupersede => rest.Length >= 3 ? rest[2] : null,
                 _ => rest.FirstOrDefault(),
             };
-            var title = kind is WriteOp.PageNew or WriteOp.PageUpdate or WriteOp.PageSupersede && target is not null && Markdown.IsSlug(target)
-                && Load(Path.Combine(memoryPath, "pages", target + ".md")) is { } page
-                ? PageText.Parse(page).Title
-                : null;
-            return new DayWrite(at, kind, target, title);
+            return (kind, target);
         }
         return null;
+    }
+
+    private DayWrite BuildWrite(DateTimeOffset at, string kind, string? target, string? patch)
+    {
+        var title = kind is WriteOp.PageNew or WriteOp.PageUpdate or WriteOp.PageSupersede && target is not null && Markdown.IsSlug(target)
+            && Load(Path.Combine(memoryPath, "pages", target + ".md")) is { } page
+            ? PageText.Parse(page).Title
+            : null;
+        return new DayWrite(at, kind, target, title, ExtractExcerpt(kind, target, patch));
+    }
+
+    // Fetch patches for only the day's matching commits in one git invocation, avoiding diffing the whole log range.
+    private static async Task<Dictionary<string, string>> PatchesAsync(GitCli git, IReadOnlyList<string> shas, CancellationToken cancellationToken)
+    {
+        var args = new List<string>(shas.Count + 6)
+        {
+            "show", "--patch", "--unified=0", "--no-color", "--format=%x1e%H%x1f",
+        };
+        args.AddRange(shas);
+        var (exitCode, output, _) = await git.TryRunAsync(cancellationToken, [.. args]);
+        var patches = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (exitCode != 0)
+            return patches;
+        foreach (var chunk in output.Split('\x1e', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var sep = chunk.IndexOf('\x1f');
+            if (sep <= 0)
+                continue;
+            var sha = chunk[..sep].Trim();
+            if (sha.Length > 0)
+                patches[sha] = chunk[(sep + 1)..];
+        }
+        return patches;
+    }
+
+    private static string? ExtractExcerpt(string kind, string? target, string? patch)
+    {
+        if (string.IsNullOrEmpty(patch))
+            return null;
+        var expectedPath = kind switch
+        {
+            WriteOp.RuleAdd => "persona.md",
+            WriteOp.PageNew or WriteOp.PageUpdate or WriteOp.PageSupersede when target is not null => $"pages/{target}.md",
+            WriteOp.WorkstreamSet or WriteOp.WorkstreamLog or WriteOp.WorkstreamStatus when target is not null => $"workstreams/{target}.md",
+            _ => null,
+        };
+        var hasFrontMatter = kind != WriteOp.RuleAdd;
+        var inTarget = false;
+        var inHunk = false;
+        var inFrontMatter = false;
+        var frontMatterClosed = false;
+        var seenBody = false;
+        var inFrontMatterList = false;
+        var inSources = false;
+        var newLine = 0;
+
+        string? addedSummary = null;
+        string? addedStatus = null;
+        string? bulletLine = null;
+        string? bodyLine = null;
+        string? headingLine = null;
+
+        foreach (var raw in patch.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            if (line.StartsWith("diff --git ", StringComparison.Ordinal))
+            {
+                inTarget = false;
+                inHunk = false;
+                inFrontMatter = false;
+                frontMatterClosed = false;
+                seenBody = false;
+                inFrontMatterList = false;
+                inSources = false;
+                continue;
+            }
+            if (!inHunk && line.StartsWith("+++ ", StringComparison.Ordinal))
+            {
+                var path = line[4..];
+                if (path.StartsWith("b/", StringComparison.Ordinal))
+                    path = path[2..];
+                inTarget = expectedPath is null || string.Equals(path, expectedPath, StringComparison.Ordinal);
+                inFrontMatter = false;
+                frontMatterClosed = false;
+                seenBody = false;
+                inFrontMatterList = false;
+                inSources = false;
+                continue;
+            }
+            if (!inTarget)
+                continue;
+            if (line.StartsWith("@@ ", StringComparison.Ordinal))
+            {
+                inHunk = true;
+                newLine = ParseHunkStart(line);
+                inFrontMatterList = false;
+                continue;
+            }
+            if (!inHunk || !line.StartsWith('+'))
+                continue;
+
+            var content = line[1..];
+            var lineNumber = newLine++;
+            var trimmed = content.Trim();
+
+            if (hasFrontMatter)
+            {
+                if (lineNumber == 1 && trimmed == "---")
+                {
+                    inFrontMatter = true;
+                    continue;
+                }
+                if (inFrontMatter)
+                {
+                    if (trimmed == "---")
+                    {
+                        inFrontMatter = false;
+                        frontMatterClosed = true;
+                    }
+                    else if (TryFrontMatterField(content, out var key, out var value))
+                    {
+                        RecordWorkstreamField(key, value, ref addedSummary, ref addedStatus);
+                    }
+                    continue;
+                }
+                if (!frontMatterClosed && !seenBody)
+                {
+                    if (trimmed == "---")
+                    {
+                        frontMatterClosed = true;
+                        continue;
+                    }
+                    if (TryFrontMatterField(content, out var fieldKey, out var fieldValue))
+                    {
+                        RecordWorkstreamField(fieldKey, fieldValue, ref addedSummary, ref addedStatus);
+                        inFrontMatterList = fieldValue.Length == 0 && fieldKey is "tags" or "sources" or "supersedes";
+                        continue;
+                    }
+                    if (inFrontMatterList)
+                    {
+                        if (content.Length > 0 && char.IsWhiteSpace(content[0]) && trimmed.StartsWith("- ", StringComparison.Ordinal))
+                            continue;
+                        inFrontMatterList = false;
+                    }
+                }
+            }
+
+            if (trimmed.Length == 0 || trimmed.StartsWith("```", StringComparison.Ordinal) || trimmed.StartsWith("<!--", StringComparison.Ordinal))
+                continue;
+
+            seenBody = true;
+
+            if (trimmed.StartsWith('#'))
+            {
+                var heading = trimmed.TrimStart('#').Trim();
+                if (kind is WriteOp.PageNew or WriteOp.PageUpdate or WriteOp.PageSupersede)
+                    inSources = string.Equals(heading, "Sources", StringComparison.OrdinalIgnoreCase);
+                if (!inSources && heading.Length > 0 && headingLine is null)
+                    headingLine = heading;
+                continue;
+            }
+
+            if (inSources)
+                continue;
+
+            if (kind == WriteOp.RuleAdd)
+            {
+                if (IsBullet(trimmed))
+                    bulletLine ??= CleanExcerpt(trimmed, stripLogPrefix: false);
+                else if (!trimmed.StartsWith('>'))
+                    bodyLine ??= CleanExcerpt(trimmed, stripLogPrefix: false);
+                continue;
+            }
+
+            if (kind == WriteOp.WorkstreamLog)
+            {
+                if (IsBullet(trimmed))
+                    bulletLine ??= CleanExcerpt(trimmed, stripLogPrefix: true);
+                else
+                    bodyLine ??= CleanExcerpt(trimmed, stripLogPrefix: true);
+                continue;
+            }
+
+            if (kind is WriteOp.PageNew or WriteOp.PageUpdate or WriteOp.PageSupersede
+                && IsBullet(trimmed) && trimmed[2..].TrimStart().StartsWith("raw:", StringComparison.Ordinal))
+                continue;
+
+            bodyLine ??= CleanExcerpt(trimmed, stripLogPrefix: false);
+        }
+
+        var chosen = kind switch
+        {
+            WriteOp.RuleAdd => bulletLine ?? bodyLine,
+            WriteOp.WorkstreamLog => bulletLine ?? bodyLine,
+            WriteOp.WorkstreamStatus => CleanScalar(addedSummary) ?? CleanScalar(addedStatus),
+            WriteOp.WorkstreamSet => bodyLine ?? CleanScalar(addedSummary) ?? CleanExcerpt(headingLine, stripLogPrefix: false),
+            _ => bodyLine ?? CleanExcerpt(headingLine, stripLogPrefix: false),
+        };
+        return string.IsNullOrEmpty(chosen) ? null : Cut(chosen);
+    }
+
+    private static void RecordWorkstreamField(string key, string value, ref string? summary, ref string? status)
+    {
+        if (string.Equals(key, "summary", StringComparison.OrdinalIgnoreCase) && value.Length > 0)
+            summary ??= value;
+        else if (string.Equals(key, "status", StringComparison.OrdinalIgnoreCase) && value.Length > 0)
+            status ??= value;
+    }
+
+    private static int ParseHunkStart(string header)
+    {
+        var plus = header.IndexOf('+');
+        if (plus < 0)
+            return 0;
+        var end = plus + 1;
+        while (end < header.Length && char.IsAsciiDigit(header[end]))
+            end++;
+        return int.TryParse(header.AsSpan(plus + 1, end - plus - 1), CultureInfo.InvariantCulture, out var line) ? line : 0;
+    }
+
+    private static bool TryFrontMatterField(string content, out string key, out string value)
+    {
+        key = "";
+        value = "";
+        if (content.Length == 0 || char.IsWhiteSpace(content[0]))
+            return false;
+        var colon = content.IndexOf(':');
+        if (colon <= 0)
+            return false;
+        var candidate = content[..colon];
+        if (!FrontMatterKeys.Contains(candidate))
+            return false;
+        key = candidate;
+        value = content[(colon + 1)..].Trim();
+        return true;
+    }
+
+    private static bool IsBullet(string trimmed) =>
+        trimmed.Length > 2 && (trimmed[0] is '-' or '*' or '+') && trimmed[1] == ' ';
+
+    private static string? CleanScalar(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+        var text = raw.Trim();
+        if (text.Length >= 2 && ((text[0] == '"' && text[^1] == '"') || (text[0] == '\'' && text[^1] == '\'')))
+            text = text[1..^1].Replace("\\\"", "\"", StringComparison.Ordinal).Replace("\\\\", "\\", StringComparison.Ordinal);
+        return CleanExcerpt(text, stripLogPrefix: false);
+    }
+
+    private static string? CleanExcerpt(string? raw, bool stripLogPrefix)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+        var text = raw.Trim();
+        if (IsBullet(text))
+            text = text[2..].TrimStart();
+        else if (text.StartsWith("> ", StringComparison.Ordinal))
+            text = text[2..].TrimStart();
+        if (stripLogPrefix)
+            text = StripWorkstreamLogPrefix(text);
+        text = StripInlineMarkdown(text);
+        text = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return text.Length == 0 ? null : text;
+    }
+
+    // Strips leading "YYYY-MM-DD (machine): " or "YYYY-MM-DD: " from ws-log entries so the card shows the note itself.
+    private static string StripWorkstreamLogPrefix(string text)
+    {
+        if (text.Length < 10 || !DateOnly.TryParseExact(text.AsSpan(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            return text;
+        var rest = text.AsSpan(10).TrimStart();
+        if (rest.StartsWith("("))
+        {
+            var close = rest.IndexOf(')');
+            if (close > 0)
+                rest = rest[(close + 1)..].TrimStart();
+        }
+        if (rest.StartsWith(":") || rest.StartsWith("—") || rest.StartsWith("-"))
+            rest = rest[1..].TrimStart();
+        return rest.Length > 0 ? rest.ToString() : text;
+    }
+
+    private static string StripInlineMarkdown(string text)
+    {
+        var output = new StringBuilder(text.Length);
+        var i = 0;
+        while (i < text.Length)
+        {
+            // [[slug|label]] or [[slug]] -> label / slug
+            if (i + 1 < text.Length && text[i] == '[' && text[i + 1] == '[')
+            {
+                var close = text.IndexOf("]]", i + 2, StringComparison.Ordinal);
+                if (close > i + 2)
+                {
+                    var inner = text.AsSpan(i + 2, close - i - 2);
+                    var pipe = inner.IndexOf('|');
+                    output.Append(pipe >= 0 ? inner[(pipe + 1)..] : inner);
+                    i = close + 2;
+                    continue;
+                }
+            }
+            // [label](url) -> label
+            if (text[i] == '[')
+            {
+                var closeBracket = text.IndexOf(']', i + 1);
+                if (closeBracket > i + 1 && closeBracket + 1 < text.Length && text[closeBracket + 1] == '(')
+                {
+                    var closeParen = text.IndexOf(')', closeBracket + 2);
+                    if (closeParen > closeBracket + 2)
+                    {
+                        output.Append(text.AsSpan(i + 1, closeBracket - i - 1));
+                        i = closeParen + 1;
+                        continue;
+                    }
+                }
+            }
+            if (text[i] == '`')
+            {
+                i++;
+                continue;
+            }
+            if (i + 1 < text.Length && ((text[i] == '*' && text[i + 1] == '*') || (text[i] == '_' && text[i + 1] == '_')))
+            {
+                i += 2;
+                continue;
+            }
+            output.Append(text[i++]);
+        }
+        return output.ToString();
     }
 
     // Each waiting candidate with the time of the commit that added its line; a line not yet committed counts from now.
