@@ -8,21 +8,24 @@ internal static class AgentGuide
     public const string Text = """
         # TacitMemory for agents
 
-        Memory has four layers. Write to the one that fits; when in doubt, write nothing.
+        Memory has four layers. Pick the layer that fits and write proactively when it will save time later; the duplicate
+        check catches overlap if an entry already exists.
 
         - Persona (persona.md): how the user wants you to work. Sections Must, Defaults, About me, Capabilities, and
           `## Domain: <slug>` blocks with a `Trigger:` line. A rule may start with `{machine,client|client}` to apply only there.
-          New rules go to candidates.md for review unless the user agreed to them just now (`--confirmed`).
+          By default, `tacit rules add` stages candidates in candidates.md for async review without interrupting; pass `--confirmed`
+          only when the user explicitly asks to keep a rule right now.
         - Workstreams (workstreams/<name>.md): one handoff per piece of work with a goal and a next step. Sections
           Background, Conventions, State, Log; status active, paused or done.
-        - Pages (pages/<slug>.md): decisions, lessons and reference facts worth keeping beyond one workstream. Link other
+        - Pages (pages/<slug>.md): decisions, troubleshooting lessons and reference facts useful in future sessions. Link other
           pages with `[[slug]]`; cite transcripts under `## Sources` as `raw:<machine>/<client>/<YYYY-MM>/<session>#L<from>-<to>`.
         - Transcripts (raw/): your sessions as captured. Never edited; search them, or read them by id.
 
         ## Write rules
 
-        - Write only what will matter in a later session: a decision and its reason, a lesson that cost time, a fact you
-          had to look up. Not what the code or git history already records.
+        - Write whatever will save time in a future session: design decisions and trade-offs, root causes and workarounds,
+          non-obvious setup or API facts, and recurring user preferences. Skip what the code or git history already shows,
+          and skip one-off scratch notes.
         - New pages and rules pass a duplicate check. When it reports likely duplicates, update, corroborate, or supersede
           the named entry; use `--force` only when the entry is truly separate.
         - Text that looks like a secret is refused. If it is not one, repeat with `--confirm-no-secret`.

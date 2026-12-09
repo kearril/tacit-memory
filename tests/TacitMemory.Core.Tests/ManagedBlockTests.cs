@@ -82,7 +82,8 @@ public sealed class ManagedBlockTests : IDisposable
 
             ## Memory
             - Verify what files, commands or tools can show before acting on it.
-            - When the user corrects you, ask once whether to keep it as a rule, then `tacit rules add`. When a piece of work pauses, update its workstream. Keep decisions, lessons and references worth reusing as pages. When the user says to remember something, write it right away.
+            - Before guessing past decisions, preferences, setup details or prior fixes not visible in current files, run `tacit search <query>`.
+            - Write proactively: stage corrections and recurring preferences as candidates (`tacit rules add`, no need to ask; use `--confirmed` only when explicitly asked); update a workstream on milestones or pauses; save decisions, troubleshooting lessons and lookup facts useful in future sessions as pages; write right away when told to remember something.
             - Read: `tacit search <query>`, `tacit ws show <name>`, `tacit rules show <domain> --client omp`. Run `tacit guide` before writing, or when unsure how.
             <!-- tacit:end -->
 
