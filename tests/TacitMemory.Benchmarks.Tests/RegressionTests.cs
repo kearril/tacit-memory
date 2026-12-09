@@ -66,7 +66,7 @@ public sealed class RegressionTests : IDisposable
     {
         var datasets = Path.Combine(_root, "datasets");
         Directory.CreateDirectory(datasets);
-        await File.WriteAllTextAsync(Path.Combine(datasets, "longmemeval_s_sample80.json"), """
+        await File.WriteAllTextAsync(Path.Combine(datasets, "longmemeval_s_cleaned.json"), """
             [
               {"question_id": "q1", "question_type": "single-session-user", "question": "Which city did I move to last spring?",
                "is_abstention": false, "answer_session_ids": ["s/2"],
@@ -95,6 +95,82 @@ public sealed class RegressionTests : IDisposable
         Assert.Equal(1.0, thresholds[0]!["overall"]!["abstention"]!.GetValue<double>());
         Assert.Equal(0.0, thresholds[1]!["overall"]!["abstention"]!.GetValue<double>());
         Assert.Equal("abstention", thresholds[0]!["queries"]![1]!["category"]!.GetValue<string>());
+    }
+
+    private const string Locomo = """
+        [
+          {"sample_id": "conv-1",
+           "conversation": {
+             "speaker_a": "Ana", "speaker_b": "Ben",
+             "session_1_date_time": "1:56 pm on 8 May, 2023",
+             "session_1": [
+               {"speaker": "Ana", "dia_id": "D1:1", "text": "I ran a charity race for mental health on Sunday."},
+               {"speaker": "Ben", "dia_id": "D1:2", "text": "That's great!", "blip_caption": "a photo of a medal"}
+             ],
+             "session_2_date_time": "7:00 pm on 3 June, 2023",
+             "session_2": [{"speaker": "Ben", "dia_id": "D2:1", "text": "I adopted a puppy named Rex."}],
+             "session_3_date_time": "sometime",
+             "session_3": [{"speaker": "Ana", "dia_id": "D3:1", "text": "Lost to time."}]
+           },
+           "qa": [
+             {"question": "What race did Ana run?", "answer": "A charity race", "evidence": ["D1:1"], "category": 4},
+             {"question": "What did Ben adopt after Ana's race?", "answer": "A puppy", "evidence": ["D1:1", "D2:1"], "category": 1},
+             {"question": "What did Ben realize after his charity race?", "evidence": ["D1:1"], "category": 5, "adversarial_answer": "x"},
+             {"question": "What was lost?", "answer": "?", "evidence": ["D3:1"], "category": 4},
+             {"question": "What is unknown?", "answer": "?", "evidence": [], "category": 3}
+           ]}
+        ]
+        """;
+
+    [Fact]
+    public void Locomo_sessions_become_transcripts_and_evidence_becomes_targets()
+    {
+        var path = Path.Combine(_root, "locomo10.json");
+        File.WriteAllText(path, Locomo);
+
+        var (conversations, skipped) = RegressionRunner.LocomoQuestions(path);
+
+        var conversation = Assert.Single(conversations);
+        Assert.Equal("conv-1", conversation.Id);
+        Assert.Equal(["s1", "s2"], conversation.Haystack.Sessions.Select(session => session.Id));
+        Assert.Equal(("Ben", "That's great! [shares a photo: a photo of a medal]"), conversation.Haystack.Sessions[0].Turns[1]);
+        Assert.Equal(
+            [
+                ("conv-1-q1", "single-hop", "locomo/conv-1/2023-05/s1"),
+                ("conv-1-q2", "multi-hop", "locomo/conv-1/2023-05/s1 locomo/conv-1/2023-06/s2"),
+                ("conv-1-q3", "adversarial", "locomo/conv-1/2023-05/s1"),
+            ],
+            conversation.Queries.Select(query => (query.Id, query.Category, string.Join(' ', query.Targets))));
+        Assert.All(conversation.Queries, query => Assert.False(query.Negative));
+        Assert.Equal(
+            [
+                "conv-1 session 3: its date 'sometime' is not a LoCoMo date; questions on it are skipped.",
+                "conv-1-q4: its evidence names session 3, which has no text.",
+                "conv-1-q5: its evidence () names no session.",
+            ],
+            skipped);
+    }
+
+    [Fact]
+    public async Task Locomo_questions_of_one_conversation_share_its_haystack()
+    {
+        var datasets = Path.Combine(_root, "datasets");
+        Directory.CreateDirectory(datasets);
+        await File.WriteAllTextAsync(Path.Combine(datasets, "locomo10.json"), Locomo);
+        Oracle(new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["What race did Ana run?"] = ["locomo/conv-1/2023-05/s1"],
+            ["What did Ben adopt after Ana's race?"] = ["locomo/conv-1/2023-06/s2"],
+        });
+        var stdout = new StringWriter();
+
+        var exit = await BenchmarkApp.RunAsync(Args("--datasets", "locomo", "--datasets-dir", datasets, "--abstain", "0.8"), stdout, new StringWriter());
+
+        Assert.Equal(0, exit);
+        Assert.Contains("=== locomo: 3 queries over 1 haystacks ===", stdout.ToString(), StringComparison.Ordinal);
+        var queries = (await ReportAsync())["datasets"]![0]!["thresholds"]![0]!["queries"]!.AsArray();
+        Assert.Equal("locomo/conv-1/2023-05/s1", queries[0]!["returned"]![0]!.GetValue<string>());
+        Assert.Equal("locomo/conv-1/2023-06/s2", queries[1]!["returned"]![0]!.GetValue<string>());
     }
 
     [Fact]

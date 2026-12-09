@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using TacitMemory.Core.Documents;
 using TacitMemory.Core.Search;
 using YamlDotNet.Core;
@@ -11,6 +12,7 @@ namespace TacitMemory.Benchmarks;
 internal sealed record RegressionOptions(
     string CorpusDir,
     string DatasetsDir,
+    string LongMemEvalFile,
     ModelEndpoint Embedding,
     ModelEndpoint Decision,
     string CacheDir,
@@ -46,22 +48,24 @@ internal sealed record DatasetReport(string Dataset, IReadOnlyList<ThresholdRepo
 internal sealed record RegressionReport(DateTimeOffset GeneratedAt, string EmbeddingModel, string DecisionModel, IReadOnlyList<DatasetReport> Datasets);
 
 /// <summary>
-/// Recall and abstention of the v2 search (<see cref="MemorySearch"/>, the code the service runs) on the built-in corpus
-/// and on LongMemEval-S, with the real models behind a response cache. Each abstain threshold reruns the same searches;
+/// Recall and abstention of the v2 search (<see cref="MemorySearch"/>, the code the service runs) on the built-in corpus,
+/// LongMemEval-S and LoCoMo, with the real models behind a response cache. Each abstain threshold reruns the same searches;
 /// with the cache warm that costs no model calls, so a sweep is cheap.
 /// </summary>
-internal static class RegressionRunner
+internal static partial class RegressionRunner
 {
     public const string Own = "own";
     public const string LongMemEval = "longmemeval";
-    private const string LongMemEvalFile = "longmemeval_s_sample80.json";
+    public const string Locomo = "locomo";
+    public const string DefaultLongMemEvalFile = "longmemeval_s_cleaned.json";
+    private const string LocomoFile = "locomo10.json";
     private const int TopK = 5;
 
     public static async Task<int> RunAsync(RegressionOptions options, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        if (options.Datasets.Except([Own, LongMemEval], StringComparer.OrdinalIgnoreCase).ToList() is [_, ..] unknown)
+        if (options.Datasets.Except([Own, LongMemEval, Locomo], StringComparer.OrdinalIgnoreCase).ToList() is [_, ..] unknown)
         {
-            error.WriteLine($"Unknown dataset: {string.Join(", ", unknown)}. regress runs {Own} and {LongMemEval}.");
+            error.WriteLine($"Unknown dataset: {string.Join(", ", unknown)}. regress runs {Own}, {LongMemEval} and {Locomo}.");
             return 1;
         }
         RegressionReport? baseline = null;
@@ -78,26 +82,43 @@ internal static class RegressionRunner
             }
         }
 
-        var runs = new List<(string Name, IReadOnlyList<RegressionQuery> Queries, bool Shared, Action<RegressionQuery, string> Fill)>();
+        var runs = new List<(string Name, IReadOnlyList<RegressionQuery> Queries, Func<RegressionQuery, string> HaystackOf, Action<RegressionQuery, string> Fill)>();
         if (options.Datasets.Contains(Own))
         {
             if (Corpus(options.CorpusDir, error) is not { } queries)
                 return 1;
-            runs.Add((Own, queries, true, (_, root) => CopyCorpus(options.CorpusDir, root)));
+            runs.Add((Own, queries, _ => Own, (_, root) => CopyCorpus(options.CorpusDir, root)));
         }
         if (options.Datasets.Contains(LongMemEval))
         {
-            var path = Path.Combine(options.DatasetsDir, LongMemEvalFile);
+            var path = Path.Combine(options.DatasetsDir, options.LongMemEvalFile);
             if (!File.Exists(path))
             {
-                error.WriteLine($"LongMemEval-S sample not found: {path}");
+                error.WriteLine($"LongMemEval-S file not found: {path}");
                 return 1;
             }
             var (questions, skipped) = LongMemEvalQuestions(path);
             foreach (var reason in skipped)
                 error.WriteLine("Skipped " + reason);
             var byId = questions.ToDictionary(question => question.Query.Id, StringComparer.Ordinal);
-            runs.Add((LongMemEval, questions.Select(question => question.Query).ToList(), false, (query, root) => WriteHaystack(byId[query.Id], root)));
+            runs.Add((LongMemEval, questions.Select(question => question.Query).ToList(), query => query.Id, (query, root) => WriteHaystack(byId[query.Id].Haystack, root)));
+        }
+        if (options.Datasets.Contains(Locomo))
+        {
+            var path = Path.Combine(options.DatasetsDir, LocomoFile);
+            if (!File.Exists(path))
+            {
+                error.WriteLine($"LoCoMo file not found: {path}");
+                return 1;
+            }
+            var (conversations, skipped) = LocomoQuestions(path);
+            foreach (var reason in skipped)
+                error.WriteLine("Skipped " + reason);
+            var conversationOf = conversations
+                .SelectMany(conversation => conversation.Queries.Select(query => (query.Id, conversation)))
+                .ToDictionary(pair => pair.Id, pair => pair.conversation, StringComparer.Ordinal);
+            runs.Add((Locomo, conversations.SelectMany(conversation => conversation.Queries).ToList(),
+                query => conversationOf[query.Id].Id, (query, root) => WriteHaystack(conversationOf[query.Id].Haystack, root)));
         }
 
         using var models = new BenchmarkModelClient(options.Embedding, options.Decision, options.CacheDir, options.NoCache);
@@ -118,10 +139,10 @@ internal static class RegressionRunner
         }
 
         var datasets = new List<DatasetReport>();
-        foreach (var (name, queries, shared, fill) in runs)
+        foreach (var (name, queries, haystackOf, fill) in runs)
         {
-            output.WriteLine($"=== {name}: {queries.Count} queries{(shared ? "" : ", each over its own haystack")} ===");
-            datasets.Add(await RunDatasetAsync(name, options, queries, shared, fill, embed, decide, output, cancellationToken));
+            output.WriteLine($"=== {name}: {queries.Count} queries over {queries.Select(haystackOf).Distinct().Count()} haystacks ===");
+            datasets.Add(await RunDatasetAsync(name, options, queries, haystackOf, fill, embed, decide, output, cancellationToken));
         }
 
         var report = new RegressionReport(DateTimeOffset.UtcNow, options.Embedding.Model, options.Decision.Model, datasets);
@@ -139,15 +160,15 @@ internal static class RegressionRunner
     }
 
     /// <summary>
-    /// Searches every query once per threshold. <paramref name="fill"/> writes the corpus a query is searched in: once
-    /// for all queries when <paramref name="shared"/>, as for the built-in corpus, else once per query, as for
-    /// LongMemEval's haystacks.
+    /// Searches every query once per threshold. <paramref name="fill"/> writes the corpus a query is searched in, and the
+    /// index is built again whenever <paramref name="haystackOf"/> names another one: the built-in corpus serves every
+    /// query, a LongMemEval haystack one question, a LoCoMo conversation all of its questions, which come in a row.
     /// </summary>
     private static async Task<DatasetReport> RunDatasetAsync(
         string name,
         RegressionOptions options,
         IReadOnlyList<RegressionQuery> queries,
-        bool shared,
+        Func<RegressionQuery, string> haystackOf,
         Action<RegressionQuery, string> fill,
         Embed embed,
         Decide decide,
@@ -157,13 +178,15 @@ internal static class RegressionRunner
         var outcomes = options.AbstainThresholds.ToDictionary(threshold => threshold, _ => new List<QueryOutcome>());
         var root = Path.Combine(Path.GetTempPath(), "tacit-bench-regress-" + Guid.NewGuid().ToString("N")[..8]);
         SearchIndex? index = null;
+        string? haystack = null;
         try
         {
             for (var i = 0; i < queries.Count; i++)
             {
                 var query = queries[i];
-                if (index is null || !shared)
+                if (index is null || haystackOf(query) != haystack)
                 {
+                    haystack = haystackOf(query);
                     index?.Dispose();
                     index = null;
                     BenchmarkPaths.TryDeleteDirectory(root);
@@ -180,7 +203,7 @@ internal static class RegressionRunner
                     var returned = answer.Items.Select(item => item.Chunk.Source).Distinct(StringComparer.Ordinal).ToList();
                     outcomes[threshold].Add(new QueryOutcome(query.Id, query.Category, query.Negative, query.Targets, returned, answer.Notes));
                 }
-                if ((i + 1) % 10 == 0 || i + 1 == queries.Count)
+                if ((i + 1) % 50 == 0 || i + 1 == queries.Count)
                     output.WriteLine($"  searched {i + 1}/{queries.Count}");
             }
         }
@@ -336,17 +359,23 @@ internal static class RegressionRunner
         }
     }
 
-    internal sealed record Haystack(RegressionQuery Query, IReadOnlyList<(string Id, string Month, IReadOnlyList<(string Role, string Text)> Turns)> Sessions);
+    /// <summary>Transcripts to search: raw/&lt;machine&gt;/&lt;client&gt;/&lt;YYYY-MM&gt;/&lt;session&gt;.jsonl, one per session.</summary>
+    internal sealed record Haystack(string Machine, string Client, IReadOnlyList<(string Id, string Month, IReadOnlyList<(string Role, string Text)> Turns)> Sessions);
+
+    internal sealed record LongMemEvalQuestion(RegressionQuery Query, Haystack Haystack);
+
+    internal sealed record LocomoConversation(string Id, Haystack Haystack, IReadOnlyList<RegressionQuery> Queries);
 
     /// <summary>
     /// The LongMemEval-S questions with their haystacks as transcripts: each session becomes
     /// raw/lme/user/&lt;YYYY-MM&gt;/&lt;session&gt;.jsonl, and the answer sessions are the targets. Abstention questions
     /// are the negative ones. A question whose haystack cannot be written faithfully is skipped, with the reason.
     /// </summary>
-    internal static (IReadOnlyList<Haystack> Questions, IReadOnlyList<string> Skipped) LongMemEvalQuestions(string path)
+    internal static (IReadOnlyList<LongMemEvalQuestion> Questions, IReadOnlyList<string> Skipped) LongMemEvalQuestions(string path)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllText(path));
-        var questions = new List<Haystack>();
+        using var stream = File.OpenRead(path);
+        using var doc = JsonDocument.Parse(stream);
+        var questions = new List<LongMemEvalQuestion>();
         var skipped = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in doc.RootElement.EnumerateArray())
@@ -385,11 +414,10 @@ internal static class RegressionRunner
                 SearchScope.Raw,
                 null,
                 answers.Select(id => $"lme/user/{monthOf[id]}/{id}").ToList());
-            questions.Add(new Haystack(query, sessions));
+            questions.Add(new LongMemEvalQuestion(query, new Haystack("lme", "user", sessions)));
         }
         return (questions, skipped);
 
-        static string Safe(string id) => string.Concat(id.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
     }
 
     /// <summary>The month of a LongMemEval date such as "2023/05/20 (Sat) 02:21", or null when it is not one.</summary>
@@ -398,12 +426,115 @@ internal static class RegressionRunner
             ? day.ToString("yyyy-MM", CultureInfo.InvariantCulture)
             : null;
 
+    /// <summary>
+    /// The LoCoMo conversations with their questions. Each conversation is one haystack, its sessions
+    /// raw/locomo/&lt;conversation&gt;/&lt;YYYY-MM&gt;/s&lt;n&gt;.jsonl with each turn under its speaker's name, a shared photo
+    /// as its caption; a question's targets are the sessions of its evidence (D&lt;session&gt;:&lt;turn&gt;). The
+    /// categories are named as LoCoMo's paper numbers them. Adversarial questions ask about what one speaker said as
+    /// if the other had: their evidence is still in the conversation, so they count as positives, in their own
+    /// category, and LoCoMo has no negatives. A question without usable evidence is skipped, with the reason.
+    /// </summary>
+    internal static (IReadOnlyList<LocomoConversation> Conversations, IReadOnlyList<string> Skipped) LocomoQuestions(string path)
+    {
+        using var stream = File.OpenRead(path);
+        using var doc = JsonDocument.Parse(stream);
+        var conversations = new List<LocomoConversation>();
+        var skipped = new List<string>();
+        foreach (var sample in doc.RootElement.EnumerateArray())
+        {
+            var id = Safe(sample.GetProperty("sample_id").GetString()!);
+            var conversation = sample.GetProperty("conversation");
+            var sessions = new List<(string Id, string Month, IReadOnlyList<(string Role, string Text)> Turns)>();
+            var monthOf = new Dictionary<int, string>();
+            foreach (var property in conversation.EnumerateObject())
+            {
+                if (SessionKey().Match(property.Name) is not { Success: true } key || property.Value.ValueKind != JsonValueKind.Array)
+                    continue;
+                var number = int.Parse(key.Groups[1].Value, CultureInfo.InvariantCulture);
+                var date = conversation.TryGetProperty($"{property.Name}_date_time", out var when) ? when.GetString() : null;
+                if (LocomoMonth(date) is not { } month)
+                {
+                    skipped.Add($"{id} session {number}: its date '{date}' is not a LoCoMo date; questions on it are skipped.");
+                    continue;
+                }
+                var turns = property.Value.EnumerateArray()
+                    .Select(turn => (turn.GetProperty("speaker").GetString() ?? "speaker", Said(turn)))
+                    .Where(turn => turn.Item2.Length > 0)
+                    .ToList();
+                if (turns.Count == 0)
+                    continue;
+                monthOf[number] = month;
+                sessions.Add(($"s{number}", month, turns));
+            }
+
+            var queries = new List<RegressionQuery>();
+            var i = 0;
+            foreach (var qa in sample.GetProperty("qa").EnumerateArray())
+            {
+                var questionId = $"{id}-q{++i}";
+                var category = qa.TryGetProperty("category", out var c) && c.TryGetInt32(out var n) ? n : 0;
+                var question = qa.TryGetProperty("question", out var q) ? q.GetString()?.Trim() ?? "" : "";
+                var evidence = qa.TryGetProperty("evidence", out var e) && e.ValueKind == JsonValueKind.Array
+                    ? e.EnumerateArray().Select(item => item.GetString() ?? "").ToList()
+                    : [];
+                var numbers = evidence.SelectMany(item => EvidenceSession().Matches(item).Select(match => int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture)))
+                    .Distinct().ToList();
+                string? reason =
+                    question.Length == 0 ? "it has no question"
+                    : numbers.Count == 0 ? $"its evidence ({string.Join(", ", evidence)}) names no session"
+                    : numbers.FirstOrDefault(number => !monthOf.ContainsKey(number)) is var missing and > 0 ? $"its evidence names session {missing}, which has no text"
+                    : null;
+                if (reason is not null)
+                {
+                    skipped.Add($"{questionId}: {reason}.");
+                    continue;
+                }
+                queries.Add(new RegressionQuery(questionId, LocomoCategory(category), question, SearchScope.Raw, null,
+                    numbers.Order().Select(number => $"locomo/{id}/{monthOf[number]}/s{number}").ToList()));
+            }
+            conversations.Add(new LocomoConversation(id, new Haystack("locomo", id, sessions), queries));
+        }
+        return (conversations, skipped);
+
+        static string Said(JsonElement turn)
+        {
+            var text = turn.TryGetProperty("text", out var t) ? t.GetString()?.Trim() ?? "" : "";
+            var caption = turn.TryGetProperty("blip_caption", out var b) ? b.GetString()?.Trim() : null;
+            return string.IsNullOrEmpty(caption) ? text : $"{text} [shares a photo: {caption}]".Trim();
+        }
+    }
+
+    private static string LocomoCategory(int category) => category switch
+    {
+        1 => "multi-hop",
+        2 => "temporal",
+        3 => "open-domain",
+        4 => "single-hop",
+        5 => "adversarial",
+        _ => "unknown",
+    };
+
+    /// <summary>The month of a LoCoMo date such as "1:56 pm on 8 May, 2023", or null when it is not one.</summary>
+    internal static string? LocomoMonth(string? date) =>
+        date is not null && date.Split(" on ", 2) is [_, var day]
+        && DateOnly.TryParseExact(day.Trim(), ["d MMMM, yyyy", "d MMM, yyyy"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+            ? parsed.ToString("yyyy-MM", CultureInfo.InvariantCulture)
+            : null;
+
+    [GeneratedRegex(@"^session_(\d+)$")]
+    private static partial Regex SessionKey();
+
+    [GeneratedRegex(@"D(\d+):\d+")]
+    private static partial Regex EvidenceSession();
+
+    private static string Safe(string id) => string.Concat(id.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
+
     private static void WriteHaystack(Haystack haystack, string root)
     {
         Directory.CreateDirectory(Path.Combine(root, "memory", "pages"));
         foreach (var (id, month, turns) in haystack.Sessions.Where(session => session.Turns.Count > 0))
         {
-            var folder = Path.Combine(root, "raw", "lme", "user", month);
+            var folder = Path.Combine(root, "raw", haystack.Machine, haystack.Client, month);
             Directory.CreateDirectory(folder);
             var lines = new StringBuilder();
             foreach (var (role, text) in turns)

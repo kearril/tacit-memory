@@ -95,12 +95,13 @@ public static class BenchmarkApp
         var runOptions = new RegressionOptions(
             CorpusDir: flags.GetValueOrDefault("--corpus") ?? BenchmarkPaths.DefaultCorpusDir(),
             DatasetsDir: flags.GetValueOrDefault("--datasets-dir") ?? Path.Combine(cacheDir, "datasets"),
+            LongMemEvalFile: flags.GetValueOrDefault("--longmemeval-file") ?? RegressionRunner.DefaultLongMemEvalFile,
             Embedding: embedding,
             Decision: decision,
             CacheDir: cacheDir,
             NoCache: flags.ContainsKey("--no-cache"),
             AbstainThresholds: thresholds,
-            Datasets: (flags.GetValueOrDefault("--datasets") ?? $"{RegressionRunner.Own},{RegressionRunner.LongMemEval}")
+            Datasets: (flags.GetValueOrDefault("--datasets") ?? $"{RegressionRunner.Own},{RegressionRunner.LongMemEval},{RegressionRunner.Locomo}")
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase),
             SavePath: flags.GetValueOrDefault("--save"),
@@ -209,9 +210,10 @@ public static class BenchmarkApp
         output.WriteLine("Usage: TacitMemory.Benchmarks <perf|regress> [options]");
         output.WriteLine("  perf     Run scale and latency benchmarks across synthetic corpora");
         output.WriteLine("           --scales <500,2000,10000> --iterations <30> --warmup <5> --dimension <1024> --save <json>");
-        output.WriteLine("  regress  Run the v2 search on the built-in corpus and LongMemEval-S with real models and report recall and abstention");
+        output.WriteLine("  regress  Run the v2 search on the built-in corpus, LongMemEval-S and LoCoMo with real models and report recall and abstention");
         output.WriteLine("           --from-config <path> | --embedding-url <url> --embedding-model <name> --decision-url <url> --decision-model <name>");
-        output.WriteLine("           --datasets <own,longmemeval> --abstain <0.75,0.8> --corpus <dir> --datasets-dir <dir> --cache-dir <dir> --no-cache");
+        output.WriteLine("           --datasets <own,longmemeval,locomo> --abstain <0.75,0.8> --corpus <dir> --datasets-dir <dir> --cache-dir <dir> --no-cache");
+        output.WriteLine("           --longmemeval-file <name in the datasets dir, default longmemeval_s_cleaned.json>");
         output.WriteLine("           --baseline <json> --save <json>");
     }
 }
