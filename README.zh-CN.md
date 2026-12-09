@@ -262,7 +262,7 @@ Apple Silicon 参考实测数据（Release 构建、`1024` 维向量，不含外
 | 2,000 | 95.6 ms | 5.4 ms | 0.23 ms | 1.60 ms / 33.2 KB | 2.64 ms |
 | 10,000 | 544.5 ms | 34.6 ms | 0.74 ms | 7.66 ms / 33.4 KB | 9.95 ms |
 
-仓库内置可复现的基准工具（`benchmarks/TacitMemory.Benchmarks`）：`perf` 在合成语料上测索引与检索延迟；`regress` 用你配置的嵌入与决策模型，在自带的 38 页 / 92 查询脱敏语料和 LongMemEval-S 上跑 v2 检索，并带本地模型响应缓存。v2 基线尚未测量。详细命令与分类见 [`docs/benchmarks.md`](docs/benchmarks.md)。
+仓库内置可复现的基准工具（`benchmarks/TacitMemory.Benchmarks`）：`perf` 在合成语料上测索引与检索延迟；`regress` 用你配置的嵌入与决策模型，在自带的 38 页 / 92 查询脱敏语料、LongMemEval-S 与 LoCoMo 上跑 v2 检索，并带本地模型响应缓存。详细命令与分类见 [`docs/benchmarks.md`](docs/benchmarks.md)。
 
 ## 文档导航
 

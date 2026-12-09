@@ -262,7 +262,7 @@ Reference measurements on Apple Silicon (Release build, `1024`-dim vectors, excl
 | 2,000 | 95.6 ms | 5.4 ms | 0.23 ms | 1.60 ms / 33.2 KB | 2.64 ms |
 | 10,000 | 544.5 ms | 34.6 ms | 0.74 ms | 7.66 ms / 33.4 KB | 9.95 ms |
 
-The repository ships a reproducible benchmark suite (`benchmarks/TacitMemory.Benchmarks`): `perf` measures index and search latency on synthetic corpora, and `regress` runs the v2 search with your embedding and decision models on a built-in 38-page / 92-query de-personalized corpus and on LongMemEval-S, with a local model response cache. v2 baselines are not measured yet. See [`docs/benchmarks.md`](docs/benchmarks.md) for usage and categories.
+The repository ships a reproducible benchmark suite (`benchmarks/TacitMemory.Benchmarks`): `perf` measures index and search latency on synthetic corpora, and `regress` runs the v2 search with your embedding and decision models on a built-in 38-page / 92-query de-personalized corpus, LongMemEval-S and LoCoMo, with a local model response cache. See [`docs/benchmarks.md`](docs/benchmarks.md) for usage and categories.
 
 ## Documentation
 
