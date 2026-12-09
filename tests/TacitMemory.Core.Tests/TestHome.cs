@@ -17,7 +17,8 @@ internal sealed partial class TestHome : IDisposable
 
     public string TacitHome => Path.Combine(UserHome, ".tacit");
 
-    public string PathFor(string name) => Path.Combine(Root, name);
+    // In the platform's own form, as the code under test makes every path it is given ("a/b" is a\b on Windows).
+    public string PathFor(string name) => Path.GetFullPath(Path.Combine(Root, name));
 
     /// <summary>The date the test clock shows.</summary>
     public static readonly DateOnly Today = new(2026, 11, 2);

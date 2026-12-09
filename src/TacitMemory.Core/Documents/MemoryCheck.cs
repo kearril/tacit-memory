@@ -12,7 +12,8 @@ namespace TacitMemory.Core.Documents;
 /// </summary>
 internal static partial class MemoryCheck
 {
-    // Hidden entries (.obsidian, .DS_Store) and links are skipped: v2 reads neither, and a link may loop.
+    // Hidden entries (.obsidian, .DS_Store) and links are skipped: v2 reads neither, and a link may loop. Only Unix counts
+    // a leading dot as hidden; Windows goes by the attribute, so dot names are also skipped by name below.
     private static readonly EnumerationOptions Nested = new()
     {
         RecurseSubdirectories = true,
@@ -72,6 +73,8 @@ internal static partial class MemoryCheck
         foreach (var file in Directory.EnumerateFiles(path, "*.md", Nested))
         {
             var relative = Path.GetRelativePath(memoryPath, file).Replace('\\', '/');
+            if (relative.Split('/').Any(part => part.StartsWith('.')))
+                continue;
             if (Path.GetDirectoryName(file) == path && Markdown.IsSlug(Path.GetFileNameWithoutExtension(file)))
                 read.Add(relative);
             else

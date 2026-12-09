@@ -106,8 +106,9 @@ internal sealed class ConfigFile
         if (sections.Count == 0)
             return "";
 
-        var writer = new StringWriter { NewLine = "\n" };
-        var emitter = new Emitter(writer);
+        // LF on every platform: the emitter's own line break defaults to the platform's, not the writer's.
+        var writer = new StringWriter();
+        var emitter = new Emitter(writer, EmitterSettings.Default.WithNewLine("\n"));
         emitter.Emit(new StreamStart());
         emitter.Emit(new DocumentStart());
         new MapNode(sections).Emit(emitter);
