@@ -39,7 +39,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | `TacitMemory.Core` | 全部记忆、解析、写入、检索、采集、同步与配置规则；类型全部保持 `internal`，经 `InternalsVisibleTo` 只对 `Host`、`Cli`（`tacit`）、`Benchmarks` 与测试开放 | 无 |
 | `TacitMemory.Host` | 薄 HTTP 入口（`TacitHost`、`TacitApi`、`ApiJson`、`WebInterface`），负责 Kestrel 监听、安全护栏、JSON 源生成契约、OpenAPI 文档与 `/ui` 网页托管，不含业务规则，同样只对 `Cli` 与测试开放 | `Core` |
-| `TacitMemory.Cli` | 命令行入口（`Program`、`CommandLine`、`CommandRunner`、`Commands`、`MemoryCommands`、`ServiceClient`、`AgentGuide`）。除离线命令 `init`、`check`、`guide`、`probe` 与启动服务的 `serve` 外，全部经 HTTP 调用 `/api/*` | `Core`、`Host` |
+| `TacitMemory.Cli` | 命令行入口（`Program`、`CommandLine`、`CommandRunner`、`Commands`、`MemoryCommands`、`ServiceClient`、`CliHelp`、`TerminalStyle`、`AgentGuide`）。除离线命令 `init`、`check`、`guide`、`probe`、`help` 与启动服务的 `serve` 外，全部经 HTTP 调用 `/api/*` | `Core`、`Host` |
 
 ### Core 代码地图与不变量
 

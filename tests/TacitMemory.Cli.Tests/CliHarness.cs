@@ -80,11 +80,18 @@ internal sealed class CliHarness : IAsyncDisposable
 
     public Task<CliResult> RunAsync(params string[] args) => RunAsync(args, stdin: "");
 
-    public async Task<CliResult> RunAsync(string[] args, string stdin = "", bool stdinIsTerminal = false, CancellationToken cancellationToken = default)
+    public async Task<CliResult> RunAsync(
+        string[] args,
+        string stdin = "",
+        bool stdinIsTerminal = false,
+        bool outColor = false,
+        bool errorColor = false,
+        int width = TerminalStyle.DefaultWidth,
+        CancellationToken cancellationToken = default)
     {
         _stdout.Clear();
         _stderr.Clear();
-        var console = new CliConsole(_stdout, _stderr, new StringReader(stdin), stdinIsTerminal);
+        var console = new CliConsole(_stdout, _stderr, new StringReader(stdin), stdinIsTerminal, outColor, errorColor, width);
         var exitCode = await CommandLine.RunAsync(args, Home.Options(), console, cancellationToken);
         return new CliResult(exitCode, _stdout.Text, _stderr.Text);
     }

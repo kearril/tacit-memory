@@ -61,7 +61,7 @@ internal sealed class MemoryCommands(CommandRunner run)
     /// <param name="append">Add the text after the text or section instead of replacing it.</param>
     /// <param name="title">A new title.</param>
     /// <param name="type">A new type: decision, lesson or reference.</param>
-    /// <param name="tags">Comma-separated tags, replacing the page's.</param>
+    /// <param name="tags">Comma-separated tags to add to the page (union).</param>
     /// <param name="sources">Comma-separated sources to add.</param>
     /// <param name="body">The text.</param>
     /// <param name="file">A UTF-8 file holding the text.</param>

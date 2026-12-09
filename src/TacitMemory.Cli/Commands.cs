@@ -32,7 +32,7 @@ internal sealed class Commands(CommandRunner run)
     [Command("guide")]
     public Task<int> Guide() => run.Execute(() =>
     {
-        Console.Out.Write(AgentGuide.Text);
+        Console.Out.Write(AgentGuide.Render(Console.OutStyle));
         return Task.FromResult(0);
     });
 
@@ -239,42 +239,100 @@ internal sealed class Commands(CommandRunner run)
     /// <param name="json">Print the service's JSON.</param>
     [Command("status")]
     public Task<int> Status(bool json = false, CancellationToken cancellationToken = default) => run.WithService(async api =>
-        run.Print<TacitStatus>(await api.GetAsync("status", cancellationToken), json, StatusText));
+        run.Print<TacitStatus>(await api.GetAsync("status", cancellationToken), json, status => StatusText(status, Console.OutStyle)));
 
-    private static string StatusText(TacitStatus status)
+    private static string StatusText(TacitStatus status, TerminalStyle style)
     {
         var text = new StringBuilder();
-        text.AppendLine($"tacit {status.Version} on {status.Machine}" + (status.Description is null ? "" : $" ({status.Description})"));
-        if (status.Listener is not null)
-            text.AppendLine(status.Listener);
-        foreach (var repo in status.Repos)
-            text.AppendLine(RepoLine(repo));
-        text.AppendLine(status.Candidates switch
+        text.Append(style.Bold($"tacit {status.Version} on {status.Machine}"));
+        if (status.Description is not null)
+            text.Append(style.Dim($" ({status.Description})"));
+        text.Append('\n');
+
+        if (status.Repos.Count > 0)
         {
-            null => "Candidates: candidates.md is not valid UTF-8.",
-            0 => "Candidates: none waiting.",
-            var count => $"Candidates: {count} waiting; see `tacit review`.",
-        });
-        text.AppendLine($"Embedding model: {ModelLine(status.Embedding)}");
-        text.AppendLine($"Decision model: {ModelLine(status.Decision)}");
-        text.AppendLine($"Transcripts of this machine: {status.Transcripts}");
-        foreach (var client in status.Clients)
-            text.AppendLine($"Client {client.Name}: {client.ContextFile} {(client.Injected ? "has" : "lacks")} the managed block; sessions {(client.Captured ? "captured" : "not captured")}.");
+            text.Append('\n').Append(style.Heading("Repositories:")).Append('\n');
+            foreach (var repo in status.Repos)
+            {
+                var stateText = repo.State.ToString().ToLowerInvariant();
+                var styledState = repo.State switch
+                {
+                    RepoState.Synced or RepoState.Local => style.Green(stateText),
+                    RepoState.Paused => style.Red(stateText),
+                    _ => style.Yellow(stateText),
+                };
+                text.Append("  ")
+                    .Append(style.Accent(repo.Repo))
+                    .Append(style.Dim($" ({repo.Path})"))
+                    .Append(": ")
+                    .Append(styledState);
+                if (repo.Ahead > 0)
+                    text.Append($", {repo.Ahead} commit{(repo.Ahead == 1 ? "" : "s")} to push");
+                if (repo.Message is not null)
+                    text.Append(". ").Append(repo.Message);
+                text.Append('\n');
+            }
+        }
+
+        text.Append('\n').Append(style.Heading("Models:")).Append('\n');
+        text.Append("  ").Append(style.Accent("embedding")).Append("  ").Append(ModelLine(status.Embedding, style)).Append('\n');
+        text.Append("  ").Append(style.Accent("decision")).Append("   ").Append(ModelLine(status.Decision, style)).Append('\n');
+
+        text.Append('\n').Append(style.Heading("State:")).Append('\n');
+        var candidates = status.Candidates switch
+        {
+            null => style.Red("candidates.md is not valid UTF-8"),
+            0 => style.Dim("none waiting"),
+            var count => style.Yellow($"{count} waiting; see `tacit review`"),
+        };
+        text.Append("  ").Append(style.Accent("candidates")).Append("   ").Append(candidates).Append('\n');
+        text.Append("  ").Append(style.Accent("transcripts")).Append("  ").Append($"{status.Transcripts} on this machine").Append('\n');
+
+        if (status.Clients.Count > 0)
+        {
+            text.Append('\n').Append(style.Heading("Clients:")).Append('\n');
+            var nameWidth = Math.Clamp(status.Clients.Max(client => client.Name.Length), 8, 16);
+            foreach (var client in status.Clients)
+            {
+                var block = client.Injected ? style.Green("block injected") : style.Yellow("block missing");
+                var capture = client.Captured ? style.Green("sessions captured") : style.Dim("sessions not captured");
+                text.Append("  ")
+                    .Append(style.Accent(client.Name))
+                    .Append(' ', Math.Max(2, nameWidth - client.Name.Length + 2))
+                    .Append(client.ContextFile)
+                    .Append(style.Dim(" · "))
+                    .Append(block)
+                    .Append(style.Dim(" · "))
+                    .Append(capture)
+                    .Append('\n');
+            }
+        }
+
+        var notices = new List<string>();
+        if (status.Listener is not null)
+            notices.Add(status.Listener);
         if (status.RestartNeeded)
-            text.AppendLine("config.yaml changed since the service started: restart it to apply the change.");
+            notices.Add("config.yaml changed since the service started: restart it to apply the change.");
         if (status.RestartProblem is not null)
-            text.AppendLine(status.RestartProblem);
+            notices.Add(status.RestartProblem);
+        if (notices.Count > 0)
+        {
+            text.Append('\n').Append(style.Heading("Notices:")).Append('\n');
+            foreach (var notice in notices)
+                text.Append("  ").Append(style.Yellow(notice)).Append('\n');
+        }
+
         return text.ToString();
     }
 
-    private static string ModelLine(Core.Service.ModelStatus? model) => model is null
-        ? "not configured; searches and writes are refused until it is set on the settings page"
-        : $"{model.Model} at {model.Url}, " + model.Key switch
+    private static string ModelLine(Core.Service.ModelStatus? model, TerminalStyle style) => model is null
+        ? style.Yellow("not configured; searches and writes are refused until set on the settings page")
+        : $"{model.Model} at {model.Url} " + style.Dim("(" + model.Key switch
         {
             null => "no API key",
             SecretSource.Environment => "API key from the environment",
             _ => "API key from config.yaml",
-        };
+        } + ")");
 
     private static string RepoLine(RepoStatus repo)
     {
@@ -335,19 +393,21 @@ internal sealed class Commands(CommandRunner run)
     private Task<int> ProbeAsync(ModelRole? only, CancellationToken cancellationToken) => run.Execute(async () =>
     {
         var results = await ModelProbe.RunAsync(SettingsLoader.Load(run.Options), only, run.Options.Time, cancellationToken);
+        var style = Console.OutStyle;
         foreach (var result in results)
-            Console.Out.WriteLine(ProbeLine(result));
+            Console.Out.WriteLine(ProbeLine(result, style));
         return results.All(result => result.Outcome == ProbeOutcome.Succeeded) ? 0 : 1;
     });
 
-    private static string ProbeLine(ProbeResult result)
+    private static string ProbeLine(ProbeResult result, TerminalStyle style)
     {
         var name = ModelRoles.Name(result.Role);
+        var prefix = $"{style.Accent(name)}:";
         var elapsed = result.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture);
         if (result.Outcome == ProbeOutcome.Succeeded)
-            return $"{name}: ok in {elapsed} ms";
+            return $"{prefix} {style.Green($"ok in {elapsed} ms")}";
         if (result.Outcome == ProbeOutcome.NotConfigured)
-            return $"{name}: not configured";
+            return $"{prefix} {style.Yellow("not configured")}";
         var reason = result.Failure switch
         {
             ProbeFailure.HttpStatus => $"HTTP {result.StatusCode}",
@@ -355,6 +415,7 @@ internal sealed class Commands(CommandRunner run)
             ProbeFailure.Timeout => "no answer in time",
             _ => "could not connect",
         };
-        return $"{name}: failed after {elapsed} ms ({reason})" + (string.IsNullOrWhiteSpace(result.ResponseBody) ? "" : $": {result.ResponseBody.Trim()}");
+        var tail = string.IsNullOrWhiteSpace(result.ResponseBody) ? "" : $": {result.ResponseBody.Trim()}";
+        return $"{prefix} {style.Red($"failed after {elapsed} ms ({reason})")}{tail}";
     }
 }
