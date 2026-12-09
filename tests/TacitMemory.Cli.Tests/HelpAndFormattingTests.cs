@@ -118,19 +118,38 @@ public sealed class HelpAndFormattingTests : IAsyncLifetime
 
     [Theory]
     [InlineData("page")]
+    [InlineData("page", "--json")]
+    [InlineData("page", "--")]
+    [InlineData("page", "--", "-h")]
     [InlineData("ws")]
+    [InlineData("ws", "--status", "active")]
     [InlineData("rules")]
     [InlineData("raw")]
-    public async Task Bare_group_noun_exits_2_and_prints_group_subcommands_to_stderr(string groupName)
+    public async Task Group_missing_subcommand_exits_2_and_prints_group_subcommands_to_stderr(params string[] args)
     {
-        var result = await _cli.RunAsync(groupName);
+        var result = await _cli.RunAsync(args);
 
         Assert.Equal(2, result.ExitCode);
         Assert.Empty(result.Stdout);
         Assert.Contains("requires a subcommand", result.Stderr, StringComparison.Ordinal);
         Assert.Contains("Subcommands:", result.Stderr, StringComparison.Ordinal);
-        foreach (var sub in CliHelp.Groups[groupName].Subcommands)
+        foreach (var sub in CliHelp.Groups[args[0]].Subcommands)
             Assert.Contains(sub, result.Stderr, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("page", "new", "foo")]
+    [InlineData("ws", "set", "my-app")]
+    [InlineData("rules", "add")]
+    [InlineData("sync", "--repo", "bogus")]
+    public async Task Usage_exceptions_print_consistent_error_and_help_hint(params string[] args)
+    {
+        var result = await _cli.RunAsync(args);
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Empty(result.Stdout);
+        Assert.Contains("Error:", result.Stderr, StringComparison.Ordinal);
+        Assert.Contains("--help", result.Stderr, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -105,7 +105,7 @@ internal static class CommandLine
         if (!HasHelpFlag(args, wordCount))
             return false;
 
-        if (wordCount == 0)
+        if (key is null)
         {
             // e.g. `tacit --help` or `tacit -h`, vs `tacit nonsense --help`.
             if (IsHelpFlag(args[0]))
@@ -118,9 +118,9 @@ internal static class CommandLine
             return true;
         }
 
-        if (wordCount == 1 && CliHelp.Groups.TryGetValue(key!, out var matchedGroup))
+        if (wordCount == 1 && CliHelp.Groups.TryGetValue(key, out var matchedGroup))
         {
-            if (args.Length >= 2 && !args[1].StartsWith('-') && !matchedGroup.Subcommands.Contains(args[1], StringComparer.OrdinalIgnoreCase))
+            if (args.Length >= 2 && !args[1].StartsWith('-'))
             {
                 WriteGroupError(console.Error, errStyle, $"Unknown subcommand '{args[1]}' for 'tacit {matchedGroup.Name}'.", matchedGroup);
                 exitCode = 2;
@@ -129,7 +129,7 @@ internal static class CommandLine
             console.Out.Write(CliHelp.RenderGroup(matchedGroup, outStyle));
             return true;
         }
-        if (CliHelp.Commands.TryGetValue(key!, out var matchedCommand))
+        if (CliHelp.Commands.TryGetValue(key, out var matchedCommand))
         {
             console.Out.Write(CliHelp.RenderCommand(matchedCommand, outStyle));
             return true;
@@ -155,7 +155,7 @@ internal static class CommandLine
 
         if (CliHelp.Groups.TryGetValue(args[0], out var group))
         {
-            if (args.Length == 1 && group.DirectCommand is null)
+            if (group.DirectCommand is null && (args.Length == 1 || args[1].StartsWith('-')))
             {
                 WriteGroupError(console.Error, errStyle, $"'tacit {group.Name}' requires a subcommand.", group);
                 exitCode = 2;
@@ -240,6 +240,7 @@ internal sealed class UsageFilter(CommandRunner run, ConsoleAppFilter next) : Co
 {
     public override async Task InvokeAsync(ConsoleAppContext context, CancellationToken cancellationToken)
     {
+        run.CommandName = context.CommandName;
         try
         {
             await Next.InvokeAsync(context, cancellationToken);

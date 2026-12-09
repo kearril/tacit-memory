@@ -14,6 +14,8 @@ internal sealed class CommandRunner(TacitOptions options, CliConsole console)
 
     public CliConsole Console => console;
 
+    public string? CommandName { get; set; }
+
     /// <summary>0 success, 1 failed (the service down or refusing included), 2 a usage error.</summary>
     public async Task<int> Execute(Func<Task<int>> body)
     {
@@ -23,7 +25,11 @@ internal sealed class CommandRunner(TacitOptions options, CliConsole console)
         }
         catch (UsageException e)
         {
-            return Fail(2, e.Message);
+            var style = console.ErrorStyle;
+            console.Error.WriteLine($"{style.Red("Error:")} {e.Message}");
+            var helpTarget = string.IsNullOrWhiteSpace(CommandName) ? "tacit --help" : $"tacit {CommandName} --help";
+            console.Error.WriteLine(style.Dim($"Run '{helpTarget}' for details."));
+            return 2;
         }
         catch (Exception e) when (e is TacitException or ServiceException or IOException or UnauthorizedAccessException)
         {

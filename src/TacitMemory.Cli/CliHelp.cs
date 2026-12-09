@@ -28,7 +28,6 @@ internal sealed record HelpCommand(
 
 internal sealed record HelpGroup(
     string Name,
-    string Summary,
     string Description,
     IReadOnlyList<string> Subcommands,
     string? DirectCommand = null);
@@ -77,33 +76,27 @@ internal static class CliHelp
     {
         new(
             "page",
-            "Manage knowledge pages",
             "Read, create, update, corroborate and supersede knowledge pages in memory/pages/.",
             ["get", "list", "history", "new", "update", "corroborate", "supersede"]),
         new(
             "ws",
-            "Manage workstream handoffs",
             "List, inspect and update workstream handoffs in memory/workstreams/.",
             ["list", "show", "set", "log", "status"]),
         new(
             "rules",
-            "Read and add persona rules",
             "Inspect domain triggers, read filtered rules and propose or add persona rules.",
             ["list", "show", "add"]),
         new(
             "raw",
-            "Browse and capture transcripts",
             "List captured sessions, read transcript lines and trigger an immediate scan.",
             ["list", "show", "scan"]),
         new(
             "review",
-            "Review candidate persona rules",
             "List, approve or reject candidate rules waiting in candidates.md. Running `tacit review` alone lists candidates.",
             ["list", "approve", "reject"],
             DirectCommand: "review"),
         new(
             "probe",
-            "Test model connectivity",
             "Send one fixed request to each configured model and report latency without running `tacit serve`. Running `tacit probe` alone probes both models.",
             ["embedding", "decision"],
             DirectCommand: "probe"),
