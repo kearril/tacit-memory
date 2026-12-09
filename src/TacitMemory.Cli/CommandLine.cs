@@ -1,38 +1,50 @@
+using System.Text;
 using ConsoleAppFramework;
 using Microsoft.Extensions.DependencyInjection;
 using TacitMemory.Core;
 
 namespace TacitMemory.Cli;
 
-/// <summary>The process's streams; <see cref="InIsTerminal"/> says whether standard input could ever end without the user.</summary>
-internal sealed record CliConsole(TextWriter Out, TextWriter Error, TextReader In, bool InIsTerminal);
+/// <summary>
+/// The process's streams and terminal capabilities; <see cref="InIsTerminal"/> says whether standard input could ever
+/// end without the user, while <see cref="OutColor"/> and <see cref="ErrorColor"/> control ANSI styling.
+/// </summary>
+internal sealed record CliConsole(
+    TextWriter Out,
+    TextWriter Error,
+    TextReader In,
+    bool InIsTerminal,
+    bool OutColor = false,
+    bool ErrorColor = false,
+    int Width = TerminalStyle.DefaultWidth)
+{
+    public TerminalStyle OutStyle => new(OutColor, Width);
+
+    public TerminalStyle ErrorStyle => new(ErrorColor, Width);
+}
 
 internal static class CommandLine
 {
     public static async Task<int> RunAsync(string[] args, TacitOptions options, CliConsole console, CancellationToken cancellationToken = default)
     {
         if (args.Length == 0)
-            args = ["-h"];
+        {
+            console.Out.Write(CliHelp.RenderRoot(console.OutStyle));
+            return 0;
+        }
+
         args = WithCanonicalWords(args);
-        // A noun alone names no command; the framework would show the root help and exit 0.
-        if (args.Length == 1 && Words.TryGetValue(args[0], out var verbs) && verbs.Length > 0 && !NounCommands.Contains(args[0]))
-        {
-            console.Error.WriteLine($"tacit {args[0]} needs one of: {string.Join(", ", verbs)}.");
-            return 2;
-        }
-        // The framework shows the help, and exits 0, for a command given nothing at all; a missing argument is a usage error.
-        if (NeedArguments.Contains(string.Join(' ', args)))
-        {
-            console.Error.WriteLine($"tacit {string.Join(' ', args)} needs arguments. Run tacit {string.Join(' ', args)} --help.");
-            return 2;
-        }
+        if (TryHandleHelp(args, console, out var helpExit))
+            return helpExit;
+        if (TryHandleUsageError(args, console, out var usageExit))
+            return usageExit;
 
         // The framework reports through the exit code property; keep the caller's value and restore it afterwards.
         var previous = Environment.ExitCode;
         Environment.ExitCode = 0;
         try
         {
-            // The help is printed before routing, so these two are the only output the framework writes itself.
+            // --version is the only remaining output the framework writes itself.
             ConsoleApp.Log = line => console.Out.WriteLine(line);
             ConsoleApp.LogError = line => console.Error.WriteLine(line);
 
@@ -53,34 +65,168 @@ internal static class CommandLine
         }
     }
 
-    // Each command word, with the words that may follow it.
-    private static readonly Dictionary<string, string[]> Words = new(StringComparer.OrdinalIgnoreCase)
+    private static bool TryHandleHelp(string[] args, CliConsole console, out int exitCode)
     {
-        ["guide"] = [], ["init"] = [], ["serve"] = [], ["status"] = [], ["sync"] = [], ["reindex"] = [], ["search"] = [],
-        ["probe"] = ["embedding", "decision"],
-        ["page"] = ["get", "new", "update", "corroborate", "supersede", "list", "history"],
-        ["ws"] = ["list", "show", "set", "log", "status"],
-        ["rules"] = ["list", "show", "add"],
-        ["raw"] = ["list", "show", "scan"],
-        ["review"] = ["list", "approve", "reject"],
-    };
+        exitCode = 0;
+        var outStyle = console.OutStyle;
+        var errStyle = console.ErrorStyle;
 
-    // Nouns that are also commands of their own.
-    private static readonly HashSet<string> NounCommands = ["probe", "review"];
+        if (args[0] == "help")
+        {
+            if (args.Length == 1)
+            {
+                console.Out.Write(CliHelp.RenderRoot(outStyle));
+                return true;
+            }
+            if (args.Any(IsHelpFlag) || (args.Length == 2 && string.Equals(args[1], "help", StringComparison.OrdinalIgnoreCase)))
+            {
+                console.Out.Write(CliHelp.RenderCommand(CliHelp.Commands["help"], outStyle));
+                return true;
+            }
+            var topic = WithCanonicalWords(args[1..]);
+            if (topic.Length == 1 && CliHelp.Groups.TryGetValue(topic[0], out var group))
+            {
+                console.Out.Write(CliHelp.RenderGroup(group, outStyle));
+                return true;
+            }
+            var joined = string.Join(' ', topic);
+            if (CliHelp.Commands.TryGetValue(joined, out var command))
+            {
+                console.Out.Write(CliHelp.RenderCommand(command, outStyle));
+                return true;
+            }
 
-    private static readonly HashSet<string> NeedArguments =
-    [
-        "search", "page get", "page new", "page update", "page corroborate", "page supersede", "page history",
-        "ws show", "ws set", "ws log", "ws status", "rules show", "raw show",
-    ];
+            WriteError(console.Error, errStyle, $"Unknown help topic '{string.Join(' ', args[1..])}'.", "Run 'tacit --help' to list commands.");
+            exitCode = 2;
+            return true;
+        }
+
+        var (key, wordCount) = MatchCommand(args);
+        if (!HasHelpFlag(args, wordCount))
+            return false;
+
+        if (key is null)
+        {
+            // e.g. `tacit --help` or `tacit -h`, vs `tacit nonsense --help`.
+            if (IsHelpFlag(args[0]))
+            {
+                console.Out.Write(CliHelp.RenderRoot(outStyle));
+                return true;
+            }
+            WriteError(console.Error, errStyle, $"Unknown command '{args[0]}'.", "Run 'tacit --help' to list commands.");
+            exitCode = 2;
+            return true;
+        }
+
+        if (wordCount == 1 && CliHelp.Groups.TryGetValue(key, out var matchedGroup))
+        {
+            if (args.Length >= 2 && !args[1].StartsWith('-'))
+            {
+                WriteGroupError(console.Error, errStyle, $"Unknown subcommand '{args[1]}' for 'tacit {matchedGroup.Name}'.", matchedGroup);
+                exitCode = 2;
+                return true;
+            }
+            console.Out.Write(CliHelp.RenderGroup(matchedGroup, outStyle));
+            return true;
+        }
+        if (CliHelp.Commands.TryGetValue(key, out var matchedCommand))
+        {
+            console.Out.Write(CliHelp.RenderCommand(matchedCommand, outStyle));
+            return true;
+        }
+        return false;
+    }
+
+    private static bool TryHandleUsageError(string[] args, CliConsole console, out int exitCode)
+    {
+        exitCode = 0;
+        var errStyle = console.ErrorStyle;
+
+        // Let --version through to the framework untouched.
+        if (args[0] == "--version")
+            return false;
+
+        if (!args[0].StartsWith('-') && !CliHelp.Words.ContainsKey(args[0]))
+        {
+            WriteError(console.Error, errStyle, $"Unknown command '{args[0]}'.", "Run 'tacit --help' to list commands.");
+            exitCode = 2;
+            return true;
+        }
+
+        if (CliHelp.Groups.TryGetValue(args[0], out var group))
+        {
+            if (group.DirectCommand is null && (args.Length == 1 || args[1].StartsWith('-')))
+            {
+                WriteGroupError(console.Error, errStyle, $"'tacit {group.Name}' requires a subcommand.", group);
+                exitCode = 2;
+                return true;
+            }
+            if (args.Length >= 2 && !args[1].StartsWith('-') && !group.Subcommands.Contains(args[1], StringComparer.OrdinalIgnoreCase))
+            {
+                WriteGroupError(console.Error, errStyle, $"Unknown subcommand '{args[1]}' for 'tacit {group.Name}'.", group);
+                exitCode = 2;
+                return true;
+            }
+        }
+
+        var (key, wordCount) = MatchCommand(args);
+        if (key is not null && CliHelp.Commands.TryGetValue(key, out var command) && command.RequiresArguments && args.Length == wordCount)
+        {
+            var text = new StringBuilder();
+            text.Append(errStyle.Red("Error:")).Append($" 'tacit {command.Name}' requires arguments.\n");
+            text.Append(errStyle.Heading("Usage:")).Append($" {command.Usage}\n");
+            text.Append(errStyle.Dim($"Run 'tacit {command.Name} --help' for details.")).Append('\n');
+            console.Error.Write(text.ToString());
+            exitCode = 2;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static void WriteError(TextWriter error, TerminalStyle style, string message, string hint)
+    {
+        error.WriteLine($"{style.Red("Error:")} {message}");
+        error.WriteLine(style.Dim(hint));
+    }
+
+    private static void WriteGroupError(TextWriter error, TerminalStyle style, string message, HelpGroup group)
+    {
+        error.WriteLine($"{style.Red("Error:")} {message}");
+        error.WriteLine();
+        error.Write(CliHelp.RenderGroup(group, style));
+    }
+
+    private static bool IsHelpFlag(string arg) => arg is "-h" or "--help";
+
+    private static bool HasHelpFlag(string[] args, int startIndex)
+    {
+        for (var i = startIndex; i < args.Length; i++)
+        {
+            if (args[i] == "--")
+                return false;
+            if (IsHelpFlag(args[i]))
+                return true;
+        }
+        return false;
+    }
+
+    private static (string? Key, int WordCount) MatchCommand(string[] args)
+    {
+        if (args.Length == 0 || !CliHelp.Words.TryGetValue(args[0], out var subs))
+            return (null, 0);
+        if (args.Length >= 2 && subs.Contains(args[1], StringComparer.OrdinalIgnoreCase))
+            return ($"{args[0]} {args[1]}", 2);
+        return (args[0], 1);
+    }
 
     // ConsoleAppFramework matches command names case-sensitively; canonicalize only the command words.
     private static string[] WithCanonicalWords(string[] args)
     {
         var words = (string[])args.Clone();
-        if (words.Length == 0 || !Words.TryGetValue(words[0], out var verbs))
+        if (words.Length == 0 || !CliHelp.Words.TryGetValue(words[0], out var verbs))
             return words;
-        words[0] = Canonical(words[0], [.. Words.Keys]);
+        words[0] = Canonical(words[0], [.. CliHelp.Words.Keys]);
         if (words.Length > 1)
             words[1] = Canonical(words[1], verbs);
         return words;
@@ -94,6 +240,7 @@ internal sealed class UsageFilter(CommandRunner run, ConsoleAppFilter next) : Co
 {
     public override async Task InvokeAsync(ConsoleAppContext context, CancellationToken cancellationToken)
     {
+        run.CommandName = context.CommandName;
         try
         {
             await Next.InvokeAsync(context, cancellationToken);
@@ -101,7 +248,10 @@ internal sealed class UsageFilter(CommandRunner run, ConsoleAppFilter next) : Co
         catch (ArgumentParseFailedException e)
         {
             Environment.ExitCode = 2;
-            run.Console.Error.WriteLine(e.Message);
+            var style = run.Console.ErrorStyle;
+            run.Console.Error.WriteLine($"{style.Red("Error:")} {e.Message}");
+            var helpTarget = string.IsNullOrWhiteSpace(context.CommandName) ? "tacit --help" : $"tacit {context.CommandName} --help";
+            run.Console.Error.WriteLine(style.Dim($"Run '{helpTarget}' for details."));
         }
     }
 }
