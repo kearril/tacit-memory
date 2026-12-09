@@ -101,17 +101,14 @@ export function GroupHeading({
   count,
   open,
   onToggle,
-  icon,
 }: {
   readonly label: string;
   readonly count: string;
   readonly open?: boolean;
   readonly onToggle?: () => void;
-  readonly icon?: ReactNode;
 }) {
   const inner = (
     <>
-      {icon}
       <span className="font-serif text-[15px] font-semibold text-ink">{label}</span>
       <span className="text-[13px] text-ink-muted">{count}</span>
       {onToggle && (

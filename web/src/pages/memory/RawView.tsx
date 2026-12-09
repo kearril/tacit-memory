@@ -26,12 +26,15 @@ interface Month {
   readonly sessions: readonly Session[];
 }
 
+const valid = (date: Date) => !Number.isNaN(date.getTime());
+
 function sessionsOf(items: readonly RawItem[]): Session[] {
   return items.map((item) => {
-    const started = item.started === null ? null : new Date(item.started);
-    const folder = item.id.split("/")[2] ?? "1970-01";
-    const at = started && !Number.isNaN(started.getTime()) ? started : new Date(`${folder}-01T00:00:00`);
-    return { ...item, at };
+    // Without a time of its own, a session goes under its month folder; failing that, the epoch, since an invalid date
+    // cannot be shown at all.
+    const started = new Date(item.started ?? NaN);
+    const folder = new Date(`${item.id.split("/")[2] ?? ""}-01T00:00:00`);
+    return { ...item, at: valid(started) ? started : valid(folder) ? folder : new Date(0) };
   });
 }
 

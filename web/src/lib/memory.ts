@@ -8,7 +8,7 @@ interface Fronted {
   readonly body: string;
 }
 
-export function splitFrontMatter(text: string): Fronted {
+function splitFrontMatter(text: string): Fronted {
   const match = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
   if (!match) {
     return { fields: new Map(), body: text };
@@ -34,7 +34,7 @@ interface Section {
 }
 
 /** Splits a body at a heading level, leaving headings inside fenced code alone. */
-export function splitSections(body: string, level: 2 | 3 = 2): Section[] {
+function splitSections(body: string, level: 2 | 3 = 2): Section[] {
   const marker = "#".repeat(level) + " ";
   const sections: { heading: string | null; lines: string[] }[] = [{ heading: null, lines: [] }];
   let fence: string | null = null;
@@ -80,7 +80,7 @@ function ruleOf(item: string): Rule {
  * The items of a markdown list, each with its continuation lines (indented, or a code block under it); text that is
  * not a list item becomes an item of its own, so a hand-edited section still shows everything.
  */
-export function listItems(body: string): string[] {
+function listItems(body: string): string[] {
   const items: string[][] = [];
   let loose: string[] | null = null;
   for (const line of body.split("\n")) {
@@ -167,7 +167,7 @@ export interface LogEntry {
 }
 
 /** A workstream's `## Log`, newest first; a line not written by `tacit ws log` keeps its whole text. */
-export function parseLog(body: string): LogEntry[] {
+function parseLog(body: string): LogEntry[] {
   return listItems(body)
     .map((item) => {
       const match = /^(\d{4}-\d{2}-\d{2})(?:\s+\(([^)]+)\))?:?\s*([\s\S]*)$/.exec(item);

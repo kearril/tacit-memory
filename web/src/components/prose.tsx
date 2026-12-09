@@ -9,10 +9,10 @@ import { pagePath, rawPath } from "../lib/routes";
 // Memory written in markdown, set in the notebook's hand: [[wikilinks]] lead to pages and raw: sources to the
 // conversation they came from. Only text outside code is linked, as the service's own index reads it.
 
-// [[slug]] or [[slug|label]]; or raw:<machine>/<client>/<month>/<session> with an optional #L<from>-<to>. Matched in
+// [[slug]] or [[slug|label]], read as the service reads them, so a link it counts as dead shows as dead here too; or raw:<machine>/<client>/<month>/<session> with an optional #L<from>-<to>. Matched in
 // one pass, so a link never lands inside another.
 const REFERENCE =
-  /\[\[([a-z0-9][a-z0-9-]*)(?:\|([^\]\n]+))?\]\]|raw:([A-Za-z0-9_][\w.-]*(?:\/[A-Za-z0-9_][\w.-]*){3})(?:#L(\d+)(?:-(\d+))?)?/g;
+  /\[\[([^[\]|\n]+)(?:\|([^[\]\n]*))?\]\]|raw:([A-Za-z0-9_][\w.-]*(?:\/[A-Za-z0-9_][\w.-]*){3})(?:#L(\d+)(?:-(\d+))?)?/g;
 
 function linksOf(value: string): PhrasingContent[] {
   const out: PhrasingContent[] = [];
@@ -23,7 +23,8 @@ function linksOf(value: string): PhrasingContent[] {
       out.push({ type: "text", value: value.slice(last, at) });
     }
     if (match[1] !== undefined) {
-      out.push(wikilink(match[1], match[2]?.trim() ?? null));
+      const target = match[1].trim();
+      out.push(target === "" ? { type: "text", value: match[0] } : wikilink(target, match[2]?.trim() || null));
     } else {
       const from = match[4] === undefined ? null : Number(match[4]);
       const to = match[5] === undefined ? from : Number(match[5]);

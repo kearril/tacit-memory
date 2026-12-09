@@ -288,6 +288,36 @@ test("the reader opens a long conversation at the line asked for and reads on as
   expect(screen.getByRole("button", { name: text.reader.earlier })).toBeTruthy();
 });
 
+test("a failed read stops the reader reading on by itself, and it reads on when asked", async () => {
+  const memory = fakeMemory();
+  let failing = true;
+  memory.on.set("GET /api/raw/lines", (_, query) =>
+    failing && query.get("from") === "101"
+      ? { status: 503, body: { error: "Unavailable", message: "restarting" } }
+      : undefined,
+  );
+  open("/memory/raw/box/claude/2026-11/s1");
+  await screen.findByRole("heading", { name: "Why is the build failing?" });
+  const asked = () => memory.sentTo("GET", "/api/raw/lines").filter((sent) => sent.query.get("from") === "101").length;
+
+  seen?.();
+  expect(await screen.findByText(copy.memory.loadFailed("restarting"))).toBeTruthy();
+  expect(asked()).toBe(1);
+  expect(seen).toBeNull();
+
+  failing = false;
+  await userEvent.click(screen.getByRole("button", { name: text.reader.more }));
+  await waitFor(() => expect(asked()).toBe(2));
+});
+
+test("a link to other lines of the same conversation scrolls there", async () => {
+  fakeMemory();
+  const router = open("/memory/raw/box/claude/2026-11/s1?line=1500");
+  await waitFor(() => expect(scrolledTo).toEqual(["line-1500"]));
+  await router.navigate("/memory/raw/box/claude/2026-11/s1?line=40");
+  await waitFor(() => expect(scrolledTo).toEqual(["line-1500", "line-40"]));
+});
+
 test("a conversation that is not there says so", async () => {
   fakeMemory();
   open("/memory/raw/box/claude/2026-11/gone");

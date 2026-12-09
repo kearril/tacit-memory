@@ -137,6 +137,7 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
             .Select(relative => (Id: relative[..^".jsonl".Length], Parts: relative.Split('/')))
             .Where(file => (machineName is null || file.Parts[0] == machineName) && (client is null || file.Parts[1] == client) && (month is null || file.Parts[2] == month))
             .Select(file => Summary(file.Id, file.Parts[0], file.Parts[1]))
+            .OfType<RawItem>()
             .OrderBy(item => item.Id, StringComparer.Ordinal)
             .ToList();
     }
@@ -176,24 +177,29 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
     private bool IsClient(string tag) =>
         KnownClients.Contains(tag, StringComparer.OrdinalIgnoreCase) || clients.Contains(tag, StringComparer.OrdinalIgnoreCase);
 
-    // Counted as the file streams by, so a list of long transcripts does not hold them in memory; lines are parsed only
-    // until the first user turn is found.
-    private RawItem Summary(string id, string machineName, string client)
+    // Counted as the file streams by, so a list of long transcripts does not hold them in memory. Null when the file
+    // went away between listing and reading, as a sync can move it.
+    private RawItem? Summary(string id, string machineName, string client)
     {
-        using var reader = new StreamReader(new FileStream(Path.Combine(rawPath, id + ".jsonl"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-        string? started = null;
-        string? first = null;
-        var count = 0;
-        while (reader.ReadLine() is { } line)
+        var path = Path.Combine(rawPath, id + ".jsonl");
+        try
         {
-            if (line.Length == 0)
-                continue;
-            if (count == 0)
-                started = Started(line);
-            first ??= UserText(line);
-            count++;
+            using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            string? first = null;
+            var count = 0;
+            while (reader.ReadLine() is { } line)
+            {
+                if (line.Length == 0)
+                    continue;
+                first ??= line;
+                count++;
+            }
+            return new RawItem(id, machineName, client, first is null ? null : Started(first), count, ActivityReads.Opening(path)?.First);
         }
-        return new RawItem(id, machineName, client, started, count, first is null ? null : ActivityReads.Cut(first));
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9_][A-Za-z0-9._-]*$")]
@@ -205,21 +211,16 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
     private string[]? ReadLines(string id) =>
         Load(Path.Combine(rawPath, id + ".jsonl")) is { } text ? text.Split('\n', StringSplitOptions.RemoveEmptyEntries) : null;
 
-    private static string? Started(string line) => Field(line, root => root.TryGetProperty("ts", out var ts) && ts.ValueKind == JsonValueKind.String ? ts.GetString() : null);
-
-    private static string? UserText(string line) =>
-        Field(line, root => root.TryGetProperty("role", out var role) && role.ValueEquals("user")
-            && root.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : null);
-
-    // A line that is not a JSON object, or not valid JSON, has no fields.
-    private static string? Field(string line, Func<JsonElement, string?> read)
+    private static string? Started(string line)
     {
         try
         {
             using var document = JsonDocument.Parse(line);
-            return document.RootElement.ValueKind == JsonValueKind.Object ? read(document.RootElement) : null;
+            var root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("ts", out var ts) && ts.ValueKind == JsonValueKind.String ? ts.GetString() : null;
         }
-        catch (JsonException)
+        // InvalidOperationException: a lone surrogate left by a client cutting text.
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
             return null;
         }

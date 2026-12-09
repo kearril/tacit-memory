@@ -4,6 +4,7 @@ import { Link, NavLink, useParams } from "react-router";
 import { ApiError } from "../../api/client";
 import { Segmented, Switch } from "../../components/controls";
 import {
+  ChevronDoodle,
   DecisionDoodle,
   DoneDoodle,
   LessonDoodle,
@@ -304,21 +305,10 @@ function History({ slug }: { readonly slug: string }) {
           className="flex cursor-pointer items-center gap-2.5 border-0 bg-transparent p-0 font-serif text-lg font-semibold text-ink"
         >
           {text.history}
-          <svg
-            aria-hidden="true"
-            width="14"
-            height="14"
-            viewBox="0 0 14 14"
-            className={`transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
-          >
-            <path
-              className="stroke-ink-muted"
-              d="M3 5.2c1.4 1.3 2.6 2.6 4 4 1.3-1.5 2.6-2.8 4-4"
-              fill="none"
-              strokeWidth={1.6}
-              strokeLinecap="round"
-            />
-          </svg>
+          <ChevronDoodle
+            size={14}
+            className={`text-ink-muted transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+          />
         </button>
       </h3>
       <Unfold open={open}>

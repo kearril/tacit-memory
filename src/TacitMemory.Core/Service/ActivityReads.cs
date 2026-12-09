@@ -145,8 +145,8 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
     }
 
     /// <summary>
-    /// When a session started (its first line) and its first user turn, cut to <see cref="FirstLength"/>; reads only up to
-    /// that turn. Null for a session without a user turn, or one whose lines cannot be read.
+    /// When a session started (its first readable line) and its first user turn, cut to <see cref="FirstLength"/>; reads
+    /// only up to that turn. Null for a session without a user turn, or one that cannot be read.
     /// </summary>
     internal static (DateTimeOffset Started, string First)? Opening(string path)
     {
@@ -158,7 +158,9 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
             {
                 if (line.Length == 0)
                     continue;
-                using var document = JsonDocument.Parse(line);
+                using var document = Parsed(line);
+                if (document is null)
+                    continue;
                 var root = document.RootElement;
                 if (started is null)
                 {
@@ -173,15 +175,31 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
             }
             return null;
         }
-        // InvalidOperationException: a line that is not an object, or a lone surrogate left by a client cutting text.
-        catch (Exception exception) when (exception is JsonException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        // InvalidOperationException: a lone surrogate left by a client cutting text.
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             return null;
         }
     }
 
-    /// <summary>A turn as one line, whitespace folded, cut to <see cref="FirstLength"/>.</summary>
-    internal static string Cut(string text)
+    // A line that is not a JSON object is passed over, as a reader of the transcript would.
+    private static JsonDocument? Parsed(string line)
+    {
+        try
+        {
+            var document = JsonDocument.Parse(line);
+            if (document.RootElement.ValueKind == JsonValueKind.Object)
+                return document;
+            document.Dispose();
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string Cut(string text)
     {
         var line = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (line.Length <= FirstLength)

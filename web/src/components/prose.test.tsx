@@ -39,3 +39,9 @@ test("nothing inside code is linked", () => {
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.getByText("[[cache]]")).toBeTruthy();
 });
+
+test("a wikilink is read as the service reads it: spaces around the name are dropped, and a name no page has is dead", () => {
+  show("See [[ cache ]] and [[Cache]].", pages);
+  expect(screen.getByRole("link").getAttribute("href")).toBe("/memory/pages/cache");
+  expect(screen.getByText("Cache").getAttribute("title")).toBe(copy.memory.prose.missingPage("Cache"));
+});

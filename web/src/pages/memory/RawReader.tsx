@@ -1,7 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
-import { api, ApiError, call } from "../../api/client";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
+import { ApiError } from "../../api/client";
 import { ClientIcon } from "../../components/client-icons";
 import { ChevronDoodle, GearDoodle, SpinnerDoodle, TeacupDoodle } from "../../components/doodles";
 import { EmptyState, TextButton } from "../../components/pen";
@@ -10,7 +9,7 @@ import { copy } from "../../copy";
 import { clientName } from "../../lib/client-name";
 import { parseTranscriptLine, type TranscriptLine } from "../../lib/memory";
 import { memoryPaths } from "../../lib/routes";
-import { useTranscript } from "./queries";
+import { useRawSession, useTranscript } from "./queries";
 
 const text = copy.memory.reader;
 
@@ -40,10 +39,20 @@ function shownOf(lines: readonly { readonly number: number; readonly json: strin
   return shown;
 }
 
-const clock = (at: string | null) => (at === null ? null : copy.memory.raw.clock(new Date(at)));
+// A time as the transcript wrote it, or nothing when it is not one: formatting an invalid date throws.
+function dateOf(at: string | null): Date | null {
+  const date = at === null ? null : new Date(at);
+  return date === null || Number.isNaN(date.getTime()) ? null : date;
+}
+
+const clock = (at: string | null) => {
+  const date = dateOf(at);
+  return date === null ? null : copy.memory.raw.clock(date);
+};
 
 function Turn({ line, found }: { readonly line: Shown & { kind: "turn" }; readonly found: boolean }) {
-  const { role, text: words, at } = line.line;
+  const { role, text: words } = line.line;
+  const at = clock(line.line.at);
   const mine = role === "user";
   return (
     <li
@@ -53,7 +62,7 @@ function Turn({ line, found }: { readonly line: Shown & { kind: "turn" }; readon
     >
       <span className="mb-1 px-1 text-[12px] text-ink-muted tabular-nums">
         {mine ? text.you : text.agent}
-        {at && <span className="ml-2">{clock(at)}</span>}
+        {at && <span className="ml-2">{at}</span>}
       </span>
       <div
         className={`max-w-[min(44rem,92%)] rounded-sketch-soft border-pen px-4 py-2.5 ${mine ? "border-forest-mist bg-forest-wash text-ink" : "border-pencil-soft bg-sheet"} ${found ? "pen-found outline-2 outline-offset-3 outline-amber" : ""}`}
@@ -69,8 +78,14 @@ function Turn({ line, found }: { readonly line: Shown & { kind: "turn" }; readon
   );
 }
 
-function Tools({ group, found }: { readonly group: Shown & { kind: "tools" }; readonly found: ReadonlySet<number> }) {
-  const holdsFound = group.lines.some((line) => found.has(line.line));
+function Tools({
+  group,
+  found,
+}: {
+  readonly group: Shown & { kind: "tools" };
+  readonly found: (line: number) => boolean;
+}) {
+  const holdsFound = group.lines.some((line) => found(line.line));
   const [open, setOpen] = useState(holdsFound);
   return (
     <li className="flex flex-col items-start pl-1">
@@ -93,8 +108,8 @@ function Tools({ group, found }: { readonly group: Shown & { kind: "tools" }; re
             <li
               key={line.line}
               id={`line-${line.line}`}
-              data-found={found.has(line.line) || undefined}
-              className={`scroll-mt-24 font-mono text-[12.5px] [overflow-wrap:anywhere] text-ink-soft ${found.has(line.line) ? "pen-found" : ""}`}
+              data-found={found(line.line) || undefined}
+              className={`scroll-mt-24 font-mono text-[12.5px] [overflow-wrap:anywhere] text-ink-soft ${found(line.line) ? "pen-found" : ""}`}
             >
               {line.summary}
             </li>
@@ -105,47 +120,32 @@ function Tools({ group, found }: { readonly group: Shown & { kind: "tools" }; re
   );
 }
 
-/** The first user turn of a transcript, to name it; read on its own so a reader opened halfway down still has it. */
-function useOpening(id: string) {
-  return useQuery({
-    queryKey: ["raw-opening", id],
-    queryFn: async () => {
-      const head = await call(api.GET("/api/raw/lines", { params: { query: { id, from: 1, limit: 20 } } }));
-      for (const [i, json] of head.lines.entries()) {
-        const line = parseTranscriptLine(json, i + 1);
-        if (line?.role === "user") {
-          return { first: line.text, at: line.at };
-        }
-      }
-      const first = head.lines[0] === undefined ? null : parseTranscriptLine(head.lines[0], 1);
-      return { first: null, at: first?.at ?? null };
-    },
-  });
+/**
+ * One conversation, read a chunk at a time as the page scrolls; a search hit or a source opens it at its lines. Opened
+ * afresh for each address, so a link within a conversation to other lines scrolls there as one from outside does.
+ */
+export function RawReader() {
+  const { pathname, search } = useLocation();
+  return <Reader key={pathname + search} />;
 }
 
-/** One conversation, read a chunk at a time as the page scrolls; a search hit or a source opens it at its lines. */
-export function RawReader() {
-  const id = (useParams()["*"] ?? "").split("/").map(decodeURIComponent).join("/");
+function Reader() {
+  const id = useParams()["*"] ?? "";
   const [params] = useSearchParams();
   const from = Number(params.get("line")) || null;
   const to = Number(params.get("to")) || from;
   const start = from === null ? 1 : Math.max(1, from - 6);
   const transcript = useTranscript(id, start);
-  const opening = useOpening(id);
+  const session = useRawSession(id);
   const end = useRef<HTMLDivElement>(null);
   const [machine, client, month] = id.split("/");
+  const found = (line: number) => from !== null && to !== null && line >= from && line <= to;
 
-  const found = new Set<number>();
-  if (from !== null && to !== null) {
-    for (let line = from; line <= to; line++) {
-      found.add(line);
-    }
-  }
-
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = transcript;
+  // After a failed read the reader waits to be asked: read on by itself, it would ask again and again at the bottom.
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = transcript;
   useEffect(() => {
     const sentinel = end.current;
-    if (!sentinel || !hasNextPage) {
+    if (!sentinel || !hasNextPage || isFetchNextPageError) {
       return;
     }
     const watcher = new IntersectionObserver(
@@ -158,7 +158,7 @@ export function RawReader() {
     );
     watcher.observe(sentinel);
     return () => watcher.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
   // Once the lines asked for are on the page, bring them into view, once.
   const loaded = transcript.data !== undefined;
@@ -188,8 +188,8 @@ export function RawReader() {
   const lines = pages.flatMap((page) => page.lines.map((json, i) => ({ number: page.from + i, json })));
   const total = pages[0]?.total ?? null;
   const shown = shownOf(lines);
-  const title = opening.data?.first ?? null;
-  const at = opening.data?.at ?? null;
+  const title = session.data?.first ?? null;
+  const at = dateOf(session.data?.started ?? null);
 
   return (
     <article className="mt-8 max-w-3xl">
@@ -210,7 +210,7 @@ export function RawReader() {
           )}
           {at ? (
             <span>
-              {copy.memory.raw.day(new Date(at))} {clock(at)}
+              {copy.memory.raw.day(at)} {copy.memory.raw.clock(at)}
             </span>
           ) : (
             month && <span>{month}</span>
@@ -236,7 +236,7 @@ export function RawReader() {
       <ol className="mt-7 mb-0 flex list-none flex-col gap-5 p-0">
         {shown.map((item) =>
           item.kind === "turn" ? (
-            <Turn key={item.line.line} line={item} found={found.has(item.line.line)} />
+            <Turn key={item.line.line} line={item} found={found(item.line.line)} />
           ) : item.kind === "tools" ? (
             <Tools key={item.lines[0]?.line} group={item} found={found} />
           ) : (

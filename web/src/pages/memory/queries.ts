@@ -91,8 +91,24 @@ export function useCorroborate(slug: string) {
   });
 }
 
+// The list reads every transcript on the service, so it is not read again each time the window regains focus.
+const RAW_FRESH = 5 * 60_000;
+
 export function useRawSessions() {
-  return useQuery({ queryKey: ["raw"], queryFn: () => call(api.GET("/api/raw")) });
+  return useQuery({ queryKey: ["raw"], queryFn: () => call(api.GET("/api/raw")), staleTime: RAW_FRESH });
+}
+
+/** One session as the list has it, read from its own month's folder only; null when there is none. */
+export function useRawSession(id: string) {
+  const [machine, client, month] = id.split("/");
+  return useQuery({
+    queryKey: ["raw-session", id],
+    queryFn: async () => {
+      const { sessions } = await call(api.GET("/api/raw", { params: { query: { machine, client, month } } }));
+      return sessions.find((session) => session.id === id) ?? null;
+    },
+    staleTime: RAW_FRESH,
+  });
 }
 
 /** How many lines one read of a transcript takes. */
@@ -111,6 +127,8 @@ export function useTranscript(id: string, start: number) {
   const opening: LineWindow = { from: start, limit: RAW_CHUNK };
   return useInfiniteQuery({
     queryKey: ["raw-lines", id, start],
+    // Read lines do not change; reading them again on focus would read each chunk's whole file once more.
+    staleTime: Infinity,
     initialPageParam: opening,
     queryFn: ({ pageParam }) =>
       call(api.GET("/api/raw/lines", { params: { query: { id, from: pageParam.from, limit: pageParam.limit } } })),

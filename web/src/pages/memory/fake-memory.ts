@@ -28,8 +28,8 @@ interface FakeMemory {
   readonly held: Map<string, Promise<void>>;
   readonly sent: Sent[];
   sentTo(method: string, path: string): readonly Sent[];
-  /** Answers one call its own way, ahead of the usual answer, until removed. */
-  readonly on: Map<string, (body: unknown) => Answer>;
+  /** Answers one call its own way, ahead of the usual answer (or leaves it to that, returning nothing), until removed. */
+  readonly on: Map<string, (body: unknown, query: URLSearchParams) => Answer | undefined>;
 }
 
 const json = (status: number, body: unknown): Answer => ({ status, body });
@@ -197,7 +197,15 @@ export function fakeMemory(): FakeMemory {
       return json(200, { slug: pg[1], text: entry.text });
     }
     if (method === "GET" && path === "/api/raw") {
-      return json(200, { sessions: memory.raw });
+      const asked = [query.get("machine"), query.get("client"), query.get("month")];
+      return json(200, {
+        sessions: memory.raw.filter((session) =>
+          session.id
+            .split("/")
+            .slice(0, 3)
+            .every((part, i) => asked[i] === null || asked[i] === part),
+        ),
+      });
     }
     if (method === "GET" && path === "/api/raw/lines") {
       const id = query.get("id") ?? "";
@@ -224,7 +232,7 @@ export function fakeMemory(): FakeMemory {
     memory.sent.push({ method: request.method, path: decodeURIComponent(url.pathname), query: url.searchParams, body });
     await memory.held.get(url.pathname);
     const key = `${request.method} ${decodeURIComponent(url.pathname)}`;
-    const answer = memory.on.get(key)?.(body) ?? usual(request.method, url, body);
+    const answer = memory.on.get(key)?.(body, url.searchParams) ?? usual(request.method, url, body);
     return new Response(JSON.stringify(answer.body), {
       status: answer.status,
       headers: { "Content-Type": "application/json" },

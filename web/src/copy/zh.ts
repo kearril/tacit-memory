@@ -171,7 +171,6 @@ export const zh = {
     },
 
     persona: {
-      title: "画像",
       lead: "所有 agent 开会话时，都会先读这一页。",
       counts: (must: number, defaults: number, domains: number) =>
         `${must} 条红线，${defaults} 条默认做法，${domains} 个领域`,
@@ -193,13 +192,11 @@ export const zh = {
     },
 
     workstreams: {
-      title: "主线",
       statuses: { active: "进行中", paused: "暂停", done: "已完成" } as Record<string, string | undefined>,
       groupCount: (count: number) => `${count} 条`,
       empty: "还没有主线。开始一件要做好几次会话的事时，agent 会建一条。",
       pick: "挑一条主线看看",
       notFound: (name: string) => `没有叫 ${name} 的主线`,
-      summary: "一句话概括",
       log: "交接记录",
       logEmpty: "还没有交接记录。",
       status: "改状态",
@@ -210,7 +207,6 @@ export const zh = {
     },
 
     pages: {
-      title: "细节页",
       types: { decision: "决定", lesson: "教训", reference: "参考" } as Record<string, string | undefined>,
       allTypes: "全部",
       typeFilter: "按类型筛",
@@ -249,7 +245,6 @@ export const zh = {
     },
 
     raw: {
-      title: "对话",
       lead: (count: number) => `一共存了 ${count} 场对话。按月翻，点开一个月看每一场。`,
       empty: "还没有存下对话。接入客户端后，服务会定时把会话收进来。",
       allMachines: "所有机器",

@@ -1,44 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
-  listItems,
   markedWords,
+  pageBody,
   parseHistory,
-  parseLog,
   parsePersona,
   parseTranscriptLine,
   parseWorkstream,
   plainExcerpt,
-  splitFrontMatter,
-  splitSections,
 } from "./memory";
 
-describe("splitFrontMatter", () => {
-  it("reads the header's fields and leaves the body after it", () => {
-    const { fields, body } = splitFrontMatter('---\nstatus: active\nsummary: "Ship v2"\n---\n\n## State\nGoing.\n');
-    expect(Object.fromEntries(fields)).toEqual({ status: "active", summary: "Ship v2" });
-    expect(body).toBe("\n## State\nGoing.\n");
+describe("pageBody", () => {
+  it("leaves the header out of the body", () => {
+    expect(pageBody("---\ntitle: Cache\ntype: decision\n---\n\n## Decision\nValkey.\n")).toBe(
+      "\n## Decision\nValkey.\n",
+    );
   });
 
   it("takes a file without a header as all body", () => {
-    expect(splitFrontMatter("## Must\n- a\n")).toEqual({ fields: new Map(), body: "## Must\n- a\n" });
-  });
-});
-
-describe("splitSections", () => {
-  it("does not split at a heading inside fenced code", () => {
-    const sections = splitSections("## A\n```md\n## not a heading\n```\n## B\nb");
-    expect(sections.map((section) => section.heading)).toEqual(["A", "B"]);
-    expect(sections[0]?.body).toContain("## not a heading");
-  });
-});
-
-describe("listItems", () => {
-  it("keeps an item's indented lines with it, and text outside a list as an item of its own", () => {
-    expect(listItems("- one\n  more of one\n- two\n\nA loose line.")).toEqual([
-      "one\nmore of one",
-      "two",
-      "A loose line.",
-    ]);
+    expect(pageBody("## Decision\nValkey.\n")).toBe("## Decision\nValkey.\n");
   });
 });
 
@@ -83,23 +62,32 @@ Trigger: When editing proxy rules.
     ]);
   });
 
+  it("keeps a rule's indented lines with it, and does not split at a heading inside fenced code", () => {
+    const rules = parsePersona("## Defaults\n- one\n  more of one\n- two\n  ```md\n  ## not a heading\n  ```\n")
+      .parts[0]?.rules;
+    expect(rules?.map((rule) => rule.text)).toEqual(["one\nmore of one", "two\n```md\n## not a heading\n```"]);
+  });
+
   it("does not take braces that are not a scope prefix for one", () => {
     const rules = parsePersona('## Defaults\n- {"a": 1} is JSON.\n').parts[0]?.rules;
     expect(rules).toEqual([{ scope: null, text: '{"a": 1} is JSON.' }]);
   });
 });
 
-describe("parseLog", () => {
-  it("reads date and machine from tacit's own lines, newest first, and keeps other lines whole", () => {
-    expect(parseLog("- 2026-12-01 (box): Started.\n- 2026-12-02 (laptop): Went on.\n- Wrote by hand.")).toEqual([
+describe("parseWorkstream", () => {
+  it("reads its header, and its log with date and machine from tacit's own lines, newest first, other lines whole", () => {
+    const ws = parseWorkstream(
+      '---\nstatus: active\nsummary: "Ship v2"\n---\n\n## Log\n- 2026-12-01 (box): Started.\n- 2026-12-02 (laptop): Went on.\n- Wrote by hand.\n',
+    );
+    expect(ws.status).toBe("active");
+    expect(ws.summary).toBe("Ship v2");
+    expect(ws.log).toEqual([
       { date: null, machine: null, text: "Wrote by hand." },
       { date: "2026-12-02", machine: "laptop", text: "Went on." },
       { date: "2026-12-01", machine: "box", text: "Started." },
     ]);
   });
-});
 
-describe("parseWorkstream", () => {
   it("separates the log from the other sections", () => {
     const ws = parseWorkstream(
       "---\nstatus: paused\n---\n\n## State\nWaiting.\n\n## Experiments\nNone yet.\n\n## Log\n- 2026-12-01 (box): Paused.\n",
