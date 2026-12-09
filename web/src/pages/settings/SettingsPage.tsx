@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { NavLink, useBlocker, useLocation } from "react-router";
+import { useBlocker, useLocation } from "react-router";
 import { ApiError } from "../../api/client";
 import { useStatus } from "../../api/queries";
 import { useDocumentTitle } from "../../app/use-document-title";
@@ -7,6 +7,7 @@ import { FloatingNote } from "../../components/controls";
 import { Dialog } from "../../components/dialog";
 import { PencilDoodle, WarningDoodle } from "../../components/doodles";
 import { SketchButton, TextButton } from "../../components/pen";
+import { PageTabs } from "../../components/tabs";
 import { copy } from "../../copy";
 import { paths } from "../../lib/routes";
 import { AboutTab } from "./AboutTab";
@@ -42,32 +43,26 @@ function tabOf(pathname: string): Tab {
 
 function Tabs({ warningsToday }: { readonly warningsToday: number }) {
   return (
-    <nav
-      aria-label={text.sections}
-      className="slide-mark flex gap-7 [--mark-y:6px] [--mark:--settings-tab] before:top-auto before:h-[3px] before:rounded-full before:bg-forest"
-    >
-      {(Object.keys(tabPaths) as Tab[]).map((tab) => (
-        <NavLink
-          key={tab}
-          to={tabPaths[tab]}
-          end={tab === "config"}
-          className="relative py-1.5 text-[17px] text-ink-soft no-underline transition-colors aria-[current=page]:font-medium aria-[current=page]:text-ink not-supports-[anchor-name:--a]:aria-[current=page]:underline motion-reduce:transition-none"
-        >
-          {text.tabs[tab]}
-          {tab === "logs" && warningsToday > 0 && (
-            <>
-              <span
-                aria-hidden
-                className="pen-breathe absolute -top-1 -right-4.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-amber px-1 text-xs font-semibold text-ink-on-forest"
-              >
-                {warningsToday}
-              </span>
-              <span className="sr-only">{text.warningsToday(warningsToday)}</span>
-            </>
-          )}
-        </NavLink>
-      ))}
-    </nav>
+    <PageTabs
+      label={text.sections}
+      mark="--settings-tab"
+      items={(Object.keys(tabPaths) as Tab[]).map((tab) => ({
+        to: tabPaths[tab],
+        label: text.tabs[tab],
+        end: tab === "config",
+        extra: tab === "logs" && warningsToday > 0 && (
+          <>
+            <span
+              aria-hidden
+              className="pen-breathe absolute -top-1 -right-4.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-amber px-1 text-xs font-semibold text-ink-on-forest"
+            >
+              {warningsToday}
+            </span>
+            <span className="sr-only">{text.warningsToday(warningsToday)}</span>
+          </>
+        ),
+      }))}
+    />
   );
 }
 

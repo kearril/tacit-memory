@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, NavLink, Outlet, useMatch } from "react-router";
+import { Link, NavLink, Outlet, ScrollRestoration, useMatch, useNavigate, useSearchParams } from "react-router";
 import { BrandDoodle, GearDoodle, MoonDoodle, NotebookDoodle, SearchDoodle, SunDoodle } from "../components/doodles";
 import { PaperHint } from "../components/pen";
 import { copy } from "../copy";
 import { isDaytime } from "../lib/daytime";
-import { dayPath, paths } from "../lib/routes";
+import { dayPath, memoryPaths, paths, searchPath } from "../lib/routes";
 import { isSearchShortcut } from "./search-shortcut";
 
 interface Page {
@@ -31,6 +31,10 @@ export function AppShell() {
   const onTodayIndex = useMatch({ path: paths.today, end: true });
   const onOtherDay = useMatch(dayPath(":date"));
   const onToday = onTodayIndex !== null || onOtherDay !== null;
+  const navigate = useNavigate();
+  const onSearch = useMatch(memoryPaths.search) !== null;
+  const [params] = useSearchParams();
+  const asked = onSearch ? (params.get("q") ?? "") : "";
 
   useEffect(() => {
     if (searchOpen) {
@@ -92,32 +96,47 @@ export function AppShell() {
             type="button"
             aria-label={copy.search.open}
             onClick={() => setSearchOpen(true)}
-            className={`min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-sketch border-pen border-pencil bg-sheet text-ink-muted desk:hidden ${searchOpen ? "hidden" : "flex"}`}
+            className={`min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-sketch border-pen border-pencil bg-sheet text-ink-muted desk:hidden ${searchOpen || asked ? "hidden" : "flex"}`}
           >
             <SearchDoodle />
           </button>
-          <label
-            className={`min-h-11 min-w-0 items-center gap-2 rounded-sketch border-pen border-pencil bg-sheet px-4 text-ink-muted focus-within:border-forest focus-within:outline-2 focus-within:outline-offset-3 focus-within:outline-forest desk:flex desk:w-72 ${searchOpen ? "flex" : "hidden"}`}
+          <form
+            className={`min-w-0 desk:flex ${searchOpen || asked ? "flex" : "hidden"}`}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const query = new FormData(event.currentTarget).get("q")?.toString().trim() ?? "";
+              if (query !== "") {
+                navigate(searchPath(query, onSearch ? params.get("scope") : null));
+              }
+            }}
           >
-            <SearchDoodle />
-            <span className="sr-only">{copy.search.label}</span>
-            <input
-              ref={searchBox}
-              type="search"
-              placeholder={copy.search.placeholder}
-              aria-keyshortcuts="/"
-              onBlur={(event) => setSearchOpen(event.currentTarget.value !== "")}
-              className="w-full min-w-0 border-0 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-muted desk:w-56"
-            />
-            <span className="group relative hidden desk:inline">
-              <kbd className="rounded-sketch border-pen border-pencil-soft px-1.5 font-sans text-xs">/</kbd>
-              <PaperHint className="top-full right-0 mt-2 hidden group-hover:block">
-                {copy.search.shortcutHint}
-              </PaperHint>
-            </span>
-          </label>
+            <label className="flex min-h-11 min-w-0 items-center gap-2 rounded-sketch border-pen border-pencil bg-sheet px-4 text-ink-muted focus-within:border-forest focus-within:outline-2 focus-within:outline-offset-3 focus-within:outline-forest desk:w-72">
+              <SearchDoodle />
+              <span className="sr-only">{copy.search.label}</span>
+              <input
+                // A new search, or leaving the results, sets the box to what is being asked, if anything.
+                key={asked}
+                ref={searchBox}
+                name="q"
+                type="search"
+                enterKeyHint="search"
+                defaultValue={asked}
+                placeholder={copy.search.placeholder}
+                aria-keyshortcuts="/"
+                onBlur={(event) => setSearchOpen(event.currentTarget.value !== "")}
+                className="w-full min-w-0 border-0 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-muted desk:w-56"
+              />
+              <span className="group relative hidden desk:inline">
+                <kbd className="rounded-sketch border-pen border-pencil-soft px-1.5 font-sans text-xs">/</kbd>
+                <PaperHint className="top-full right-0 mt-2 hidden group-hover:block">
+                  {copy.search.shortcutHint}
+                </PaperHint>
+              </span>
+            </label>
+          </form>
         </search>
       </header>
+      <ScrollRestoration />
       <main id="content" tabIndex={-1} className="flex-1 pb-28 outline-none desk:pb-16">
         <Outlet />
       </main>

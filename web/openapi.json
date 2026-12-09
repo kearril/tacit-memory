@@ -3441,7 +3441,8 @@
           "type",
           "tags",
           "verified",
-          "deprecated"
+          "deprecated",
+          "supersedes"
         ],
         "type": "object",
         "properties": {
@@ -3472,6 +3473,12 @@
           },
           "deprecated": {
             "type": "boolean"
+          },
+          "supersedes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -3577,12 +3584,21 @@
       "RawItem": {
         "required": [
           "id",
+          "machine",
+          "client",
           "started",
-          "entries"
+          "entries",
+          "first"
         ],
         "type": "object",
         "properties": {
           "id": {
+            "type": "string"
+          },
+          "machine": {
+            "type": "string"
+          },
+          "client": {
             "type": "string"
           },
           "started": {
@@ -3594,6 +3610,12 @@
           "entries": {
             "type": "integer",
             "format": "int32"
+          },
+          "first": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

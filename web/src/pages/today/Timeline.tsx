@@ -5,7 +5,7 @@ import { ClientIcon } from "../../components/client-icons";
 import { BlobDoodle, BubblesDoodle, StarDoodle, StrikeDoodle, TickDoodle } from "../../components/doodles";
 import { SketchButton, Tag } from "../../components/pen";
 import { copy } from "../../copy";
-import { paths } from "../../lib/routes";
+import { memoryPaths, pagePath, rawPath, workstreamPath } from "../../lib/routes";
 import { candidateKey, type ChatGroup, type DayCandidate, type DayWrite, type Entry } from "../../lib/today";
 import { clientName } from "../../lib/client-name";
 import type { Verdict } from "./queries";
@@ -172,14 +172,41 @@ function Ask({
   );
 }
 
+/** Where what a write changed can be read now: the page or the workstream, or the persona for a rule. */
+function placeOf(write: DayWrite): string | null {
+  if (write.kind === "rule-add") {
+    return memoryPaths.persona;
+  }
+  if (write.target === null) {
+    return null;
+  }
+  return write.kind.startsWith("page-")
+    ? pagePath(write.target)
+    : write.kind.startsWith("ws-")
+      ? workstreamPath(write.target)
+      : null;
+}
+
 function Note({ write }: { readonly write: DayWrite }) {
   const target = write.target ?? "";
   const detail = text.writes[write.kind]?.(target) ?? text.otherWrite(write.kind);
   const title = write.title ?? text.writeTitle[write.kind] ?? target;
+  const place = placeOf(write);
   return (
     <>
       <Kind tone="note">{text.kinds.note}</Kind>
-      <p className="m-0 font-serif text-xl leading-snug font-semibold desk:text-[23px]">{title}</p>
+      <p className="m-0 font-serif text-xl leading-snug font-semibold desk:text-[23px]">
+        {place === null ? (
+          title
+        ) : (
+          <Link
+            to={place}
+            className="text-ink no-underline decoration-forest-mist decoration-2 underline-offset-5 hover:underline"
+          >
+            {title}
+          </Link>
+        )}
+      </p>
       <p className="mt-1.5 mb-0 text-base text-ink-soft">{detail}</p>
     </>
   );
@@ -230,7 +257,7 @@ function Chat({ group }: { readonly group: ChatGroup }) {
               </span>
               <span className="w-26 flex-none text-ink-soft">{clientName(session.client)}</span>
               <Link
-                to={`${paths.memory}/raw/${session.id}`}
+                to={rawPath(session.id)}
                 className="min-w-0 [overflow-wrap:anywhere] text-ink no-underline decoration-pencil hover:underline"
               >
                 {session.first}

@@ -338,3 +338,96 @@ export function PathText({ path, className = "" }: { readonly path: string; read
     </span>
   );
 }
+
+const stampLook = {
+  forest: "text-forest border-forest",
+  amber: "text-amber-ink border-amber",
+  rust: "text-rust border-rust",
+  pencil: "text-ink-muted border-pencil",
+};
+
+/**
+ * A rubber stamp pressed onto the page: a word in a double outline, a little askew and a little faded, as ink is.
+ * Pressed on with a thump when it first appears.
+ */
+export function Stamp({
+  tone = "forest",
+  size = "md",
+  className = "",
+  children,
+}: {
+  readonly tone?: keyof typeof stampLook;
+  readonly size?: "sm" | "md";
+  readonly className?: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <span
+      className={`pen-stamp inline-flex flex-none items-center rounded-sketch-soft border-pen font-serif font-semibold whitespace-nowrap opacity-85 outline outline-offset-2 outline-current/35 ${size === "md" ? "-rotate-3 px-2.5 py-0.5 text-sm" : "-rotate-2 px-1.5 text-xs leading-relaxed"} ${stampLook[tone]} ${className}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+/**
+ * How sure something is, from 0 to 1, as a stroke of ink along a faint pencil line, drawn in when it appears. The
+ * meaning is in `label`, for those who cannot see the stroke.
+ */
+export function InkBar({
+  value,
+  label,
+  className = "",
+}: {
+  readonly value: number;
+  readonly label: string;
+  readonly className?: string;
+}) {
+  const end = 2 + Math.max(0.04, Math.min(1, value)) * 96;
+  return (
+    <span role="img" aria-label={label} title={label} className={`inline-block h-2.5 ${className}`}>
+      <svg
+        aria-hidden="true"
+        className="block size-full overflow-visible"
+        viewBox="0 0 100 10"
+        preserveAspectRatio="none"
+      >
+        <path
+          className="stroke-pencil-soft"
+          d="M2 6c16-1.4 32 .8 48-.4s32-.6 48 .2"
+          fill="none"
+          strokeWidth={1.2}
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+        />
+        <g className="pen-draw">
+          <path
+            className="stroke-forest"
+            d={`M2 5.4C${2 + (end - 2) * 0.3} 4.2 ${2 + (end - 2) * 0.6} 6.4 ${end} 4.8`}
+            pathLength={1}
+            fill="none"
+            strokeWidth={4.2}
+            strokeLinecap="round"
+          />
+        </g>
+      </svg>
+    </span>
+  );
+}
+
+/** A word to pick or put back, such as a tag to filter by; a picked one is inked in. */
+export function Chip({
+  picked,
+  className = "",
+  type = "button",
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { readonly picked: boolean }) {
+  return (
+    <button
+      type={type}
+      aria-pressed={picked}
+      className={`min-h-8 cursor-pointer rounded-sketch-soft border-pen px-2.5 text-[13px] transition-[background-color,color,border-color,scale] duration-150 active:scale-95 motion-reduce:transition-none ${picked ? "border-forest-deep bg-forest text-ink-on-forest" : "border-pencil-soft bg-sheet text-ink-soft hover:border-pencil"} ${className}`}
+      {...rest}
+    />
+  );
+}

@@ -5,7 +5,7 @@ using TacitMemory.Core.Injection;
 
 namespace TacitMemory.Core.Service;
 
-internal sealed record PageItem(string Slug, string Title, string? Type, IReadOnlyList<string> Tags, DateOnly? Verified, bool Deprecated);
+internal sealed record PageItem(string Slug, string Title, string? Type, IReadOnlyList<string> Tags, DateOnly? Verified, bool Deprecated, IReadOnlyList<string> Supersedes);
 
 internal sealed record PageDocument(string Slug, string Text);
 
@@ -21,7 +21,8 @@ internal sealed record DomainRules(string Domain, string? Trigger, IReadOnlyList
 
 internal sealed record CandidateItem(int Number, string Section, string? Domain, string? Trigger, string? Tags, string Text);
 
-internal sealed record RawItem(string Id, string? Started, int Entries);
+/// <summary>A transcript in the list: where it was kept, when it started, its line count and its first user turn (cut short).</summary>
+internal sealed record RawItem(string Id, string Machine, string Client, string? Started, int Entries, string? First);
 
 internal sealed record RawLines(string Id, int From, int To, int Total, IReadOnlyList<string> Lines);
 
@@ -45,7 +46,7 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
             .Where(file => (deprecated || !file.Page.Deprecated)
                 && (tag is null || file.Page.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase))
                 && (type is null || file.Page.Type == type))
-            .Select(file => new PageItem(file.Slug, file.Page.Title ?? file.Slug, file.Page.Type, file.Page.Tags, file.Page.Verified, file.Page.Deprecated))
+            .Select(file => new PageItem(file.Slug, file.Page.Title ?? file.Slug, file.Page.Type, file.Page.Tags, file.Page.Verified, file.Page.Deprecated, file.Page.Supersedes))
             .OrderBy(page => page.Slug, StringComparer.Ordinal)
             .ToList();
     }
@@ -135,7 +136,8 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
             .Where(relative => !relative.StartsWith(".git/", StringComparison.Ordinal) && relative.Count(c => c == '/') == 3)
             .Select(relative => (Id: relative[..^".jsonl".Length], Parts: relative.Split('/')))
             .Where(file => (machineName is null || file.Parts[0] == machineName) && (client is null || file.Parts[1] == client) && (month is null || file.Parts[2] == month))
-            .Select(file => Summary(file.Id))
+            .Select(file => Summary(file.Id, file.Parts[0], file.Parts[1]))
+            .OfType<RawItem>()
             .OrderBy(item => item.Id, StringComparer.Ordinal)
             .ToList();
     }
@@ -175,20 +177,30 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
     private bool IsClient(string tag) =>
         KnownClients.Contains(tag, StringComparer.OrdinalIgnoreCase) || clients.Contains(tag, StringComparer.OrdinalIgnoreCase);
 
-    // Counted as the file streams by, so a list of long transcripts does not hold them in memory.
-    private RawItem Summary(string id)
+    // Counted as the file streams by, so a list of long transcripts does not hold them in memory. Null when the file
+    // went away between listing and reading, as a sync can move it.
+    private RawItem? Summary(string id, string machineName, string client)
     {
-        using var reader = new StreamReader(new FileStream(Path.Combine(rawPath, id + ".jsonl"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-        string? first = null;
-        var count = 0;
-        while (reader.ReadLine() is { } line)
+        var path = Path.Combine(rawPath, id + ".jsonl");
+        try
         {
-            if (line.Length == 0)
-                continue;
-            first ??= line;
-            count++;
+            using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            string? started = null;
+            var count = 0;
+            while (reader.ReadLine() is { } line)
+            {
+                if (line.Length == 0)
+                    continue;
+                // The first line with a time, as the day view takes it, so a damaged first line does not lose it.
+                started ??= Started(line);
+                count++;
+            }
+            return new RawItem(id, machineName, client, started, count, ActivityReads.Opening(path)?.First);
         }
-        return new RawItem(id, first is null ? null : Started(first), count);
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9_][A-Za-z0-9._-]*$")]
@@ -205,7 +217,8 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
         try
         {
             using var document = JsonDocument.Parse(line);
-            return document.RootElement.TryGetProperty("ts", out var ts) && ts.ValueKind == JsonValueKind.String ? ts.GetString() : null;
+            var root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("ts", out var ts) && ts.ValueKind == JsonValueKind.String ? ActivityReads.StringOf(ts) : null;
         }
         catch (JsonException)
         {

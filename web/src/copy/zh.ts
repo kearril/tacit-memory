@@ -1,5 +1,6 @@
 const fullDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "full" });
 const clock = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const weekday = new Intl.DateTimeFormat("zh-CN", { weekday: "short" });
 const monthDay = (date: Date) => `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
 
 // Every word the interface shows, in Chinese. Another language is one more file of this shape: copy/index.ts picks
@@ -155,7 +156,159 @@ export const zh = {
   memory: {
     title: "记忆",
     heading: "记忆",
-    placeholder: "画像、主线、细节页和原始对话会住在这里。",
+    sections: "记忆分区",
+    tabs: { persona: "画像", workstreams: "主线", pages: "细节页", raw: "对话" },
+    loadFailed: (message: string) => `没能读出来：${message}`,
+    retry: "再试一次",
+    back: "回到列表",
+    filter: "筛一筛",
+    filterHint: "按标题或 tag 筛",
+    clearFilters: "清除筛选",
+
+    prose: {
+      missingPage: (slug: string) => `还没有 ${slug} 这一页`,
+      openSource: "打开这段对话",
+    },
+
+    persona: {
+      lead: "所有 agent 开会话时，都会先读这一页。",
+      counts: (must: number, defaults: number, domains: number) =>
+        `${must} 条红线，${defaults} 条默认做法，${domains} 个领域`,
+      parts: {
+        Must: "不能做的事，除非你当场破例。",
+        Defaults: "默认这样做，你当下另有指示时听你的。",
+        "About me": "关于你的背景。",
+        Capabilities: "手边有的工具、环境和服务。",
+      } as Record<string, string | undefined>,
+      onlyOn: "只在这些条件下生效",
+      or: " 或 ",
+      // Structure words stay as the persona file writes them.
+      domains: "Domain",
+      domainsLead: "碰到对应的情况时，agent 才去翻这些规则。",
+      trigger: "Trigger",
+      rules: (count: number) => `${count} 条`,
+      emptyPart: "这一节还是空的。",
+      empty: "画像还是空白的。跟 agent 多聊聊，它会慢慢记下你的习惯。",
+      missing: "还没有画像文件。运行 tacit init 会建好它。",
+    },
+
+    workstreams: {
+      statuses: { active: "进行中", paused: "暂停", done: "已完成" } as Record<string, string | undefined>,
+      groupCount: (count: number) => `${count} 条`,
+      empty: "还没有主线。开始一件要做好几次会话的事时，agent 会建一条。",
+      pick: "挑一条主线看看",
+      notFound: (name: string) => `没有叫 ${name} 的主线`,
+      log: "交接记录",
+      logEmpty: "还没有交接记录。",
+      status: "改状态",
+      setStatus: (status: string) => `标为${status}`,
+      statusChanged: (status: string) => `已标为${status}`,
+      statusFailed: (message: string) => `状态没改成：${message}`,
+      noSections: "这条主线还没写内容。",
+    },
+
+    pages: {
+      types: { decision: "决定", lesson: "教训", reference: "参考" } as Record<string, string | undefined>,
+      allTypes: "全部",
+      typeFilter: "按类型筛",
+      tagFilter: "按 tag 筛",
+      showDeprecated: "显示已推翻的",
+      count: (shown: number, total: number) => (shown === total ? `${total} 页` : `${shown} / ${total} 页`),
+      empty: "还没有细节页。值得长期记住的决定、教训和资料会记在这里。",
+      noMatch: "没有符合筛选的页。",
+      pick: "挑一页看看",
+      notFound: (slug: string) => `没有 ${slug} 这一页`,
+      verified: (date: string) => `${date} 确认过`,
+      daysAgo: (days: number) => (days <= 0 ? "今天" : days === 1 ? "昨天" : `${days} 天前`),
+      neverVerified: "没有确认日期",
+      stale: "有阵子没确认了",
+      staleWhy: (days: number) => `这一页已经 ${days} 天没人确认过了。读一读，如果还成立，告诉记忆它仍然有效。`,
+      stillHolds: "仍然有效",
+      confirming: "正在确认……",
+      confirmed: "已确认，日期更新到今天。",
+      confirmFailed: (message: string) => `没能确认：${message}`,
+      deprecated: "已推翻",
+      replacedBy: "已被这些页取代：",
+      replaces: "这一页取代了：",
+      deprecatedNoReplacement: "这一页已经推翻，没有指明取代它的页。",
+      history: "修改历史",
+      historyLoading: "正在翻历史……",
+      historyEmpty: "这一页还没有提交记录。",
+      historyFailed: (message: string) => `历史没能读出来：${message}`,
+      subjects: {
+        new: "建了这一页",
+        update: "更新了内容",
+        corroborate: "确认仍然有效",
+        supersede: "取代旧页",
+        manual: "手改了文件",
+      } as Record<string, string | undefined>,
+      unchanged: "这次提交没有改动内容。",
+    },
+
+    raw: {
+      lead: (count: number) => `一共存了 ${count} 场对话。按月翻，点开一个月看每一场。`,
+      empty: "还没有存下对话。接入客户端后，服务会定时把会话收进来。",
+      allMachines: "所有机器",
+      allClients: "所有客户端",
+      machineFilter: "按机器筛",
+      clientFilter: "按客户端筛",
+      month: (year: number, month: number) => `${year} 年 ${month} 月`,
+      monthShort: (month: number) => `${month} 月`,
+      sessions: (count: number) => `${count} 场`,
+      day: (date: Date) => `${date.getMonth() + 1} 月 ${date.getDate()} 日 ${weekday.format(date)}`,
+      clock: (at: Date) => clock.format(at),
+      untitled: "（没有用户发言）",
+      noMatch: "这个筛选下没有对话。",
+    },
+
+    reader: {
+      title: "对话",
+      back: "回到对话列表",
+      notFound: "找不到这场对话，它可能还没同步到这台机器。",
+      meta: (client: string, machine: string) => `${client}，在 ${machine} 上`,
+      lines: (count: number) => `${count} 行`,
+      you: "你",
+      agent: "agent",
+      tools: (count: number) => `用了 ${count} 次工具`,
+      earlier: "看前面的",
+      more: "接着读",
+      loading: "正在读……",
+      end: "对话到这里结束",
+      unreadable: (line: number) => `第 ${line} 行读不出来`,
+      found: "搜索命中的地方",
+    },
+
+    search: {
+      title: (query: string) => `搜索：${query}`,
+      heading: (query: string) => `关于「${query}」`,
+      scopes: { all: "全部", pages: "细节页", raw: "对话" },
+      scope: "搜索范围",
+      searching: "翻找中……",
+      searchingWhy: "先找出可能相关的片段，再请决策模型挑出真正有用的。",
+      none: "没找到相关的记忆。",
+      noneWhy: "换个说法试试，或者用更具体的词。",
+      failed: (message: string) => `搜索失败：${message}`,
+      empty: "在顶栏写下想问的事，按回车。",
+      notes: {
+        "Note: unranked (decision model unavailable).": "决策模型没有回应，下面的结果没经过挑选，按检索顺序排列。",
+        "Note: full-text only (embedding model unavailable).":
+          "嵌入模型没有回应，这次只按字面搜索，意思相近但用词不同的内容可能找不到。",
+      } as Record<string, string | undefined>,
+      layers: { page: "细节页", raw: "对话" } as Record<string, string | undefined>,
+      confidence: "把握",
+      confidenceLevel: (probability: number) =>
+        probability >= 0.6
+          ? "很有把握"
+          : probability >= 0.3
+            ? "比较有把握"
+            : probability >= 0.1
+              ? "有点把握"
+              : "把握不大",
+      rawTitle: (client: string, month: string) => `${client} 的对话，${month}`,
+      lines: (from: number, to: number) => (from === to ? `第 ${from} 行` : `第 ${from}–${to} 行`),
+      replacedBy: "已推翻，取代它的是：",
+      results: (count: number) => `${count} 条结果`,
+    },
   },
 
   settings: {
@@ -452,6 +605,22 @@ export const zh = {
     noteBody: "有 2 处改动还没保存",
     noteLabel: "示例便签",
     marks2: "状态图标",
+    stamps: "印章",
+    stampBody: "状态和提醒像橡皮章一样盖在纸上，第一次出现时落下来。",
+    stampActive: "进行中",
+    stampPaused: "暂停",
+    stampStale: "有阵子没确认了",
+    stampGone: "已推翻",
+    chips: "可选的词",
+    chipsBody: "按 tag 或客户端筛选，选中的涂满。",
+    ink: "把握",
+    inkBody: "一笔墨水画在铅笔线上，越长越有把握。",
+    inkLevel: (value: number) => `把握 ${Math.round(value * 100)}%`,
+    pageTypes: "细节页类型",
+    rummage: "翻找中",
+    prose: "记忆正文",
+    proseSample:
+      "## 决定\n全文和向量各取前 8，交给决策模型挑选，见 [[retrieval-two-stage]]，或者 [[gone-page|一页不存在的]]。\n\n- 弃答阈值 `0.80`\n- 来源 raw:home-server/claude/2026-11/s-bench-01#L120-180",
   },
 };
 
