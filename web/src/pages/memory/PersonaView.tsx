@@ -157,7 +157,7 @@ function DomainCard({
         </span>
         {domain.trigger && (
           <span className="text-sm leading-snug text-ink-soft">
-            <span className="sr-only">{text.trigger}：</span>
+            <span className="mr-1.5 font-mono text-[11.5px] text-ink-muted">{text.trigger}</span>
             {domain.trigger}
           </span>
         )}
@@ -222,10 +222,10 @@ export function PersonaView() {
             </div>
             {domains.length > 0 && (
               <section aria-labelledby="persona-domains" className="xl:sticky xl:top-4">
-                <h2 id="persona-domains" className="m-0 font-serif text-xl font-semibold">
-                  {text.domains}
+                <h2 id="persona-domains" className="m-0">
+                  <Tag tone="forest">{text.domains}</Tag>
                 </h2>
-                <p className="mt-1 mb-4 text-[13px] text-ink-muted">{text.domainsLead}</p>
+                <p className="mt-2 mb-4 text-sm text-ink-muted">{text.domainsLead}</p>
                 <ul className="m-0 flex list-none flex-col gap-3.5 p-0">
                   {domains.map((domain, i) => (
                     <DomainCard key={domain.name} domain={domain} index={i} pages={known} />

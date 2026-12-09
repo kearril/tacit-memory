@@ -18,7 +18,7 @@ import { copy } from "../../copy";
 import { pageBody, parseHistory, type Revision, STALE_DAYS } from "../../lib/memory";
 import { memoryPaths, pagePath } from "../../lib/routes";
 import { dateKey, daysBetween } from "../../lib/today";
-import { LIST, ListAndDetail, Loaded, PickOne, ROW, Unfold } from "./layout";
+import { FROM_LIST, LIST, ListAndDetail, Loaded, PickOne, ROW, Unfold } from "./layout";
 import { type PageItem, titlesOf, useCorroborate, usePage, usePageHistory, usePages } from "./queries";
 
 const text = copy.memory.pages;
@@ -155,7 +155,7 @@ function VerifiedNote({ page, today }: { readonly page: PageItem; readonly today
 
 function PageRow({ page, today }: { readonly page: PageItem; readonly today: string }) {
   return (
-    <NavLink to={pagePath(page.slug)} className={ROW}>
+    <NavLink to={pagePath(page.slug)} state={FROM_LIST} className={ROW}>
       <span className="flex items-start gap-2.5">
         <span className="mt-0.5 flex-none">
           <TypeIcon type={page.type} size={16} />
@@ -402,7 +402,17 @@ function Detail({
   const item = pages.get(slug);
   const [confirmed, setConfirmed] = useState(false);
   if ((doc.error instanceof ApiError && doc.error.status === 404) || (doc.data && !item)) {
-    return <EmptyState picture={<TeacupDoodle />} message={text.notFound(slug)} />;
+    return (
+      <EmptyState
+        picture={<TeacupDoodle />}
+        message={text.notFound(slug)}
+        action={
+          <Link to={memoryPaths.pages} className="text-forest">
+            {copy.memory.back}
+          </Link>
+        }
+      />
+    );
   }
   const replacedBy = [...pages.values()].filter((page) => page.supersedes.includes(slug)).map((page) => page.slug);
   const days = item ? age(item, today) : null;

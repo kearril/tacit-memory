@@ -1,5 +1,5 @@
 import { type CSSProperties, useState } from "react";
-import { NavLink, useParams } from "react-router";
+import { Link, NavLink, useParams } from "react-router";
 import { ApiError } from "../../api/client";
 import { DoneDoodle, TeacupDoodle } from "../../components/doodles";
 import { EmptyState, PaperCard, Stamp } from "../../components/pen";
@@ -14,7 +14,7 @@ import {
   type WorkstreamStatus,
 } from "../../lib/memory";
 import { memoryPaths, workstreamPath } from "../../lib/routes";
-import { GroupHeading, LIST, ListAndDetail, Loaded, PickOne, ROW, Unfold } from "./layout";
+import { FROM_LIST, GroupHeading, LIST, ListAndDetail, Loaded, PickOne, ROW, Unfold } from "./layout";
 import { titlesOf, usePages, useSetStatus, useWorkstream, useWorkstreams, type WorkstreamItem } from "./queries";
 
 const text = copy.memory.workstreams;
@@ -39,8 +39,9 @@ function Group({
   readonly folds: boolean;
 }) {
   const { name } = useParams();
-  // A finished workstream is out of the way until asked for, or until it is the one open.
-  const [open, setOpen] = useState(!folds || items.some((item) => item.name === name));
+  // A finished workstream is out of the way until asked for, or while it is the one open; once asked, as asked.
+  const [asked, setAsked] = useState<boolean | null>(null);
+  const open = asked ?? (!folds || items.some((item) => item.name === name));
   if (items.length === 0) {
     return null;
   }
@@ -49,7 +50,7 @@ function Group({
     <ul className={`${LIST} mt-1`} style={{ "--mark": `--ws-${status}` } as CSSProperties}>
       {items.map((item) => (
         <li key={item.name}>
-          <NavLink to={workstreamPath(item.name)} className={ROW}>
+          <NavLink to={workstreamPath(item.name)} state={FROM_LIST} className={ROW}>
             <span className="block font-medium [overflow-wrap:anywhere]">{item.name}</span>
             {item.summary && (
               <span className="mt-0.5 line-clamp-2 block text-sm leading-snug text-ink-soft">{item.summary}</span>
@@ -67,7 +68,7 @@ function Group({
             label={label}
             count={text.groupCount(items.length)}
             open={open}
-            onToggle={() => setOpen(!open)}
+            onToggle={() => setAsked(!open)}
           />
           <Unfold open={open}>{rows}</Unfold>
         </>
@@ -133,7 +134,17 @@ function Detail({ name, known }: { readonly name: string; readonly known: Readon
   const doc = useWorkstream(name);
   const setStatus = useSetStatus(name);
   if (doc.error instanceof ApiError && doc.error.status === 404) {
-    return <EmptyState picture={<TeacupDoodle />} message={text.notFound(name)} />;
+    return (
+      <EmptyState
+        picture={<TeacupDoodle />}
+        message={text.notFound(name)}
+        action={
+          <Link to={memoryPaths.workstreams} className="text-forest">
+            {copy.memory.back}
+          </Link>
+        }
+      />
+    );
   }
   return (
     <Loaded query={doc}>

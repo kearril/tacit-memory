@@ -8,7 +8,7 @@ import { copy } from "../../copy";
 import { clientName } from "../../lib/client-name";
 import { rawPath } from "../../lib/routes";
 import { dateKey } from "../../lib/today";
-import { Loaded, Unfold } from "./layout";
+import { FROM_LIST, Loaded, Unfold } from "./layout";
 import { type RawItem, useRawSessions } from "./queries";
 
 const text = copy.memory.raw;
@@ -124,6 +124,7 @@ function MonthDays({ month }: { readonly month: Month }) {
               <li key={session.id}>
                 <Link
                   to={rawPath(session.id)}
+                  state={FROM_LIST}
                   className="group flex items-baseline gap-x-3.5 rounded-sketch-soft px-2 py-1.5 text-[15px] text-ink no-underline hover:bg-sheet"
                 >
                   <span className="w-11 flex-none text-sm text-ink-muted tabular-nums">{text.clock(session.at)}</span>
@@ -171,12 +172,12 @@ function MonthRow({
         <button
           type="button"
           aria-expanded={open}
-          aria-label={text.openMonth(label)}
           onClick={onToggle}
           className={`pen-month grid w-full cursor-pointer grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 rounded-sketch-soft border-0 bg-transparent px-2 py-4 text-left transition-colors hover:bg-sheet/70 motion-reduce:transition-none desk:grid-cols-[6rem_minmax(0,1fr)_14rem_auto] ${open ? "bg-sheet/70" : ""}`}
         >
           <span className="font-serif text-[28px] leading-none font-semibold text-ink tabular-nums">
-            {text.monthShort(month.month)}
+            <span className="sr-only">{label}</span>
+            <span aria-hidden="true">{text.monthShort(month.month)}</span>
           </span>
           <span className="min-w-0">
             <DayStrip month={month} />

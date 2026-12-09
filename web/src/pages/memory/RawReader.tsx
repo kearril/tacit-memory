@@ -9,6 +9,7 @@ import { copy } from "../../copy";
 import { clientName } from "../../lib/client-name";
 import { parseTranscriptLine, type TranscriptLine } from "../../lib/memory";
 import { memoryPaths } from "../../lib/routes";
+import { BackLink } from "./layout";
 import { useRawSession, useTranscript } from "./queries";
 
 const text = copy.memory.reader;
@@ -193,10 +194,10 @@ function Reader() {
 
   return (
     <article className="mt-8 max-w-3xl">
-      <Link to={memoryPaths.raw} className="inline-flex items-center gap-1.5 text-sm text-forest no-underline">
+      <BackLink to={memoryPaths.raw} className="inline-flex items-center gap-1.5 text-sm text-forest no-underline">
         <ChevronDoodle className="rotate-90" />
         {text.back}
-      </Link>
+      </BackLink>
       <header className="mt-5 border-b border-dashed border-pencil-soft pb-5">
         <h2 className="m-0 line-clamp-3 font-serif text-2xl leading-snug font-semibold [overflow-wrap:anywhere] desk:text-[28px]">
           {title ?? text.title}

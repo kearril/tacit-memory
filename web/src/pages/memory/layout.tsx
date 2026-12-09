@@ -1,7 +1,7 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { ChevronDoodle, SpinnerDoodle, TeacupDoodle } from "../../components/doodles";
 import { SketchButton } from "../../components/pen";
 import { copy } from "../../copy";
@@ -36,13 +36,13 @@ export function ListAndDetail({
       <div className={`min-w-0 ${picked ? "" : "hidden lg:block"}`}>
         {picked ? (
           <>
-            <Link
+            <BackLink
               to={backTo}
               className="mb-5 inline-flex items-center gap-1.5 text-sm text-forest no-underline lg:hidden"
             >
               <ChevronDoodle className="rotate-90" />
               {text.back}
-            </Link>
+            </BackLink>
             {detail}
           </>
         ) : (
@@ -50,6 +50,40 @@ export function ListAndDetail({
         )}
       </div>
     </div>
+  );
+}
+
+/** The state a list's links carry, so the way back from what they open is the browser's own back. */
+export const FROM_LIST = "from-list";
+
+/**
+ * The way back to a list. Opened from that list, it goes back in history, which returns to the list as it was left:
+ * scrolled where it was and with what was open still open. Opened from elsewhere, it goes to the list afresh.
+ */
+export function BackLink({
+  to,
+  className,
+  children,
+}: {
+  readonly to: string;
+  readonly className: string;
+  readonly children: ReactNode;
+}) {
+  const { state } = useLocation();
+  const navigate = useNavigate();
+  return (
+    <Link
+      to={to}
+      className={className}
+      onClick={(event) => {
+        if (state === FROM_LIST) {
+          event.preventDefault();
+          void navigate(-1);
+        }
+      }}
+    >
+      {children}
+    </Link>
   );
 }
 
@@ -136,11 +170,18 @@ export function GroupHeading({
 
 /** Something that opens below its heading and folds away again, its height eased both ways. */
 export function Unfold({ open, children }: { readonly open: boolean; readonly children: ReactNode }) {
+  // Motion's own reduced-motion setting leaves height alone; with less motion asked for, it changes at once and only
+  // the fade is kept.
+  const still = useReducedMotion() === true;
   return (
     <motion.div
       initial={false}
       animate={open ? { height: "auto", opacity: 1 } : { height: 0, opacity: 0 }}
-      transition={{ type: "spring", duration: 0.38, bounce: 0.12 }}
+      transition={
+        still
+          ? { height: { duration: 0 }, opacity: { duration: 0.2 } }
+          : { type: "spring", duration: 0.38, bounce: 0.12 }
+      }
       className="overflow-hidden"
       // Folded content is out of reach of the keyboard and the screen reader, not only out of sight.
       inert={!open}
