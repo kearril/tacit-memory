@@ -154,7 +154,7 @@ function HostsField({
                 size="sm"
                 label={text.host.removeHost(host)}
                 onClick={() => onChange(hosts.filter((item) => item !== host))}
-                className="text-ink-muted"
+                ink="muted"
               >
                 <CrossDoodle size={10} />
               </IconButton>

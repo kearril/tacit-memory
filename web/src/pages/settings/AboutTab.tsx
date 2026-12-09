@@ -75,7 +75,7 @@ function PathLine({ label, path }: { readonly label: string; readonly path: stri
             () => setCopied("refused"),
           )
         }
-        className="text-ink-muted"
+        ink="muted"
       >
         {{ no: <CopyDoodle />, yes: <TickDoodle drawn size={16} />, refused: <WarningDoodle size={16} /> }[copied]}
       </IconButton>

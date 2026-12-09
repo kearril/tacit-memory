@@ -1,10 +1,8 @@
 import type { ButtonHTMLAttributes, ComponentPropsWithRef, CSSProperties, ReactNode } from "react";
+import { type Tone, titleInk } from "./tone";
 
 // The pieces of the notebook that hold content, drawn with the one pen. Every page builds from these and the
 // doodles; none of them carries words of its own.
-
-/** What a card says by its colour: plain paper, something to see to, something that failed, or good news. */
-type Tone = "plain" | "warn" | "danger" | "ok";
 
 // The sheet is filled by its own wobbly outline, so no straight edge shows beyond the drawn one.
 const sheetLook: Record<Tone, string> = {
@@ -79,7 +77,7 @@ function Fastener({ fasten, tone }: { readonly fasten: Fasten; readonly tone: To
 
 /**
  * A sheet of paper with a wobbly hand-drawn edge, held to the page by `fasten`; `lined` paper has a notebook's margin
- * line. A card arrives laid down: the sheet spreads from left to right, then what is written on it rises into place and
+ * line 1rem in, so its writing starts past 1.75rem. A card arrives laid down: the sheet spreads from left to right, then what is written on it rises into place and
  * what holds it down is pressed on. A change of tone washes over in place; a card turning to `danger` shakes once.
  */
 export function PaperCard({
@@ -109,16 +107,10 @@ export function PaperCard({
           strokeWidth={1.4}
           vectorEffect="non-scaling-stroke"
         />
-        {lined && (
-          <path
-            d="M3.2 2.5c.2 30-.3 65 .1 95"
-            className="stroke-rust-line/60"
-            fill="none"
-            strokeWidth={1.2}
-            vectorEffect="non-scaling-stroke"
-          />
-        )}
       </svg>
+      {lined && (
+        <span aria-hidden="true" className="pen-card-sheet absolute inset-y-2 left-4 -z-10 w-px bg-rust-line/60" />
+      )}
       <Fastener fasten={fasten} tone={tone} />
       <div className="pen-card-body">{children}</div>
     </section>
@@ -130,13 +122,6 @@ const squiggleLook: Record<Tone, string> = {
   warn: "stroke-amber-line",
   danger: "stroke-rust-line",
   ok: "stroke-forest",
-};
-
-const headingLook: Record<Tone, string> = {
-  plain: "",
-  warn: "text-amber-ink",
-  danger: "text-rust",
-  ok: "text-forest-deep",
 };
 
 /** A wavy hand-drawn underline, placed under a card's heading. */
@@ -158,7 +143,7 @@ function Squiggle({ tone = "plain" }: { readonly tone?: Tone }) {
 export function CardHeading({ tone = "plain", children }: { readonly tone?: Tone; readonly children: ReactNode }) {
   return (
     <>
-      <h2 className={`m-0 font-serif text-[17px] font-semibold ${headingLook[tone]}`}>{children}</h2>
+      <h2 className={`m-0 font-serif text-[17px] font-semibold ${titleInk[tone]}`}>{children}</h2>
       <Squiggle tone={tone} />
     </>
   );
@@ -254,25 +239,26 @@ export function TextButton({
 
 const iconSize = { sm: "size-6", md: "size-8", lg: "size-9" };
 
-/**
- * A round button holding only a doodle, named by `label`; washed with green under the pointer and pressed in on a
- * click. `className` gives its colour.
- */
+const iconInk = { soft: "text-ink-soft", muted: "text-ink-muted", forest: "text-forest" };
+
+/** A round button holding only a doodle, named by `label`; washed with green under the pointer and pressed in on a click. */
 export function IconButton({
   label,
   size = "md",
+  ink = "soft",
   className = "",
   type = "button",
   ...rest
 }: Omit<ComponentPropsWithRef<"button">, "aria-label"> & {
   readonly label: string;
   readonly size?: keyof typeof iconSize;
+  readonly ink?: keyof typeof iconInk;
 }) {
   return (
     <button
       type={type}
       aria-label={label}
-      className={`grid flex-none cursor-pointer place-items-center rounded-full transition-[background-color,scale] duration-150 enabled:hover:bg-forest-wash enabled:active:scale-90 disabled:cursor-default disabled:opacity-50 motion-reduce:transition-none ${iconSize[size]} ${className || "text-ink-soft"}`}
+      className={`grid flex-none cursor-pointer place-items-center rounded-full transition-[background-color,scale] duration-150 enabled:hover:bg-forest-wash enabled:active:scale-90 disabled:cursor-default disabled:opacity-50 motion-reduce:transition-none ${iconSize[size]} ${iconInk[ink]} ${className}`}
       {...rest}
     />
   );

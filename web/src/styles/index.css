@@ -161,16 +161,21 @@
 /* A card arriving: the sheet is laid down from left to right, then what is written on it rises into place, and what
    holds it down (tape, clip or pin) is pressed on last. Cards side by side arrive one after another where the browser
    can count them. Without motion they are simply there. */
-.pen-card {
-  --pen-card-after: 0ms;
+@property --pen-card-after {
+  /* Registered, so sibling-index() is counted on the card itself and its children inherit the result. */
+  syntax: "<time>";
+  inherits: true;
+  initial-value: 0ms;
+}
 
+.pen-card {
   @supports (order: sibling-index()) {
     --pen-card-after: calc((min(sibling-index(), 6) - 1) * 70ms);
   }
 
   @media (prefers-reduced-motion: no-preference) {
     & > .pen-card-sheet {
-      animation: pen-card-sheet 0.45s cubic-bezier(0.4, 0, 0.2, 1) var(--pen-card-after) both;
+      animation: pen-card-sheet 0.45s cubic-bezier(0.4, 0, 0.2, 1) var(--pen-card-after) backwards;
     }
 
     & > .pen-card-body {
@@ -183,19 +188,19 @@
 
     /* Something failed: the card shakes once, on arriving or on turning red. */
     &[data-tone="danger"] {
-      animation: pen-shake 0.35s ease-in-out calc(var(--pen-card-after) + 0.3s);
+      animation: pen-shake 0.35s ease-in-out 0.15s;
     }
   }
 }
 
-/* The edge's stroke reaches a little past the sheet's box, so the sheet ends uncut a few pixels out. */
+/* Uncovered from the left, with room for the edge's stroke outside the box; once laid down nothing is clipped. */
 @keyframes pen-card-sheet {
   from {
     clip-path: inset(-4px 100% -4px -4px);
     opacity: 0.4;
   }
   to {
-    clip-path: inset(-4px);
+    clip-path: inset(-4px 0 -4px -4px);
   }
 }
 

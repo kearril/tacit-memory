@@ -11,7 +11,8 @@ popovers.textContent =
   '[popover]:not([class~=":popover-open"]) { display: none; } [popover][class~=":popover-open"] { display: block; }';
 document.head.append(popovers);
 
-// jsdom has no modal dialogs. Opening and closing as browsers do, without the top layer or the inert page behind.
+// jsdom has no modal dialogs. Just enough of one for the components: open and close, with a close event (fired at
+// once, where browsers queue it). No top layer, no inert page behind, no Escape; tests close the dialog themselves.
 Object.assign(HTMLDialogElement.prototype, {
   showModal(this: HTMLDialogElement) {
     this.open = true;

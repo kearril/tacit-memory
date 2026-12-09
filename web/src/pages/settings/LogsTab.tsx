@@ -51,7 +51,8 @@ export function LogsTab({ warnings }: { readonly warnings: UseQueryResult<Warnin
           label={text.refresh}
           disabled={warnings.isFetching}
           onClick={() => void warnings.refetch()}
-          className="ml-auto text-forest disabled:opacity-100"
+          ink="forest"
+          className="ml-auto disabled:opacity-100"
         >
           <RefreshDoodle className={warnings.isFetching ? "pen-spin" : ""} />
         </IconButton>

@@ -508,9 +508,13 @@ test("leaving the settings with unsaved changes asks first, in a dialog that sta
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(router.state.location.pathname).toBe("/settings");
 
-  // Escape closes the dialog the way staying does.
+  // Closed without an answer, as Escape does, the dialog stays.
   void router.navigate("/");
-  ((await screen.findByRole("dialog", { name: text.save.leaveTitle })) as HTMLDialogElement).close();
+  const dismissed = await screen.findByRole("dialog", { name: text.save.leaveTitle });
+  if (!(dismissed instanceof HTMLDialogElement)) {
+    throw new Error("the leave prompt is not a dialog element");
+  }
+  dismissed.close();
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(router.state.location.pathname).toBe("/settings");
 
@@ -524,7 +528,10 @@ test("the decision model's examples follow the protocol, and Cloudflare asks to 
   fakeService();
   open();
   await loaded();
-  const card = screen.getByRole("heading", { name: text.models.roles.decision }).closest("section")!;
+  const card = screen.getByRole("heading", { name: text.models.roles.decision }).closest("section");
+  if (card === null) {
+    throw new Error("the decision model has no card");
+  }
   const url = within(card).getByRole("textbox", { name: text.models.url });
   const model = within(card).getByRole("textbox", { name: text.models.model });
   expect(url.getAttribute("placeholder")).toBe(text.models.urlHint.generic);

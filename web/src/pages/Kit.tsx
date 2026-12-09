@@ -141,13 +141,13 @@ export function Kit() {
               <TextButton>{text.textButton}</TextButton>
               <TextButton tone="danger">{text.textDanger}</TextButton>
               <span className="flex items-center gap-1">
-                <IconButton size="sm" label={text.remove} className="text-ink-muted">
+                <IconButton size="sm" label={text.remove} ink="muted">
                   <CrossDoodle size={10} />
                 </IconButton>
-                <IconButton label={text.copy} className="text-ink-muted">
+                <IconButton label={text.copy} ink="muted">
                   <CopyDoodle />
                 </IconButton>
-                <IconButton size="lg" label={text.refresh} className="text-forest">
+                <IconButton size="lg" label={text.refresh} ink="forest">
                   <RefreshDoodle />
                 </IconButton>
               </span>
