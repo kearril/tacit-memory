@@ -3,12 +3,12 @@ import { Link, useSearchParams } from "react-router";
 import { ClientIcon } from "../../components/client-icons";
 import { Segmented } from "../../components/controls";
 import { ChevronDoodle, TeacupDoodle } from "../../components/doodles";
-import { Chip, EmptyState } from "../../components/pen";
+import { Chip, EmptyState, Unfold } from "../../components/pen";
 import { copy } from "../../copy";
 import { clientName } from "../../lib/client-name";
 import { rawPath } from "../../lib/routes";
 import { dateKey } from "../../lib/today";
-import { Loaded, Unfold } from "./layout";
+import { Loaded } from "./layout";
 import { type RawItem, useRawSessions } from "./queries";
 
 const text = copy.memory.raw;

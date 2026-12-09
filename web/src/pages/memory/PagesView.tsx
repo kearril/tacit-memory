@@ -12,13 +12,13 @@ import {
   SearchDoodle,
   TeacupDoodle,
 } from "../../components/doodles";
-import { Chip, EmptyState, PaperCard, SketchButton, Stamp, TextButton } from "../../components/pen";
+import { Chip, EmptyState, PaperCard, SketchButton, Stamp, TextButton, Unfold } from "../../components/pen";
 import { Prose } from "../../components/prose";
 import { copy } from "../../copy";
 import { pageBody, parseHistory, type Revision, STALE_DAYS } from "../../lib/memory";
 import { memoryPaths, pagePath } from "../../lib/routes";
 import { dateKey, dayOf, daysBetween } from "../../lib/today";
-import { LIST, ListAndDetail, Loaded, PickOne, PREVIEW_ROW, ROW, Unfold } from "./layout";
+import { LIST, ListAndDetail, Loaded, PickOne, PREVIEW_ROW, ROW } from "./layout";
 import { useStepsToList } from "./steps";
 import { type PageItem, titlesOf, useCorroborate, usePage, usePageHistory, usePages } from "./queries";
 
@@ -211,26 +211,30 @@ function sortPages(pages: readonly PageItem[]): PageItem[] {
 
 function PageList({
   pages,
+  shown,
+  filters,
+  onChange,
   today,
   previewSlug,
 }: {
   readonly pages: readonly PageItem[];
+  readonly shown: readonly PageItem[];
+  readonly filters: Filters;
+  readonly onChange: (filters: Filters) => void;
   readonly today: string;
   readonly previewSlug: string | null;
 }) {
-  const [filters, setFilters] = useState(noFilters);
   const currentSlug = useParams().slug;
   const steps = useStepsToList(currentSlug !== undefined);
-  const shown = sortPages(pages.filter((page) => matches(page, filters)));
   const total = pages.filter((page) => filters.deprecated || !page.deprecated).length;
   return (
     <div className="flex flex-col gap-5">
-      <FilterBar pages={pages} filters={filters} onChange={setFilters} />
+      <FilterBar pages={pages} filters={filters} onChange={onChange} />
       <p className="m-0 px-1 text-[13px] text-ink-muted">{text.count(shown.length, total)}</p>
       {shown.length === 0 ? (
         <div className="flex flex-col items-start gap-3 px-1">
           <p className="m-0 font-hand text-2xl text-ink-soft">{text.noMatch}</p>
-          <TextButton onClick={() => setFilters(noFilters)}>{copy.memory.clearFilters}</TextButton>
+          <TextButton onClick={() => onChange(noFilters)}>{copy.memory.clearFilters}</TextButton>
         </div>
       ) : (
         <nav aria-label={copy.memory.tabs.pages}>
@@ -510,6 +514,7 @@ function Detail({
 export function PagesView() {
   const { slug } = useParams();
   const list = usePages();
+  const [filters, setFilters] = useState(noFilters);
   const today = dateKey(new Date());
   return (
     <Loaded query={list}>
@@ -518,10 +523,20 @@ export function PagesView() {
           return <EmptyState picture={<TeacupDoodle />} message={text.empty} />;
         }
         const pageMap = new Map(reply.pages.map((page) => [page.slug, page]));
-        const first = sortPages(reply.pages.filter((page) => !page.deprecated))[0] ?? sortPages(reply.pages)[0] ?? null;
+        const shown = sortPages(reply.pages.filter((page) => matches(page, filters)));
+        const first = shown[0] ?? null;
         return (
           <ListAndDetail
-            list={<PageList pages={reply.pages} today={today} previewSlug={first?.slug ?? null} />}
+            list={
+              <PageList
+                pages={reply.pages}
+                shown={shown}
+                filters={filters}
+                onChange={setFilters}
+                today={today}
+                previewSlug={first?.slug ?? null}
+              />
+            }
             detail={slug === undefined ? null : <Detail key={slug} slug={slug} today={today} pages={pageMap} />}
             preview={
               first === null ? null : <Detail key={first.slug} slug={first.slug} today={today} pages={pageMap} />

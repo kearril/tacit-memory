@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { ApiError } from "../../api/client";
 import { ChevronDoodle, ScreenDoodle, TeacupDoodle } from "../../components/doodles";
-import { CardHeading, EmptyState, PaperCard } from "../../components/pen";
+import { CardHeading, EmptyState, PaperCard, Unfold } from "../../components/pen";
 import { Prose } from "../../components/prose";
 import { copy } from "../../copy";
 import { type Domain, parsePersona, type PersonaPart, type Rule, type Scope } from "../../lib/memory";
-import { Loaded, Unfold } from "./layout";
+import { Loaded } from "./layout";
 import { titlesOf, usePages, usePersona } from "./queries";
 
 const text = copy.memory.persona;
@@ -54,13 +54,10 @@ function RuleList({
     return (
       <ul className="m-0 flex list-none flex-col p-0">
         {part.rules.map((rule: Rule, i) => (
-          <li
-            key={i}
-            className="relative border-b border-dashed border-pencil-soft/80 py-2.5 pl-3.5 last:border-b-0 last:pb-0"
-          >
+          <li key={i} className="relative border-b border-dashed border-pencil-soft/80 py-2.5 pl-3.5 last:border-b-0">
             <span
               aria-hidden="true"
-              className={`absolute top-3.5 bottom-3 left-0 w-[2.5px] rounded-full opacity-80 ${mark}`}
+              className={`absolute top-3 bottom-3 left-0 w-[2.5px] rounded-full opacity-80 ${mark}`}
             />
             {rule.scope && (
               <div className="mb-1">

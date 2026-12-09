@@ -2,11 +2,9 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { ChevronDoodle, SpinnerDoodle, TeacupDoodle } from "../../components/doodles";
-import { SketchButton, Unfold } from "../../components/pen";
+import { SketchButton } from "../../components/pen";
 import { PenScroll } from "../../components/pen-scroll";
 import { copy } from "../../copy";
-
-export { Unfold };
 
 const text = copy.memory;
 
@@ -53,20 +51,16 @@ export function ListAndDetail({
         </PenScroll>
       </div>
       <div className={`min-w-0 ${picked ? "" : "hidden lg:block"}`}>
-        {picked ? (
-          <>
-            <BackLink
-              to={backTo}
-              className="mb-5 inline-flex items-center gap-1.5 text-sm text-forest no-underline lg:hidden"
-            >
-              <ChevronDoodle className="rotate-90" />
-              {text.back}
-            </BackLink>
-            {detail}
-          </>
-        ) : (
-          (preview ?? empty)
+        {picked && (
+          <BackLink
+            to={backTo}
+            className="mb-5 inline-flex items-center gap-1.5 text-sm text-forest no-underline lg:hidden"
+          >
+            <ChevronDoodle className="rotate-90" />
+            {text.back}
+          </BackLink>
         )}
+        {picked ? detail : (preview ?? empty)}
       </div>
     </div>
   );

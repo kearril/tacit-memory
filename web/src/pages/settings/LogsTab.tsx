@@ -13,8 +13,8 @@ const text = copy.settings.logs;
 
 type LogFilter = "all" | "error";
 
-// Matches Unix/Windows absolute or home-relative file paths (excluding trailing sentence punctuation).
-const PATH_IN_LOG = /((?:~\/|\/[A-Za-z0-9._-]+\/|[A-Za-z]:\\)[^\s,;:)"']*[^\s,;:)"'.])/g;
+// Matches standalone Unix/Windows absolute or home-relative file paths (not URLs or mid-word slashes).
+const PATH_IN_LOG = /((?<=^|[\s("'`=])(?:~\/|\/[A-Za-z0-9._-]+\/|[A-Za-z]:\\)[^\s,;:)"']*[^\s,;:)"'.])/g;
 
 function formatLogMessage(message: string): ReactNode {
   const parts = message.split(PATH_IN_LOG);
@@ -79,7 +79,7 @@ export function LogsTab({ warnings }: { readonly warnings: UseQueryResult<Warnin
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <p className="m-0 text-[15px] text-ink-soft">{text.lead}</p>
         <div className="ml-auto flex items-center gap-3">
-          {allDays.length > 0 && (
+          {!warnings.isError && allDays.length > 0 && (
             <Segmented
               label={text.filterLabel}
               value={filter}

@@ -427,7 +427,7 @@ test("the log shows only warnings and errors, newest first by day, and counts to
   expect(within(today).queryByText("The decision model did not answer.")).toBeNull();
 });
 
-test("filtering logs to errors only shows an empty note when only warnings exist", async () => {
+test("filtering logs to errors only shows an empty note when only warnings exist, and keeps URLs intact", async () => {
   const service = fakeService();
   service.logs = {
     today: "2026-12-09",
@@ -435,14 +435,22 @@ test("filtering logs to errors only shows an empty note when only warnings exist
       {
         date: "2026-12-09",
         today: "2026-12-09",
-        next: 1,
-        entries: [{ time: "2026-12-09T08:15:00+08:00", level: "warning", message: "Skipped record in /tmp/a.jsonl." }],
+        next: 2,
+        entries: [
+          {
+            time: "2026-12-09T08:15:00+08:00",
+            level: "warning",
+            message: "Skipped record in /tmp/a.jsonl from https://api.example.com/v1/embeddings.",
+          },
+        ],
       },
     ],
   };
   open("/settings/logs");
 
-  expect(await screen.findByText("/tmp/a.jsonl")).toBeTruthy();
+  const code = await screen.findByText("/tmp/a.jsonl");
+  expect(code.tagName).toBe("CODE");
+  expect(screen.getByText(/https:\/\/api\.example\.com\/v1\/embeddings\./)).toBeTruthy();
   await userEvent.click(screen.getByRole("radio", { name: text.logs.filters.error }));
   expect(await screen.findByText(text.logs.noErrors)).toBeTruthy();
 });

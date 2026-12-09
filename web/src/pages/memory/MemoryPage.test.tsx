@@ -363,6 +363,10 @@ test("pages open with the newest verified page previewed beside the list and sho
   expect(list.textContent).toContain("12 月 8 日 校验");
   expect(list.textContent).not.toContain("昨天 确认过");
   expect(list.textContent).not.toContain("今天 确认过");
+
+  // Filtering the list keeps the wide-screen default preview in sync with the first matching page.
+  await userEvent.click(screen.getByRole("radio", { name: text.pages.types.lesson }));
+  expect(await screen.findByRole("heading", { name: "CRLF breaks hashes" })).toBeTruthy();
 });
 
 test("conversations are counted by month, open the newest month by default, and toggle cleanly", async () => {

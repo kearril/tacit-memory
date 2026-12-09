@@ -249,12 +249,12 @@ function Chat({ group }: { readonly group: ChatGroup }) {
         ))}
       </p>
       <Unfold open={open}>
-        <ul className="mt-3.5 mb-0 flex list-none flex-col gap-1.5 p-0">
+        <ul className="mt-3.5 mb-0 flex list-none flex-col gap-1.5 px-1 pb-1">
           {group.sessions.map((session) => (
             <li key={session.id}>
               <Link
                 to={rawPath(session.id)}
-                className="group -mx-2 flex items-baseline gap-x-3.5 rounded-sketch-soft px-2 py-1 text-[15px] text-ink no-underline transition-colors hover:bg-sheet/80 motion-reduce:transition-none"
+                className="group flex items-baseline gap-x-3.5 rounded-sketch-soft px-2 py-1 text-[15px] text-ink no-underline transition-colors hover:bg-sheet/80 motion-reduce:transition-none"
               >
                 <span className="w-11 flex-none text-ink-muted tabular-nums">
                   {text.clock(new Date(session.started))}

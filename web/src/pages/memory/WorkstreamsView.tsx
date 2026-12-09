@@ -2,7 +2,7 @@ import { type CSSProperties, useState } from "react";
 import { Link, NavLink, useParams } from "react-router";
 import { ApiError } from "../../api/client";
 import { DoneDoodle, TeacupDoodle } from "../../components/doodles";
-import { EmptyState, PaperCard, Stamp } from "../../components/pen";
+import { EmptyState, PaperCard, Stamp, Unfold } from "../../components/pen";
 import { MoreMenu } from "../../components/popover";
 import { Prose } from "../../components/prose";
 import { copy } from "../../copy";
@@ -15,7 +15,7 @@ import {
   type WorkstreamStatus,
 } from "../../lib/memory";
 import { memoryPaths, workstreamPath } from "../../lib/routes";
-import { GroupHeading, LIST, ListAndDetail, Loaded, PickOne, PREVIEW_ROW, ROW, Unfold } from "./layout";
+import { GroupHeading, LIST, ListAndDetail, Loaded, PickOne, PREVIEW_ROW, ROW } from "./layout";
 import { useStepsToList } from "./steps";
 import { titlesOf, usePages, useSetStatus, useWorkstream, useWorkstreams, type WorkstreamItem } from "./queries";
 
@@ -44,9 +44,10 @@ function Group({
 }) {
   const { name } = useParams();
   const steps = useStepsToList(name !== undefined);
-  // A finished workstream is out of the way until asked for, or while it is the one open; once asked, as asked.
+  // A finished workstream is out of the way until asked for, or while it is the one open or previewed; once asked, as asked.
   const [asked, setAsked] = useState<boolean | null>(null);
-  const open = asked ?? (!folds || items.some((item) => item.name === name));
+  const shownName = name ?? previewName;
+  const open = asked ?? (!folds || items.some((item) => item.name === shownName));
   if (items.length === 0) {
     return null;
   }
