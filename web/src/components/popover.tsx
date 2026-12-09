@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, type ToggleEvent, useEffect, useId, useRef } from "react";
 import { DotsDoodle, InfoDoodle } from "./doodles";
+import { IconButton } from "./pen";
 
 // Things that open over the page: a tip on hover or focus, a bubble or a menu on a click. All of them are the browser's
 // own popovers, so the top layer, Escape and (for bubbles and menus) a click outside come from the browser; what is
@@ -209,16 +210,9 @@ export function MoreMenu({ label, items }: { readonly label: string; readonly it
   const onToggle = usePlacement(menu, trigger, "end", false, '[role="menuitem"]:not([disabled])');
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        popoverTarget={id}
-        aria-label={label}
-        aria-haspopup="menu"
-        className="grid size-9 flex-none cursor-pointer place-items-center rounded-full text-ink-soft transition-[background-color,scale] duration-150 hover:bg-forest-wash active:scale-90 motion-reduce:transition-none"
-      >
+      <IconButton ref={trigger} size="lg" label={label} popoverTarget={id} aria-haspopup="menu">
         <DotsDoodle />
-      </button>
+      </IconButton>
       <div
         ref={menu}
         id={id}

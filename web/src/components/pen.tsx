@@ -1,61 +1,150 @@
-import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ComponentPropsWithRef, CSSProperties, ReactNode } from "react";
 
 // The pieces of the notebook that hold content, drawn with the one pen. Every page builds from these and the
 // doodles; none of them carries words of its own.
 
-type Tone = "plain" | "warn";
+/** What a card says by its colour: plain paper, something to see to, something that failed, or good news. */
+type Tone = "plain" | "warn" | "danger" | "ok";
 
 // The sheet is filled by its own wobbly outline, so no straight edge shows beyond the drawn one.
 const sheetLook: Record<Tone, string> = {
   plain: "fill-sheet stroke-pencil",
   warn: "fill-amber-wash stroke-amber-line",
+  danger: "fill-rust-paper stroke-rust-line",
+  ok: "fill-forest-wash stroke-forest-mist",
 };
 
-/** A sheet of paper with a wobbly hand-drawn edge and a strip of washi tape across its top. */
+/**
+ * What holds a card to the page: a strip of washi tape (centred, or towards one side), a paper clip for a card that
+ * holds things to look up, such as paths or logs, or a pin for news about the service itself.
+ */
+type Fasten = "tape" | "tape-left" | "tape-right" | "clip" | "pin";
+
+const tapeAt: Partial<Record<Fasten, string>> = {
+  "tape-left": "left-[30%] rotate-3",
+  tape: "left-1/2 -rotate-[4deg]",
+  "tape-right": "left-[68%] -rotate-2",
+};
+
+const pinLook: Record<Tone, string> = {
+  plain: "fill-forest",
+  warn: "fill-amber",
+  danger: "fill-rust",
+  ok: "fill-forest",
+};
+
+function Fastener({ fasten, tone }: { readonly fasten: Fasten; readonly tone: Tone }) {
+  const tape = tapeAt[fasten];
+  if (tape) {
+    return (
+      <span
+        aria-hidden="true"
+        className={`pen-card-fasten absolute -top-[11px] -ml-[calc(var(--tape-width)/2)] h-5 w-(--tape-width) bg-tape ${tape}`}
+      />
+    );
+  }
+  if (fasten === "clip") {
+    return (
+      <svg
+        aria-hidden="true"
+        width="16"
+        height="40"
+        viewBox="0 0 16 40"
+        className="pen-card-fasten absolute -top-4 right-7 rotate-6 overflow-visible stroke-ink-muted"
+      >
+        <path
+          d="M5 26V9a3 3 0 0 1 6 0v20a5 5 0 0 1-10 0V6a7 7 0 0 1 14 0v22"
+          fill="none"
+          strokeWidth={1.5}
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      aria-hidden="true"
+      width="22"
+      height="24"
+      viewBox="0 0 22 24"
+      className="pen-card-fasten absolute -top-3 left-1/2 -ml-[11px] overflow-visible"
+    >
+      <ellipse cx="13" cy="20" rx="6" ry="2" className="fill-pencil-soft" />
+      <path d="M11 12v8" className="stroke-ink-muted" strokeWidth={1.5} strokeLinecap="round" />
+      <circle cx="11" cy="8" r="7" className={`${pinLook[tone]} stroke-ink/40`} strokeWidth={1} />
+      <circle cx="8.5" cy="5.5" r="1.8" className="fill-sheet/70" />
+    </svg>
+  );
+}
+
+/**
+ * A sheet of paper with a wobbly hand-drawn edge, held to the page by `fasten`; `lined` paper has a notebook's margin
+ * line. A card arrives laid down: the sheet spreads from left to right, then what is written on it rises into place and
+ * what holds it down is pressed on. A change of tone washes over in place; a card turning to `danger` shakes once.
+ */
 export function PaperCard({
   tone = "plain",
-  tape = "center",
+  fasten = "tape",
+  lined = false,
   className = "",
   children,
 }: {
   readonly tone?: Tone;
-  readonly tape?: "left" | "center" | "right";
+  readonly fasten?: Fasten;
+  readonly lined?: boolean;
   readonly className?: string;
   readonly children: ReactNode;
 }) {
-  const tapeAt = { left: "left-[30%] rotate-3", center: "left-1/2 -rotate-[4deg]", right: "left-[68%] -rotate-2" }[
-    tape
-  ];
   return (
-    <section className={`relative isolate px-6 pt-6 pb-5.5 ${className}`}>
+    <section data-tone={tone} className={`pen-card relative isolate px-6 pt-6 pb-5.5 ${className}`}>
       <svg
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 size-full overflow-visible"
+        className="pen-card-sheet pointer-events-none absolute inset-0 -z-10 size-full overflow-visible"
         viewBox="0 0 100 100"
         preserveAspectRatio="none"
       >
         <path
-          className={sheetLook[tone]}
+          className={`transition-[fill,stroke] duration-500 motion-reduce:transition-none ${sheetLook[tone]}`}
           d="M.4 1C30-.6 70 .8 99.6 0c.8 30-.4 66 .4 99.4C70 100.8 30 99.2.8 100.4-.4 70 1 32 .4 1z"
           strokeWidth={1.4}
           vectorEffect="non-scaling-stroke"
         />
+        {lined && (
+          <path
+            d="M3.2 2.5c.2 30-.3 65 .1 95"
+            className="stroke-rust-line/60"
+            fill="none"
+            strokeWidth={1.2}
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
       </svg>
-      <span
-        aria-hidden="true"
-        className={`absolute -top-[11px] -ml-[calc(var(--tape-width)/2)] h-5 w-(--tape-width) bg-tape ${tapeAt}`}
-      />
-      {children}
+      <Fastener fasten={fasten} tone={tone} />
+      <div className="pen-card-body">{children}</div>
     </section>
   );
 }
+
+const squiggleLook: Record<Tone, string> = {
+  plain: "stroke-forest-mist",
+  warn: "stroke-amber-line",
+  danger: "stroke-rust-line",
+  ok: "stroke-forest",
+};
+
+const headingLook: Record<Tone, string> = {
+  plain: "",
+  warn: "text-amber-ink",
+  danger: "text-rust",
+  ok: "text-forest-deep",
+};
 
 /** A wavy hand-drawn underline, placed under a card's heading. */
 function Squiggle({ tone = "plain" }: { readonly tone?: Tone }) {
   return (
     <svg aria-hidden="true" width="64" height="8" viewBox="0 0 64 8" className="mt-0.5 mb-3 block">
       <path
-        className={tone === "warn" ? "stroke-amber-line" : "stroke-forest-mist"}
+        className={`transition-[stroke] duration-500 motion-reduce:transition-none ${squiggleLook[tone]}`}
         d="M2 5c10-3 18 2 28-1s20-1 32 1"
         fill="none"
         strokeWidth={1.6}
@@ -69,9 +158,7 @@ function Squiggle({ tone = "plain" }: { readonly tone?: Tone }) {
 export function CardHeading({ tone = "plain", children }: { readonly tone?: Tone; readonly children: ReactNode }) {
   return (
     <>
-      <h2 className={`m-0 font-serif text-[17px] font-semibold ${tone === "warn" ? "text-amber-ink" : ""}`}>
-        {children}
-      </h2>
+      <h2 className={`m-0 font-serif text-[17px] font-semibold ${headingLook[tone]}`}>{children}</h2>
       <Squiggle tone={tone} />
     </>
   );
@@ -94,19 +181,98 @@ export function Tag({
   );
 }
 
-type SketchButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { readonly variant?: "primary" | "secondary" };
+const sketchLook = {
+  primary:
+    "border-forest-deep bg-forest text-ink-on-forest shadow-[2px_3px_0_var(--color-forest-deep)] enabled:hover:shadow-[3px_4px_0_var(--color-forest-deep)]",
+  secondary: "border-ink-muted bg-sheet text-ink enabled:hover:shadow-[2px_3px_0_var(--color-pencil)]",
+  danger:
+    "border-rust bg-sheet text-rust enabled:hover:bg-rust-wash enabled:hover:shadow-[2px_3px_0_var(--color-rust-line)]",
+};
 
-/** A button with uneven hand-drawn corners; the primary one carries an offset marker shadow. */
-export function SketchButton({ variant = "primary", className = "", type = "button", ...rest }: SketchButtonProps) {
+type SketchButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  readonly variant?: keyof typeof sketchLook;
+  readonly size?: "md" | "sm";
+};
+
+/**
+ * A button with uneven hand-drawn corners; the primary one carries an offset marker shadow, the danger one is for what
+ * cannot be taken back. `sm` sits in a line of text or a note.
+ */
+export function SketchButton({
+  variant = "primary",
+  size = "md",
+  className = "",
+  type = "button",
+  ...rest
+}: SketchButtonProps) {
   // Lifted a little off the paper under the pointer, pressed flat into it on a click.
-  const look =
-    variant === "primary"
-      ? "border-forest-deep bg-forest text-ink-on-forest shadow-[2px_3px_0_var(--color-forest-deep)] enabled:hover:shadow-[3px_4px_0_var(--color-forest-deep)]"
-      : "border-ink-muted bg-sheet text-ink enabled:hover:shadow-[2px_3px_0_var(--color-pencil)]";
   return (
     <button
       type={type}
-      className={`min-h-11 cursor-pointer rounded-sketch border-pen px-5 text-[15px] transition-[translate,box-shadow] duration-150 ease-out enabled:hover:-translate-x-px enabled:hover:-translate-y-px enabled:active:translate-x-0.5 enabled:active:translate-y-0.5 enabled:active:shadow-none disabled:cursor-default motion-reduce:transition-none ${look} ${className}`}
+      className={`cursor-pointer rounded-sketch border-pen transition-[translate,box-shadow,background-color] duration-150 ease-out enabled:hover:-translate-x-px enabled:hover:-translate-y-px enabled:active:translate-x-0.5 enabled:active:translate-y-0.5 enabled:active:shadow-none disabled:cursor-default motion-reduce:transition-none ${size === "md" ? "min-h-11 px-5 text-[15px]" : "min-h-9 px-3.5 text-sm"} ${sketchLook[variant]} ${className}`}
+      {...rest}
+    />
+  );
+}
+
+/**
+ * A button that is only words, underlined with a short wavy stroke that the pen draws again under the pointer. For the
+ * small ways out beside something: undo, reload, back to the default. `danger` is for one that throws something away.
+ */
+export function TextButton({
+  tone = "plain",
+  className = "",
+  type = "button",
+  children,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { readonly tone?: "plain" | "danger" }) {
+  return (
+    <button
+      type={type}
+      className={`pen-link relative inline-flex cursor-pointer items-center gap-1.5 pb-1 text-sm disabled:cursor-default disabled:opacity-50 ${tone === "danger" ? "text-rust" : "text-forest"} ${className}`}
+      {...rest}
+    >
+      {children}
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-1.5 w-full overflow-visible"
+        viewBox="0 0 100 6"
+        preserveAspectRatio="none"
+      >
+        <path
+          d="M1 3.5c12-2 22 1.5 33 0s22-2 33 0 21 1.5 32-.5"
+          pathLength={1}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.4}
+          strokeLinecap="round"
+        />
+      </svg>
+    </button>
+  );
+}
+
+const iconSize = { sm: "size-6", md: "size-8", lg: "size-9" };
+
+/**
+ * A round button holding only a doodle, named by `label`; washed with green under the pointer and pressed in on a
+ * click. `className` gives its colour.
+ */
+export function IconButton({
+  label,
+  size = "md",
+  className = "",
+  type = "button",
+  ...rest
+}: Omit<ComponentPropsWithRef<"button">, "aria-label"> & {
+  readonly label: string;
+  readonly size?: keyof typeof iconSize;
+}) {
+  return (
+    <button
+      type={type}
+      aria-label={label}
+      className={`grid flex-none cursor-pointer place-items-center rounded-full transition-[background-color,scale] duration-150 enabled:hover:bg-forest-wash enabled:active:scale-90 disabled:cursor-default disabled:opacity-50 motion-reduce:transition-none ${iconSize[size]} ${className || "text-ink-soft"}`}
       {...rest}
     />
   );

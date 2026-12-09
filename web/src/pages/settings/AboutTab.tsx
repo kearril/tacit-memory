@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, call } from "../../api/client";
 import { useStatus } from "../../api/queries";
 import { CopyDoodle, LinkDoodle, SpinnerDoodle, TickDoodle, WarningDoodle, WaveDoodle } from "../../components/doodles";
-import { PaperCard, PathText, SketchButton } from "../../components/pen";
+import { IconButton, PaperCard, PathText, SketchButton } from "../../components/pen";
 import { copy } from "../../copy";
 import { copyText } from "../../lib/clipboard";
 import { PROJECT_URL } from "../../lib/routes";
@@ -20,7 +20,7 @@ function UpdateCheck({ version }: { readonly version: string }) {
   return (
     <div aria-live="polite" className="flex min-h-10 flex-wrap items-center gap-3">
       {check.isIdle && (
-        <SketchButton variant="secondary" className="min-h-9 px-4 text-sm" onClick={() => check.mutate()}>
+        <SketchButton variant="secondary" size="sm" onClick={() => check.mutate()}>
           {text.check}
         </SketchButton>
       )}
@@ -66,9 +66,8 @@ function PathLine({ label, path }: { readonly label: string; readonly path: stri
     <li className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-paper motion-reduce:transition-none">
       <span className="w-18 flex-none text-sm text-ink-soft">{label}</span>
       <PathText path={path} className="flex-1" />
-      <button
-        type="button"
-        aria-label={{ no: text.copy(label), yes: text.copied, refused: text.copyFailed }[copied]}
+      <IconButton
+        label={{ no: text.copy(label), yes: text.copied, refused: text.copyFailed }[copied]}
         title={copied === "refused" ? text.copyFailed : undefined}
         onClick={() =>
           void copyText(path).then(
@@ -76,10 +75,10 @@ function PathLine({ label, path }: { readonly label: string; readonly path: stri
             () => setCopied("refused"),
           )
         }
-        className="grid size-8 flex-none cursor-pointer place-items-center rounded-full text-ink-muted hover:bg-forest-wash"
+        className="text-ink-muted"
       >
         {{ no: <CopyDoodle />, yes: <TickDoodle drawn size={16} />, refused: <WarningDoodle size={16} /> }[copied]}
-      </button>
+      </IconButton>
     </li>
   );
 }
@@ -89,7 +88,7 @@ export function AboutTab() {
   const status = useStatus().data;
   return (
     <div className="pen-enter mt-10 grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-7">
-      <PaperCard tape="left">
+      <PaperCard fasten="tape-left">
         <h2 className="m-0 font-serif text-[22px] font-semibold">{copy.brand}</h2>
         <p className="m-0 mt-2 mb-3 flex items-center gap-2 text-ink-soft">
           {text.version}
@@ -107,7 +106,7 @@ export function AboutTab() {
         </a>
       </PaperCard>
       {status && (
-        <PaperCard tape="right">
+        <PaperCard fasten="clip">
           <h2 className="m-0 mb-3 font-serif text-[17px] font-semibold">{text.files}</h2>
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
             <PathLine label={text.home} path={status.files.home} />

@@ -1,12 +1,20 @@
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import { useStatus } from "../../api/queries";
-import { RestartDoodle, SpinnerDoodle, WarningDoodle } from "../../components/doodles";
+import { DoneDoodle, ErrorDoodle, RestartDoodle, SpinnerDoodle, WarningDoodle } from "../../components/doodles";
 import { PaperCard, SketchButton } from "../../components/pen";
 import { copy } from "../../copy";
 import { useRestart } from "./queries";
 
 const text = copy.settings.restart;
+
+const titleLook = { plain: "", warn: "text-amber-ink", danger: "text-rust", ok: "text-forest-deep" };
+const detailLook = {
+  plain: "text-ink-muted",
+  warn: "text-amber-ink/85",
+  danger: "text-rust/85",
+  ok: "text-forest-deep/85",
+};
 
 function Notice({
   tone,
@@ -15,21 +23,19 @@ function Notice({
   detail,
   action,
 }: {
-  readonly tone: "plain" | "warn";
+  readonly tone: "plain" | "warn" | "danger" | "ok";
   readonly icon: ReactNode;
   readonly title: string;
   readonly detail: ReactNode;
   readonly action?: ReactNode;
 }) {
   return (
-    <PaperCard tone={tone} tape="right">
+    <PaperCard tone={tone} fasten="pin">
       <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-3">
         {icon}
         <div className="min-w-56 flex-1">
-          <p className={`m-0 font-medium ${tone === "warn" ? "text-amber-ink" : ""}`}>{title}</p>
-          <p
-            className={`m-0 mt-0.5 text-sm [overflow-wrap:anywhere] whitespace-pre-line ${tone === "warn" ? "text-amber-ink/85" : "text-ink-muted"}`}
-          >
+          <p className={`m-0 font-medium ${titleLook[tone]}`}>{title}</p>
+          <p className={`m-0 mt-0.5 text-sm [overflow-wrap:anywhere] whitespace-pre-line ${detailLook[tone]}`}>
             {detail}
           </p>
         </div>
@@ -48,7 +54,12 @@ export function RestartNotice() {
   const { state, busy, restart, error } = useRestart();
 
   let notice: { readonly key: string; readonly node: ReactNode } | null = null;
-  if (state.kind === "restarting") {
+  if (state.kind === "done") {
+    notice = {
+      key: "done",
+      node: <Notice tone="ok" icon={<DoneDoodle drawn size={28} />} title={text.done} detail={text.doneWhy} />,
+    };
+  } else if (state.kind === "restarting") {
     notice = {
       key: "restarting",
       node: (
@@ -60,7 +71,7 @@ export function RestartNotice() {
       key: "late",
       node: (
         <Notice
-          tone="warn"
+          tone="danger"
           icon={<WarningDoodle size={28} />}
           title={text.late}
           detail={error ? text.refused(error.message) : text.lateWhy}
@@ -77,8 +88,8 @@ export function RestartNotice() {
       key: "failed",
       node: (
         <Notice
-          tone="warn"
-          icon={<WarningDoodle size={28} />}
+          tone="danger"
+          icon={<ErrorDoodle size={28} />}
           title={text.failed}
           detail={error ? text.refused(error.message) : copy.settings.serviceSaid(status.restartProblem)}
           action={

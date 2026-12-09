@@ -4,8 +4,9 @@ import { ApiError } from "../../api/client";
 import { useStatus } from "../../api/queries";
 import { useDocumentTitle } from "../../app/use-document-title";
 import { FloatingNote } from "../../components/controls";
+import { Dialog } from "../../components/dialog";
 import { PencilDoodle, WarningDoodle } from "../../components/doodles";
-import { SketchButton } from "../../components/pen";
+import { SketchButton, TextButton } from "../../components/pen";
 import { copy } from "../../copy";
 import { paths } from "../../lib/routes";
 import { AboutTab } from "./AboutTab";
@@ -94,48 +95,27 @@ function SaveNote({
   problems,
   refusal,
   saving,
-  blocked,
   onSave,
   onDiscard,
   onReload,
-  onStay,
-  onLeave,
 }: {
   readonly count: number;
   readonly problems: boolean;
   readonly refusal: Refusal;
   readonly saving: boolean;
-  readonly blocked: boolean;
   readonly onSave: () => void;
   readonly onDiscard: () => void;
   readonly onReload: () => void;
-  readonly onStay: () => void;
-  readonly onLeave: () => void;
 }) {
   const t = text.save;
-  const small = "min-h-9 px-3.5 text-sm";
-  if (blocked) {
-    return (
-      <>
-        <WarningDoodle className="pen-sway text-amber" />
-        <span className="flex-1 text-[15px]">{t.leave(count)}</span>
-        <SketchButton variant="secondary" className={small} onClick={onLeave}>
-          {t.leaveAnyway}
-        </SketchButton>
-        <SketchButton className={small} onClick={onStay}>
-          {t.stay}
-        </SketchButton>
-      </>
-    );
-  }
   return (
     <>
       <PencilDoodle className="pen-sway text-amber" />
       <span className="flex-1 text-[15px]">{t.changes(count)}</span>
-      <SketchButton variant="secondary" className={small} onClick={onDiscard}>
+      <SketchButton variant="secondary" size="sm" onClick={onDiscard}>
         {t.discard}
       </SketchButton>
-      <SketchButton className={small} disabled={problems || saving} onClick={onSave}>
+      <SketchButton size="sm" disabled={problems || saving} onClick={onSave}>
         {saving ? t.saving : t.save}
       </SketchButton>
       {(problems || refusal.changedElsewhere || refusal.other.length > 0) && (
@@ -144,9 +124,7 @@ function SaveNote({
           {refusal.changedElsewhere && (
             <p className="m-0 flex flex-wrap items-center gap-x-3">
               {t.changedElsewhere}
-              <button type="button" onClick={onReload} className="cursor-pointer text-forest underline">
-                {t.reload}
-              </button>
+              <TextButton onClick={onReload}>{t.reload}</TextButton>
             </p>
           )}
           {refusal.other.map((line) => (
@@ -221,17 +199,32 @@ function Configure({
           problems={Object.keys(found).length > 0}
           refusal={refusal}
           saving={save.isPending}
-          blocked={blocker.state === "blocked"}
           onSave={submit}
           onDiscard={discard}
           onReload={() => {
             setRefusal(noRefusal);
             onReload();
           }}
-          onStay={() => blocker.reset?.()}
-          onLeave={() => blocker.proceed?.()}
         />
       </FloatingNote>
+      <Dialog
+        open={blocker.state === "blocked"}
+        title={text.save.leaveTitle}
+        icon={<WarningDoodle className="text-amber" />}
+        onDismiss={() => blocker.reset?.()}
+        actions={
+          <>
+            <SketchButton variant="danger" size="sm" onClick={() => blocker.proceed?.()}>
+              {text.save.leaveAnyway}
+            </SketchButton>
+            <SketchButton size="sm" data-autofocus onClick={() => blocker.reset?.()}>
+              {text.save.stay}
+            </SketchButton>
+          </>
+        }
+      >
+        {text.save.leave(count)}
+      </Dialog>
     </>
   );
 }

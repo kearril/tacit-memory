@@ -92,19 +92,21 @@ export function Segmented<T extends string>({
   );
 }
 
-/** A slider with words at both ends, for a value between 0 and 1. */
+/** A slider with words at both ends, for a value between 0 and 1; `mark` pencils in one value under it, such as the default. */
 export function Slider({
   value,
   onChange,
   label,
   low,
   high,
+  mark,
 }: {
   readonly value: number;
   readonly onChange: (value: number) => void;
   readonly label: string;
   readonly low: string;
   readonly high: string;
+  readonly mark?: { readonly value: number; readonly label: string };
 }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -119,6 +121,17 @@ export function Slider({
         onChange={(event) => onChange(Number(event.currentTarget.value))}
         className="w-full cursor-pointer accent-forest"
       />
+      {mark && (
+        // The thumb's centre runs from half a thumb in at one end to half a thumb in at the other: 16px wide.
+        <span
+          aria-hidden="true"
+          style={{ left: `calc(8px + ${mark.value} * (100% - 16px))` }}
+          className="relative -mt-1 flex w-fit -translate-x-1/2 flex-col items-center text-[11px] leading-none text-ink-muted"
+        >
+          <span className="h-1.5 w-px bg-ink-muted" />
+          <span className="mt-0.5">{mark.label}</span>
+        </span>
+      )}
       <div aria-hidden="true" className="flex justify-between text-[13px] text-ink-muted">
         <span>{low}</span>
         <span>{high}</span>

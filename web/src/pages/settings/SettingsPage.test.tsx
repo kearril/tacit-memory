@@ -119,7 +119,8 @@ test("a restart is followed until the service is back", async () => {
   expect(service.sentTo("POST", "/api/restart")).toHaveLength(1);
 
   service.status = { ...service.status, restartNeeded: false };
-  await waitFor(() => expect(screen.queryByText(text.restart.restarting)).toBeNull(), { timeout: 3000 });
+  expect(await screen.findByText(text.restart.done, {}, { timeout: 3000 })).toBeTruthy();
+  expect(screen.queryByText(text.restart.restarting)).toBeNull();
   expect(screen.queryByText(text.restart.pending)).toBeNull();
 });
 
@@ -493,18 +494,54 @@ test("a tip shows while its mark is focused and goes on Escape", async () => {
   expect(tip.matches(":popover-open")).toBe(false);
 });
 
-test("leaving the settings with unsaved changes asks first", async () => {
+test("leaving the settings with unsaved changes asks first, in a dialog that stays by default", async () => {
   fakeService();
   const router = open();
   await loaded();
   await userEvent.type(screen.getByRole("textbox", { name: text.host.description }), "x");
 
   void router.navigate("/");
-  expect(await screen.findByText(text.save.leave(1))).toBeTruthy();
-  await userEvent.click(screen.getByRole("button", { name: text.save.stay }));
+  const dialog = await screen.findByRole("dialog", { name: text.save.leaveTitle });
+  expect(within(dialog).getByText(text.save.leave(1))).toBeTruthy();
+  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: text.save.stay }));
+  await userEvent.click(within(dialog).getByRole("button", { name: text.save.stay }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(router.state.location.pathname).toBe("/settings");
+
+  // Escape closes the dialog the way staying does.
+  void router.navigate("/");
+  ((await screen.findByRole("dialog", { name: text.save.leaveTitle })) as HTMLDialogElement).close();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(router.state.location.pathname).toBe("/settings");
 
   void router.navigate("/");
-  await userEvent.click(await screen.findByRole("button", { name: text.save.leaveAnyway }));
+  const again = await screen.findByRole("dialog", { name: text.save.leaveTitle });
+  await userEvent.click(within(again).getByRole("button", { name: text.save.leaveAnyway }));
   expect(await screen.findByText("home")).toBeTruthy();
+});
+
+test("the decision model's examples follow the protocol, and Cloudflare asks to check the threshold", async () => {
+  fakeService();
+  open();
+  await loaded();
+  const card = screen.getByRole("heading", { name: text.models.roles.decision }).closest("section")!;
+  const url = within(card).getByRole("textbox", { name: text.models.url });
+  const model = within(card).getByRole("textbox", { name: text.models.model });
+  expect(url.getAttribute("placeholder")).toBe(text.models.urlHint.generic);
+  expect(model.getAttribute("placeholder")).toBe(text.models.modelHint.generic);
+  expect(within(card).queryByText(text.models.thresholdCheck)).toBeNull();
+
+  await userEvent.click(within(card).getByRole("radio", { name: text.models.providers.cloudflare }));
+  expect(url.getAttribute("placeholder")).toBe(text.models.urlHint.cloudflare);
+  expect(model.getAttribute("placeholder")).toBe(text.models.modelHint.cloudflare);
+  expect(within(card).getByText(text.models.thresholdCheck)).toBeTruthy();
+});
+
+test("the abstain threshold says where its default comes from and marks it on the slider", async () => {
+  fakeService();
+  open();
+  await loaded();
+  await userEvent.click(screen.getByRole("button", { name: text.advanced.heading }));
+  expect(await screen.findByText(text.advanced.abstainCalibrated("0.80"))).toBeTruthy();
+  expect(screen.getByText(text.advanced.abstainDefault)).toBeTruthy();
 });

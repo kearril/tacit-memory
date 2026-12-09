@@ -4,6 +4,7 @@ import { fieldLook } from "../../components/field-look";
 import {
   BinDoodle,
   DoneDoodle,
+  InfoDoodle,
   KeyDoodle,
   LockDoodle,
   MissingDoodle,
@@ -12,7 +13,7 @@ import {
   TickDoodle,
   WarningDoodle,
 } from "../../components/doodles";
-import { PaperCard, SketchButton } from "../../components/pen";
+import { PaperCard, SketchButton, TextButton } from "../../components/pen";
 import { Bubble, MoreMenu, Tip } from "../../components/popover";
 import { copy } from "../../copy";
 import type { components } from "../../api/schema";
@@ -73,9 +74,7 @@ function KeyField({
           <KeyDoodle />
           {text.keyCleared}
         </span>
-        <button type="button" onClick={keep} className="cursor-pointer text-sm text-forest underline">
-          {text.undo}
-        </button>
+        <TextButton onClick={keep}>{text.undo}</TextButton>
       </>
     );
   } else if (saved.source === "configFile") {
@@ -115,28 +114,24 @@ function KeyField({
                 className={fieldLook(false)}
               />
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
+                <TextButton
+                  tone="danger"
                   onClick={() => {
                     onChange({ ...form, key: { kind: "clear" } });
                     close();
                   }}
-                  className="mr-auto cursor-pointer text-sm text-rust"
+                  className="mr-auto"
                 >
                   {text.clearKey}
-                </button>
-                <SketchButton type="submit" className="min-h-9 px-4 text-sm">
+                </TextButton>
+                <SketchButton type="submit" size="sm">
                   {text.done}
                 </SketchButton>
               </div>
             </form>
           )}
         </Bubble>
-        {form.key.kind === "replace" && (
-          <button type="button" onClick={keep} className="cursor-pointer text-sm text-forest underline">
-            {text.undo}
-          </button>
-        )}
+        {form.key.kind === "replace" && <TextButton onClick={keep}>{text.undo}</TextButton>}
       </>
     );
   } else {
@@ -220,9 +215,10 @@ function useModelTest(role: ModelRole, form: ModelForm, ready: boolean) {
       <div className="flex min-h-10 flex-wrap items-center gap-3">
         <SketchButton
           variant="secondary"
+          size="sm"
           disabled={!canTest}
           onClick={test}
-          className="flex min-h-9 items-center gap-2 px-3.5 text-sm"
+          className="flex items-center gap-2"
         >
           <PulseDoodle className="text-forest" />
           {text.test}
@@ -254,9 +250,10 @@ export function ModelCard({
   const modelProblem = problemAt(problems, `${role}.model`);
   const filled = form.url.trim() !== "" && form.model.trim() !== "";
   const { test, canTest, line } = useModelTest(role, form, filled && !urlProblem && !modelProblem);
+  const protocol = role === "embedding" ? "embedding" : form.provider;
 
   return (
-    <PaperCard tone={configured ? "plain" : "warn"} tape={role === "embedding" ? "left" : "right"}>
+    <PaperCard tone={configured ? "plain" : "warn"} fasten={role === "embedding" ? "tape-left" : "tape-right"}>
       <div className="flex items-center gap-2.5">
         <Tip text={configured ? text.configured : text.notConfigured}>
           {configured ? <DoneDoodle /> : <MissingDoodle className="pen-sway text-amber" />}
@@ -295,10 +292,16 @@ export function ModelCard({
             onChange={(provider) => onChange({ ...form, provider })}
           />
         )}
+        {protocol === "cloudflare" && (
+          <p className="pen-enter m-0 flex items-start gap-2 text-[13px] text-amber-ink">
+            <InfoDoodle size={16} className="mt-0.5 flex-none text-amber" />
+            {text.thresholdCheck}
+          </p>
+        )}
         <TextField
           label={text.url}
           value={form.url}
-          placeholder={text.urlHint[role]}
+          placeholder={text.urlHint[protocol]}
           inputMode="url"
           spellCheck={false}
           problem={urlProblem}
@@ -307,7 +310,7 @@ export function ModelCard({
         <TextField
           label={text.model}
           value={form.model}
-          placeholder={text.modelHint[role]}
+          placeholder={text.modelHint[protocol]}
           spellCheck={false}
           problem={modelProblem}
           onChange={(event) => onChange({ ...form, model: event.currentTarget.value })}

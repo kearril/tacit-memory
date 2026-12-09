@@ -81,11 +81,14 @@ export function useWarnings() {
   });
 }
 
-export type RestartState = { readonly kind: "idle" } | { readonly kind: "restarting" | "late"; readonly since: number };
+export type RestartState =
+  { readonly kind: "idle" | "done" } | { readonly kind: "restarting" | "late"; readonly since: number };
 
 /** How long a restart may take before the page says the service has not come back. */
 const RESTART_LIMIT_MS = 60_000;
 const RESTART_POLL_MS = 600;
+/** How long the word that a restart went through stays up. */
+const RESTART_DONE_MS = 4000;
 
 /**
  * Restarts the service and watches it come back: done when the status no longer waits for a restart, failed when it
@@ -96,7 +99,15 @@ const RESTART_POLL_MS = 600;
 export function useRestart() {
   const queries = useQueryClient();
   const [state, setState] = useState<RestartState>({ kind: "idle" });
-  const since = state.kind === "idle" ? null : state.since;
+  const since = state.kind === "restarting" || state.kind === "late" ? state.since : null;
+
+  useEffect(() => {
+    if (state.kind !== "done") {
+      return;
+    }
+    const timer = setTimeout(() => setState({ kind: "idle" }), RESTART_DONE_MS);
+    return () => clearTimeout(timer);
+  }, [state.kind]);
 
   useEffect(() => {
     if (since === null) {
@@ -111,7 +122,7 @@ export function useRestart() {
           queries.setQueryData(["status"], status);
           await queries.invalidateQueries();
           if (!stopped) {
-            setState({ kind: "idle" });
+            setState({ kind: status.restartProblem === null ? "done" : "idle" });
           }
           return;
         }

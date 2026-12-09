@@ -112,7 +112,7 @@ export function StatusCard({ status, latest }: { readonly status: TacitStatus; r
   const problem = problemOf(status);
   const tone = problem ? "warn" : "plain";
   return (
-    <PaperCard tone={tone}>
+    <PaperCard tone={tone} fasten={problem ? "pin" : "tape"}>
       <CardHeading tone={tone}>{problem ? problemTitle(problem) : text.healthy}</CardHeading>
       {problem && <ProblemDetail problem={problem} />}
       <StatusLines status={status} latest={latest} />
@@ -144,7 +144,7 @@ export function StatusLine({ status, latest }: { readonly status: TacitStatus; r
 
 export function ActiveCard({ workstreams }: { readonly workstreams: readonly WorkstreamItem[] }) {
   return (
-    <PaperCard tape="left">
+    <PaperCard fasten="tape-left">
       <CardHeading>{copy.active.heading}</CardHeading>
       {workstreams.length === 0 ? (
         <p className="m-0 text-[15px] text-ink-muted">{copy.active.none}</p>
@@ -194,7 +194,7 @@ export function ClientsCard({
   readonly now: Date;
 }) {
   return (
-    <PaperCard tape="right">
+    <PaperCard fasten="tape-right">
       <CardHeading>{copy.clients.heading}</CardHeading>
       {clients.length === 0 ? (
         <p className="m-0 text-[15px] text-ink-muted">{copy.clients.none}</p>

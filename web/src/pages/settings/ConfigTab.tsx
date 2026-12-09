@@ -7,13 +7,14 @@ import {
   ChevronDoodle,
   ClockDoodle,
   CrossDoodle,
+  InfoDoodle,
   LockDoodle,
   PullDoodle,
   ArchiveDoodle,
   ScreenDoodle,
   WaveDoodle,
 } from "../../components/doodles";
-import { PaperCard, PathText } from "../../components/pen";
+import { IconButton, PaperCard, PathText, TextButton } from "../../components/pen";
 import { Tip } from "../../components/popover";
 import { copy } from "../../copy";
 import { ClientsSection } from "./ClientsSection";
@@ -39,13 +40,9 @@ function ResetLink({
   readonly onReset: () => void;
 }) {
   return shown ? (
-    <button
-      type="button"
-      onClick={onReset}
-      className="pen-enter cursor-pointer border-b border-dashed border-forest-mist text-[13px] text-forest"
-    >
+    <TextButton onClick={onReset} className="pen-enter text-[13px]">
       {text.resetTo(value)}
-    </button>
+    </TextButton>
   ) : null;
 }
 
@@ -153,14 +150,14 @@ function HostsField({
               className="flex items-center gap-1 rounded-sketch border-pen border-pencil bg-sheet py-0.5 pr-1 pl-3 text-sm text-ink"
             >
               {host}
-              <button
-                type="button"
-                aria-label={text.host.removeHost(host)}
+              <IconButton
+                size="sm"
+                label={text.host.removeHost(host)}
                 onClick={() => onChange(hosts.filter((item) => item !== host))}
-                className="grid size-6 cursor-pointer place-items-center rounded-full text-ink-muted hover:bg-forest-wash"
+                className="text-ink-muted"
               >
                 <CrossDoodle size={10} />
-              </button>
+              </IconButton>
             </motion.li>
           ))}
         </AnimatePresence>
@@ -210,7 +207,7 @@ function HostSection({
   return (
     <section aria-labelledby="settings-host">
       <SectionHeading id="settings-host">{text.host.heading}</SectionHeading>
-      <PaperCard tape="left">
+      <PaperCard fasten="tape-left">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-x-9 gap-y-5">
           <Fixed label={text.host.machine} icon={<ScreenDoodle className="flex-none text-forest" />}>
             {document.machineName.value}
@@ -334,7 +331,7 @@ function CaptureSection(props: {
   return (
     <section aria-labelledby="settings-capture">
       <SectionHeading id="settings-capture">{t.heading}</SectionHeading>
-      <PaperCard tape="right" className="py-2!">
+      <PaperCard fasten="tape-right" className="py-2!">
         <MinutesRow {...props} field="scanMinutes" switchable label={t.scan} icon={<ArchiveDoodle />} />
         <MinutesRow
           {...props}
@@ -435,8 +432,13 @@ function AdvancedSection({
                     label={t.abstain}
                     low={t.abstainLow}
                     high={t.abstainHigh}
+                    mark={{ value: abstainDefault, label: t.abstainDefault }}
                     onChange={(abstainThreshold) => onChange({ ...form, abstainThreshold })}
                   />
+                  <p className="m-0 flex items-start gap-2 text-[13px] text-ink-muted">
+                    <InfoDoodle size={16} className="mt-0.5 flex-none text-pencil" />
+                    {t.abstainCalibrated(abstainDefault.toFixed(2))}
+                  </p>
                 </div>
               </div>
             </PaperCard>
