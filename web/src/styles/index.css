@@ -33,9 +33,11 @@
   --color-brand-omp-middle: #8d5cf0;
   --color-brand-omp-end: #2fcfe0;
 
-  --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
-  --font-serif: "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --font-sans:
+    "IBM Plex Sans", "LXGW WenKai Screen", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-serif: "Newsreader", "Noto Serif SC", "Songti SC", "SimSun", serif;
   --font-hand: "Long Cang", "Kaiti SC", "KaiTi", cursive;
+  --font-mono: "IBM Plex Mono", "LXGW WenKai Screen", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   /* The uneven corners of a hand-drawn box. */
   --radius-sketch: 255px 15px 225px 15px / 15px 225px 15px 255px;

@@ -1,6 +1,6 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import license from "rollup-plugin-license";
 import type { Plugin } from "vite";
@@ -20,7 +20,15 @@ const devHosts = (process.env.TACIT_DEV_HOSTS ?? "")
 
 // Packages that reach the build through a CSS @import, which the license plugin does not see: the font files, and the
 // base styles Tailwind writes into the stylesheet.
-const CSS_PACKAGES = ["@fontsource/noto-serif-sc", "@fontsource/long-cang", "tailwindcss"];
+const CSS_PACKAGES = [
+  "@fontsource/ibm-plex-sans",
+  "@fontsource/ibm-plex-mono",
+  "@fontsource/newsreader",
+  "lxgw-wenkai-screen-webfont",
+  "@fontsource/noto-serif-sc",
+  "@fontsource/long-cang",
+  "tailwindcss",
+];
 
 function cssPackage(name: string) {
   const folder = fileURLToPath(new URL(`./node_modules/${name}/`, import.meta.url));
@@ -29,12 +37,17 @@ function cssPackage(name: string) {
     license: string;
     homepage?: string;
   };
+  const oflPath = `${folder}OFL.txt`;
+  const hasOfl = existsSync(oflPath);
+  const licenseText = hasOfl
+    ? `${readFileSync(`${folder}LICENSE`, "utf-8")}\n\n---\n\n${readFileSync(oflPath, "utf-8")}`
+    : readFileSync(`${folder}LICENSE`, "utf-8");
   return {
     name,
     version: manifest.version,
-    license: manifest.license,
+    license: hasOfl && manifest.license !== "OFL-1.1" ? `${manifest.license} AND OFL-1.1` : manifest.license,
     homepage: manifest.homepage ?? null,
-    licenseText: readFileSync(`${folder}LICENSE`, "utf-8"),
+    licenseText,
     noticeText: null,
   };
 }

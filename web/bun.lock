@@ -5,10 +5,14 @@
     "": {
       "name": "tacit-memory-web",
       "dependencies": {
+        "@fontsource/ibm-plex-mono": "^5.3.2",
+        "@fontsource/ibm-plex-sans": "^5.3.1",
         "@fontsource/long-cang": "5.3.1",
+        "@fontsource/newsreader": "^5.3.1",
         "@fontsource/noto-serif-sc": "5.3.2",
         "@lobehub/icons-static-svg": "1.107.0",
         "@tanstack/react-query": "5.108.5",
+        "lxgw-wenkai-screen-webfont": "^1.7.0",
         "motion": "15.0.2",
         "openapi-fetch": "0.17.0",
         "react": "19.3.1",
@@ -103,7 +107,13 @@
 
     "@exodus/bytes": ["@exodus/bytes@1.16.0", "", { "peerDependencies": { "@noble/hashes": "^1.8.0 || ^2.0.0" }, "optionalPeers": ["@noble/hashes"] }, "sha512-IcpW84uEn3N7ETtNZMlxKhfl6Pec8rUNGOTBtWbK1FKhJxIFAptZyVrvVRVBimAJxJCgc3PxepxkdWWG4DVzfA=="],
 
+    "@fontsource/ibm-plex-mono": ["@fontsource/ibm-plex-mono@5.3.2", "", {}, "sha512-FTiS2Eikv25AeMo5qslJhEAV4VWzREQE37VzgXCd3ekccNCGaegEhJdj+rPTvAIxNbshImF1GzOcLFQR9d6T/w=="],
+
+    "@fontsource/ibm-plex-sans": ["@fontsource/ibm-plex-sans@5.3.1", "", {}, "sha512-hoPG0UApEs3Ih291ylTaf0nRsX8XJOC6xixDJrjyycEUtsNaEG7u4d2YSljBtxfeMtyBJYITGZXq2ssa1J4nQA=="],
+
     "@fontsource/long-cang": ["@fontsource/long-cang@5.3.1", "", {}, "sha512-b25H6IY3DH9fG8LDHQ8jxRqyXKOk3EoN4x8/86JbtqjMpWtlUHwPxDDn3sMRI8sTUBBmi8li1gfC17lmVCRHVw=="],
+
+    "@fontsource/newsreader": ["@fontsource/newsreader@5.3.1", "", {}, "sha512-J5p6/1kMOBRwz09Jg+7S2TI3nIe/zYrIIW9ZK1LA4Xm2onRR2vd5BYMoisQ3/jeu/i9bzbTuf6i8b6BJCrdRdw=="],
 
     "@fontsource/noto-serif-sc": ["@fontsource/noto-serif-sc@5.3.2", "", {}, "sha512-GuZLZldJB/EcFzseWfESEhXlEFzYAArysSylwrrzYSQHnNLSsiSrydyoLRo2FrBJq8VI/BaGZa8TyQzrxVkDwA=="],
 
@@ -582,6 +592,8 @@
     "longest-streak": ["longest-streak@3.1.0", "", {}, "sha512-9Ri+o0JYgehTaVBBDoMqIl8GXtbWg711O3srftcHhZ0dqnETqLaoIK0x17fUw9rFSlK/0NlsKe0Ahhyl5pXE2g=="],
 
     "lru-cache": ["lru-cache@11.5.4", "", {}, "sha512-B8nJCTi8JuSaDBg0tBdnImV6j5O2CXaqKfdj24ZTCFbyivN8KZ2Z+RL3aHjwJAfLutD9cNnObG4SIgW4gMufiw=="],
+
+    "lxgw-wenkai-screen-webfont": ["lxgw-wenkai-screen-webfont@1.7.0", "", {}, "sha512-xvfF4V26Mb335xKg3uxljz+V2nq4F5ek0ku9pmyKgT0Dzo/d2rHi7WpnqgvM9mlXAcAKOrxrcDmUZiIs/ZQ9bQ=="],
 
     "lz-string": ["lz-string@1.5.0", "", { "bin": { "lz-string": "bin/bin.js" } }, "sha512-h5bgJWpxJNswbU7qCrV0tIKQCaS3blPDrqKWx+QxzuzL1zGUzij9XCWLrSLsJPu5t+eWA/ycetzYAO5IOMcWAQ=="],
 

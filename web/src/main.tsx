@@ -5,8 +5,13 @@ import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router/dom";
 import { worthRetrying } from "./api/client";
 import { router } from "./app/router";
-// Headings and the few handwritten lines. Both packages split the Chinese glyphs into unicode-range slices, so a page
-// downloads only the slices its text uses. Body text uses the system's own Chinese sans-serif.
+// Self-hosted fonts: Latin subsets for UI sans, headings serif and monospace, plus unicode-range sliced Chinese
+// typefaces (LXGW WenKai GB Screen for warm body prose, Noto Serif SC for headings, Long Cang for handwritten notes).
+import "@fontsource/ibm-plex-sans/latin-400.css";
+import "@fontsource/ibm-plex-sans/latin-500.css";
+import "@fontsource/ibm-plex-mono/latin-400.css";
+import "@fontsource/newsreader/latin-600.css";
+import "lxgw-wenkai-screen-webfont/lxgwwenkaigbscreen.css";
 import "@fontsource/noto-serif-sc/600.css";
 import "@fontsource/long-cang/400.css";
 import "./styles/index.css";
