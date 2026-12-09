@@ -31,6 +31,10 @@ export const zh = {
     dateLine: (date: Date) => `${date.getFullYear()} 年 ${monthDay(date)} · ${weekday.format(date)}`,
     heading: (sessions: number) => `今天，你和 agent 聊了 ${sessions} 次`,
     pastHeading: (sessions: number) => `这天，你和 agent 聊了 ${sessions} 次`,
+    headingWrites: (writes: number) => `今天，已经记下了 ${writes} 件事`,
+    pastHeadingWrites: (writes: number) => `这天，记下了 ${writes} 件事`,
+    headingWaiting: (waiting: number) => `有 ${waiting} 条规则在等你点头`,
+    headingAllReviewed: "待确认的规则都处理完了",
     quietHeading: "这天很安静",
     quietTodayHeading: "今天还很安静",
     quiet: "这天没有聊天，休息也很好。",
@@ -47,29 +51,56 @@ export const zh = {
       rules: (count: number) => `${count} 条规则`,
       waitingTail: "在等你点头。",
       allReviewed: "待确认的规则都处理完了。",
-      earlier: (count: number) => `另外还有 ${count} 条更早的规则在等你。`,
       nothingWritten: "没有记下新东西。",
       showAll: "看全部",
       period: "，",
       join: "、",
     },
 
-    kinds: { ask: "想让你确认", reviewed: "你确认过了", note: "记下了", chat: "对话" },
     periods: { night: "凌晨", morning: "上午", afternoon: "下午", evening: "晚上" },
     clock: (at: Date) => clock.format(at),
+
+    ribbon: {
+      label: "全天时间分布",
+      allDay: "看全天",
+      legend: { chat: "对话", note: "记下", ask: "待确认" },
+      periodLabel: (period: string, count: number) =>
+        count === 0 ? `${period}，没有记录` : `${period}，${count} 条记录`,
+      filteredEmpty: "这个筛选下没有记录。",
+    },
+
+    board: {
+      heading: "等你拍板",
+      done: "都处理完了",
+      pendingCount: (count: number) => `${count} 条待确认`,
+      earlierYesterday: "昨天",
+      earlierDaysAgo: (days: number) => `${days} 天前`,
+      earlierOn: (date: Date) => monthDay(date),
+    },
+
+    chapter: {
+      writesCount: (count: number) => `${count} 笔记录`,
+      sessionsCount: (count: number) => `${count} 次对话`,
+      foldedWrites: (count: number) => `${count} 笔`,
+      categories: { workstream: "主线", page: "细节页", rule: "画像规则", other: "记忆" },
+      opShort: {
+        "page-new": "新建页面",
+        "page-update": "更新了页面",
+        "page-supersede": "替代了旧页面",
+        "ws-set": "改写了正文",
+        "ws-log": "记了一笔",
+        "ws-status": "变更了状态",
+        "rule-add": "当场同意，直接写进了画像",
+      } as Record<string, string | undefined>,
+      statusChanged: (label: string) => `状态变为 ${label}`,
+      statusLabels: { active: "进行中", paused: "已暂停", done: "已完成" } as Record<string, string | undefined>,
+      moreSessions: (count: number) => `展开其余 ${count} 次对话`,
+      lessSessions: "收起对话",
+    },
 
     chatTitle: (machine: string, count: number) => `在 ${machine} 上聊了 ${count} 次`,
     clientCount: (client: string, count: number) => `${client} ${count} 次`,
 
-    writes: {
-      "page-new": (target: string) => `新页面 ${target}`,
-      "page-update": (target: string) => `更新了页面 ${target}`,
-      "page-supersede": (target: string) => `新页面 ${target} 替代了旧页面`,
-      "ws-set": (target: string) => `改写了主线 ${target}`,
-      "ws-log": (target: string) => `主线 ${target} 记了一笔`,
-      "ws-status": (target: string) => `更新了主线 ${target} 的状态`,
-      "rule-add": () => "你当场同意，直接写进了画像",
-    } as Record<string, ((target: string) => string) | undefined>,
     writeTitle: {
       "rule-add": "一条新的画像规则",
     } as Record<string, string | undefined>,

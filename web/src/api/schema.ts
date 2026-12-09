@@ -2657,6 +2657,7 @@ export interface components {
             sessions: components["schemas"]["DaySession"][];
             writes: components["schemas"]["DayWrite"][];
             candidates: components["schemas"]["DayCandidate"][];
+            earlierCandidates: components["schemas"]["DayCandidate"][];
         };
         ActivityDays: {
             /** Format: date */
@@ -2747,6 +2748,7 @@ export interface components {
             kind: string;
             target: null | string;
             title: null | string;
+            excerpt: null | string;
         };
         DomainItem: {
             domain: string;

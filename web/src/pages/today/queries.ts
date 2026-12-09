@@ -25,11 +25,6 @@ export function useHistory(today: string) {
   });
 }
 
-/** Every candidate still waiting, whichever day it was added on. */
-export function useWaiting() {
-  return useQuery({ queryKey: ["candidates"], queryFn: () => call(api.GET("/api/candidates")) });
-}
-
 export function useActiveWorkstreams() {
   return useQuery({
     queryKey: ["workstreams", "active"],

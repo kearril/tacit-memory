@@ -1,29 +1,37 @@
 import { describe, expect, it } from "vitest";
 import {
   type ActivityDay,
+  buildChapters,
   dateKey,
   dateOf,
+  dayMarks,
   daysBetween,
   type DaySession,
-  groupChats,
+  headingKind,
   isNewer,
   periodOf,
   problemOf,
+  relativeAge,
   shadeOf,
   shiftKey,
   summarize,
   type TacitStatus,
-  timeline,
 } from "./today";
 
 // Local times, so the tests hold in any time zone they run in.
-const at = (hour: number, minute = 0) => new Date(2026, 11, 7, hour, minute).toISOString();
+const at = (hour: number, minute = 0, day = 7) => new Date(2026, 11, day, hour, minute).toISOString();
 
-function session(started: string, machine = "workstation", client = "claude"): DaySession {
-  return { id: `${machine}/${client}/2026-12/${started}`, machine, client, started, first: "Hello." };
+function session(started: string, machine = "workstation", client = "claude", first = "Hello."): DaySession {
+  return { id: `${machine}/${client}/2026-12/${started}`, machine, client, started, first };
 }
 
-const empty: ActivityDay = { date: "2026-12-07", sessions: [], writes: [], candidates: [] };
+const empty: ActivityDay = {
+  date: "2026-12-07",
+  sessions: [],
+  writes: [],
+  candidates: [],
+  earlierCandidates: [],
+};
 
 describe("dates", () => {
   it("keys a moment by its local day", () => {
@@ -57,54 +65,128 @@ describe("periodOf", () => {
   });
 });
 
-describe("groupChats", () => {
-  it("merges sessions by part of the day and machine, counting each client", () => {
-    const groups = groupChats([
-      session(at(19, 30), "workstation", "omp"),
-      session(at(21, 12)),
-      session(at(20, 5)),
-      session(at(20, 0), "dev-box"),
-      session(at(9, 15)),
-    ]);
-
-    expect(groups.map((group) => [group.period, group.machine, group.sessions.length])).toEqual([
-      ["evening", "workstation", 3],
-      ["evening", "dev-box", 1],
-      ["morning", "workstation", 1],
-    ]);
-    expect(groups[0]!.clients).toEqual([
-      { client: "claude", count: 2 },
-      { client: "omp", count: 1 },
-    ]);
-    expect(groups[0]!.sessions[0]!.started).toBe(at(21, 12));
+describe("relativeAge", () => {
+  it("classifies today, yesterday, days ago and older dates", () => {
+    expect(relativeAge(at(9, 0, 7), "2026-12-07").kind).toBe("today");
+    expect(relativeAge(at(22, 0, 6), "2026-12-07").kind).toBe("yesterday");
+    expect(relativeAge(at(10, 0, 4), "2026-12-07")).toMatchObject({ kind: "daysAgo", days: 3 });
+    expect(relativeAge(at(10, 0, 1), "2026-12-10")).toMatchObject({ kind: "date", days: 9 });
   });
 });
 
-describe("timeline", () => {
-  const day: ActivityDay = {
-    ...empty,
-    sessions: [session(at(9, 15))],
-    writes: [{ at: at(18, 5), kind: "page-new", target: "web-v2", title: "Web rebuild" }],
-  };
-  const candidates = [
-    {
-      number: 1,
-      section: "Must",
-      domain: null,
-      trigger: null,
-      tags: null,
-      text: "Rehearse on staging.",
-      added: at(21, 40),
-    },
-  ];
+describe("headingKind", () => {
+  it("leads with sessions, then writes, then waiting rules, then quiet", () => {
+    expect(headingKind(3, 2, 1)).toBe("sessions");
+    expect(headingKind(0, 4, 1)).toBe("writes");
+    expect(headingKind(0, 0, 2)).toBe("waiting");
+    expect(headingKind(0, 0, 0)).toBe("quiet");
+  });
+});
 
-  it("lists every kind of event newest first", () => {
-    expect(timeline(day, candidates).map((entry) => entry.kind)).toEqual(["ask", "note", "chat"]);
+describe("dayMarks", () => {
+  it("projects sessions, writes and today's candidates onto the 24-hour horizon in order", () => {
+    const day: ActivityDay = {
+      ...empty,
+      sessions: [session(at(0, 0))],
+      writes: [{ at: at(12, 0), kind: "page-new", target: "web-v2", title: "Web rebuild", excerpt: "New layout." }],
+    };
+    const marks = dayMarks(day, [
+      {
+        number: 1,
+        section: "Must",
+        domain: null,
+        trigger: null,
+        tags: null,
+        text: "Rehearse on staging.",
+        added: at(23, 59),
+      },
+    ]);
+
+    expect(marks.map((mark) => mark.kind)).toEqual(["chat", "note", "ask"]);
+    expect(marks[0]?.position).toBeGreaterThanOrEqual(1);
+    expect(marks[1]?.position).toBeCloseTo(50, 0);
+    expect(marks[2]?.position).toBeLessThanOrEqual(99);
+  });
+});
+
+describe("buildChapters", () => {
+  const busyDay: ActivityDay = {
+    ...empty,
+    sessions: [
+      session(at(1, 55), "workstation", "claude", "First late-night chat"),
+      session(at(2, 18), "workstation", "omp", "Second late-night chat"),
+      session(at(14, 10), "dev-box", "claude", "Afternoon debug"),
+    ],
+    writes: [
+      {
+        at: at(1, 58),
+        kind: "ws-set",
+        target: "my-app",
+        title: null,
+        excerpt: "Updated architecture state.",
+      },
+      {
+        at: at(2, 21),
+        kind: "ws-log",
+        target: "my-app",
+        title: null,
+        excerpt: "Finished migration dry run.",
+      },
+      {
+        at: at(2, 5),
+        kind: "rule-add",
+        target: null,
+        title: null,
+        excerpt: "Keep commit messages concise.",
+      },
+      {
+        at: at(14, 30),
+        kind: "page-new",
+        target: "db-pool",
+        title: "DB pool",
+        excerpt: "Cap pool size at 20.",
+      },
+    ],
+  };
+
+  it("clusters events separated by more than 45 minutes into newest-first chapters", () => {
+    const chapters = buildChapters(busyDay);
+
+    expect(chapters).toHaveLength(2);
+    expect(chapters[0]?.period).toBe("afternoon");
+    expect(chapters[0]?.writeCount).toBe(1);
+    expect(chapters[0]?.sessionCount).toBe(1);
+    expect(chapters[1]?.period).toBe("night");
+    expect(chapters[1]?.writeCount).toBe(3);
+    expect(chapters[1]?.sessionCount).toBe(2);
   });
 
-  it("keeps only one kind under a filter", () => {
-    expect(timeline(day, candidates, "note").map((entry) => entry.kind)).toEqual(["note"]);
-    expect(timeline(day, candidates, "ask").map((entry) => entry.kind)).toEqual(["ask"]);
+  it("folds same-target writes within a chapter and picks the highest-priority excerpt", () => {
+    const night = buildChapters(busyDay)[1];
+
+    expect(night?.notes).toHaveLength(2);
+    const workstreamCard = night?.notes.find((card) => card.category === "workstream");
+    expect(workstreamCard?.writes).toHaveLength(2);
+    expect(workstreamCard?.kinds).toEqual(["ws-log", "ws-set"]);
+    expect(workstreamCard?.excerpt).toBe("Finished migration dry run.");
+    const ruleCard = night?.notes.find((card) => card.category === "rule");
+    expect(ruleCard?.excerpt).toBe("Keep commit messages concise.");
+  });
+
+  it("groups chapter sessions by machine and counts clients", () => {
+    const night = buildChapters(busyDay)[1];
+    const machine = night?.chats[0];
+
+    expect(machine?.machine).toBe("workstation");
+    expect(machine?.sessions.map((item) => item.first)).toEqual(["Second late-night chat", "First late-night chat"]);
+    expect(machine?.clients).toHaveLength(2);
+  });
+
+  it("filters by period or kind cleanly", () => {
+    expect(buildChapters(busyDay, { period: "afternoon" }).map((chapter) => chapter.period)).toEqual(["afternoon"]);
+    const notesOnly = buildChapters(busyDay, { filter: "note" });
+    expect(notesOnly.every((chapter) => chapter.sessionCount === 0 && chapter.writeCount > 0)).toBe(true);
+    expect(buildChapters(busyDay, { filter: "ask" })).toEqual([]);
   });
 });
 
@@ -115,10 +197,10 @@ describe("summarize", () => {
         ...empty,
         sessions: [session(at(9)), session(at(10))],
         writes: [
-          { at: at(10), kind: "ws-log", target: "my-app", title: null },
-          { at: at(11), kind: "ws-status", target: "my-app", title: null },
-          { at: at(12), kind: "page-new", target: "db-upgrade", title: null },
-          { at: at(13), kind: "rule-add", target: null, title: null },
+          { at: at(10), kind: "ws-log", target: "my-app", title: null, excerpt: "Shipped patch." },
+          { at: at(11), kind: "ws-status", target: "my-app", title: null, excerpt: "paused" },
+          { at: at(12), kind: "page-new", target: "db-upgrade", title: "DB upgrade", excerpt: "Plan." },
+          { at: at(13), kind: "rule-add", target: null, title: null, excerpt: "Prefer small diffs." },
         ],
       },
       2,

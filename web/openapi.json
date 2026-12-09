@@ -2687,7 +2687,8 @@
           "date",
           "sessions",
           "writes",
-          "candidates"
+          "candidates",
+          "earlierCandidates"
         ],
         "type": "object",
         "properties": {
@@ -2708,6 +2709,12 @@
             }
           },
           "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DayCandidate"
+            }
+          },
+          "earlierCandidates": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DayCandidate"
@@ -3055,7 +3062,8 @@
           "at",
           "kind",
           "target",
-          "title"
+          "title",
+          "excerpt"
         ],
         "type": "object",
         "properties": {
@@ -3073,6 +3081,12 @@
             ]
           },
           "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "excerpt": {
             "type": [
               "null",
               "string"
