@@ -176,9 +176,15 @@ internal static class TacitApi
         var writes = service.Writes;
 
         api.MapGet("/status", () => Reply(service.Status())).Produces<TacitStatus>().Errors();
+        // With no body, the models config.yaml holds; with a draft of one model, that model as the settings page has it.
         api.MapPost("/probe", async Task<IResult> (HttpContext context) =>
-            Reply(new ProbeReply(await ModelProbe.RunAsync(SettingsLoader.Load(options), null, options.Time, context.RequestAborted))))
-            .Produces<ProbeReply>().Errors(StatusCodes.Status409Conflict, StatusCodes.Status415UnsupportedMediaType);
+        {
+            var hasBody = context.Request.ContentLength > 0 || context.Request.Headers.TransferEncoding.Count > 0;
+            var draft = hasBody ? await Body<ModelDraft>(context) : null;
+            var settings = draft is null ? SettingsLoader.Load(options) : SettingsEditor.WithDraft(options, draft);
+            return Reply(new ProbeReply(await ModelProbe.RunAsync(settings, draft?.Role, options.Time, context.RequestAborted)));
+        }).Accepts<ModelDraft>(isOptional: true, "application/json").Produces<ProbeReply>()
+            .Errors(StatusCodes.Status400BadRequest, StatusCodes.Status409Conflict, StatusCodes.Status415UnsupportedMediaType);
         api.MapPost("/reindex", () =>
         {
             var (pages, transcripts) = service.Reindex();
@@ -223,6 +229,8 @@ internal static class TacitApi
         {
             if (restart is null)
                 throw new TacitException(TacitError.RequestInvalid, "This service cannot restart itself.");
+            // An earlier failure no longer stands: whoever waits on this restart reads its own outcome from the status.
+            service.RestartProblem = null;
             // After the answer has gone out: the restart stops the listener this request came in on.
             context.Response.OnCompleted(() =>
             {

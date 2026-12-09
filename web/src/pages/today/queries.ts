@@ -5,10 +5,6 @@ import { browserZone, type DayCandidate, shiftKey } from "../../lib/today";
 /** Days the heatmap covers, as many as the API answers in one request. */
 export const HISTORY_DAYS = 18 * 7;
 
-export function useStatus() {
-  return useQuery({ queryKey: ["status"], queryFn: () => call(api.GET("/api/status")) });
-}
-
 export function useDay(date: string) {
   return useQuery({
     queryKey: ["activity", date],
@@ -39,11 +35,6 @@ export function useActiveWorkstreams() {
     queryKey: ["workstreams", "active"],
     queryFn: () => call(api.GET("/api/workstreams", { params: { query: { status: "active" } } })),
   });
-}
-
-/** The latest release, from the service's cached check; a failed check simply shows nothing. */
-export function useLatestRelease() {
-  return useQuery({ queryKey: ["update-check"], queryFn: () => call(api.GET("/api/update-check")), retry: false });
 }
 
 export type Verdict = "keep" | "drop";

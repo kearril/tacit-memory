@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useDocumentTitle } from "../../app/use-document-title";
 import { MoonDoodle, SunDoodle, TeacupDoodle } from "../../components/doodles";
-import { EmptyState, Encircle, SketchButton } from "../../components/pen";
+import { EmptyState, Encircle, SketchButton, TextButton } from "../../components/pen";
 import { copy } from "../../copy";
 import { isDaytime } from "../../lib/daytime";
 import { paths } from "../../lib/routes";
@@ -19,17 +19,8 @@ import {
 import { NotFound } from "../NotFound";
 import { ActiveCard, ClientsCard, StatusCard, StatusLine } from "./Cards";
 import { History } from "./History";
-import {
-  isMovedList,
-  useActiveWorkstreams,
-  useDay,
-  useHistory,
-  useLatestRelease,
-  useReview,
-  useStatus,
-  useWaiting,
-  type Verdict,
-} from "./queries";
+import { useLatestRelease, useStatus } from "../../api/queries";
+import { isMovedList, useActiveWorkstreams, useDay, useHistory, useReview, useWaiting, type Verdict } from "./queries";
 import { type Decided, Timeline } from "./Timeline";
 
 const text = copy.today;
@@ -224,13 +215,9 @@ function DayStory({
         )}
         {earlier > 0 && text.summary.earlier(earlier)}
         {filter !== "all" && (
-          <button
-            type="button"
-            onClick={() => setFilter("all")}
-            className="ml-2.5 cursor-pointer border-0 border-b-[1.5px] border-dashed border-forest-mist bg-transparent p-0 text-[15px] text-forest"
-          >
+          <TextButton onClick={() => setFilter("all")} className="ml-2.5 text-[15px]">
             {text.summary.showAll}
-          </button>
+          </TextButton>
         )}
       </p>
       {notice && (

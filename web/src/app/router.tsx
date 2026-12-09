@@ -4,6 +4,7 @@ import { paths, UI_BASE } from "../lib/routes";
 import { Kit } from "../pages/Kit";
 import { NotFound } from "../pages/NotFound";
 import { Placeholder } from "../pages/Placeholder";
+import { SettingsPage } from "../pages/settings/SettingsPage";
 import { TodayPage } from "../pages/today/TodayPage";
 import { AppShell } from "./AppShell";
 
@@ -14,12 +15,7 @@ const pages: RouteObject[] = [
     path: `${paths.memory}/*`,
     element: <Placeholder title={copy.memory.title} heading={copy.memory.heading} message={copy.memory.placeholder} />,
   },
-  {
-    path: `${paths.settings}/*`,
-    element: (
-      <Placeholder title={copy.settings.title} heading={copy.settings.heading} message={copy.settings.placeholder} />
-    ),
-  },
+  { path: `${paths.settings}/*`, element: <SettingsPage /> },
   // The sheet of hand-drawn pieces is for development; a built interface answers it as a missing page.
   ...(import.meta.env.DEV ? [{ path: paths.kit, element: <Kit /> }] : []),
   { path: "*", element: <NotFound /> },

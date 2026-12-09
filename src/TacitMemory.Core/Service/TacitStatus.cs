@@ -8,8 +8,12 @@ internal sealed record ModelStatus(string Url, string Model, SecretSource? Key);
 /// <summary>A client of this machine: whether its context file carries the managed block, and whether its sessions are captured.</summary>
 internal sealed record ClientStatus(string Name, string ContextFile, bool Injected, bool Captured);
 
+/// <summary>Where the service keeps its files on this machine: TACIT_HOME, config.yaml in it, and the service log folder.</summary>
+internal sealed record TacitFiles(string Home, string Config, string Logs);
+
 internal sealed record TacitStatus(
     string Version,
+    TacitFiles Files,
     string Machine,
     string? Description,
     IReadOnlyList<RepoStatus> Repos,

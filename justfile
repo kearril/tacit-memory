@@ -23,14 +23,8 @@ web-dev:
     if [ ! -f "$TACIT_HOME/config.yaml" ]; then
         mkdir -p "$TACIT_HOME"
         "$tacit" init > /dev/null
-        # No clients, so the instance touches no agent's context file; the models are stubs nothing answers at.
-        printf '%s\n' \
-            'server:' '  port: {{dev_port}}' \
-            'machine:' '  name: dev' \
-            'models:' \
-            '  embedding: { url: "http://127.0.0.1:9/embeddings", model: stub }' \
-            '  decision: { url: "http://127.0.0.1:9/decision", model: stub }' \
-            > "$TACIT_HOME/config.yaml"
+        # No clients, so the instance touches no agent's context file; no models either, to be set on the settings page.
+        printf '%s\n' 'server:' '  port: {{dev_port}}' 'machine:' '  name: dev' > "$TACIT_HOME/config.yaml"
     fi
     "$tacit" serve > "{{justfile_directory()}}/.dev/serve.log" 2>&1 &
     service=$!

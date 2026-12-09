@@ -1,11 +1,11 @@
 import { Link } from "react-router";
-import { ClientIcon } from "../../components/client-icons";
+import { ClientSticker } from "../../components/client-icons";
 import { WaveDoodle } from "../../components/doodles";
 import { CardHeading, PaperCard } from "../../components/pen";
 import { copy } from "../../copy";
 import { paths } from "../../lib/routes";
 import { isNewer, type Problem, problemOf, type TacitStatus } from "../../lib/today";
-import { clientName } from "./client-name";
+import { clientName } from "../../lib/client-name";
 import type { components } from "../../api/schema";
 
 type ClientLatest = components["schemas"]["ClientLatest"];
@@ -97,8 +97,11 @@ function ProblemDetail({ problem }: { readonly problem: Problem }) {
           )}
         </>
       )}
-      <Link to={`${paths.settings}/logs`} className="mb-4 inline-block text-sm text-amber-ink">
-        {text.logs}
+      <Link
+        to={problem.kind === "model" ? paths.settings : `${paths.settings}/logs`}
+        className="mb-4 inline-block text-sm text-amber-ink"
+      >
+        {problem.kind === "model" ? text.openSettings : text.logs}
       </Link>
     </>
   );
@@ -109,7 +112,7 @@ export function StatusCard({ status, latest }: { readonly status: TacitStatus; r
   const problem = problemOf(status);
   const tone = problem ? "warn" : "plain";
   return (
-    <PaperCard tone={tone}>
+    <PaperCard tone={tone} fasten={problem ? "pin" : "tape"}>
       <CardHeading tone={tone}>{problem ? problemTitle(problem) : text.healthy}</CardHeading>
       {problem && <ProblemDetail problem={problem} />}
       <StatusLines status={status} latest={latest} />
@@ -141,7 +144,7 @@ export function StatusLine({ status, latest }: { readonly status: TacitStatus; r
 
 export function ActiveCard({ workstreams }: { readonly workstreams: readonly WorkstreamItem[] }) {
   return (
-    <PaperCard tape="left">
+    <PaperCard fasten="tape-left">
       <CardHeading>{copy.active.heading}</CardHeading>
       {workstreams.length === 0 ? (
         <p className="m-0 text-[15px] text-ink-muted">{copy.active.none}</p>
@@ -191,7 +194,7 @@ export function ClientsCard({
   readonly now: Date;
 }) {
   return (
-    <PaperCard tape="right">
+    <PaperCard fasten="tape-right">
       <CardHeading>{copy.clients.heading}</CardHeading>
       {clients.length === 0 ? (
         <p className="m-0 text-[15px] text-ink-muted">{copy.clients.none}</p>
@@ -201,9 +204,7 @@ export function ClientsCard({
             const seen = latest.find((item) => item.client === client);
             return (
               <li key={client} className="flex items-center gap-3">
-                <span className="grid size-8.5 flex-none place-items-center rounded-sketch border-pen border-pencil bg-sheet">
-                  <ClientIcon client={client} tone="brand" size={18} />
-                </span>
+                <ClientSticker client={client} />
                 <span>
                   <span className="block text-[15px] font-medium">{clientName(client)}</span>
                   <span className="block text-[13px] text-ink-muted">

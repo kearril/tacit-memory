@@ -123,6 +123,8 @@ public sealed class TacitApiTests : TacitApiTestBase
         Assert.Equal(["memory", "raw"], status["repos"]!.AsArray().Select(repo => repo!["repo"]!.GetValue<string>()));
         Assert.Equal("configFile", status["embedding"]!["key"]!.GetValue<string>());
         Assert.True(status["clients"]![0]!["injected"]!.GetValue<bool>());
+        Assert.Equal(_home.TacitHome, status["files"]!["home"]!.GetValue<string>());
+        Assert.Equal(Path.Combine(_home.TacitHome, "config.yaml"), status["files"]!["config"]!.GetValue<string>());
         Assert.DoesNotContain("embed-secret", status.ToJsonString(), StringComparison.Ordinal);
     }
 
@@ -264,6 +266,46 @@ public sealed class TacitApiTests : TacitApiTestBase
     }
 
     [Fact]
+    public async Task A_draft_model_is_probed_as_typed_without_touching_config_yaml()
+    {
+        using var models = new ModelDouble();
+        var config = Path.Combine(_home.TacitHome, "config.yaml");
+        var before = File.ReadAllText(config);
+
+        var saved = await SendAsync(HttpMethod.Post, "/api/probe", new { role = "embedding", url = models.EmbeddingUrl.ToString(), model = "draft" });
+        var typed = await SendAsync(HttpMethod.Post, "/api/probe", new { role = "decision", url = models.DecisionUrl.ToString(), model = "draft", provider = "generic", apiKey = "typed-key" });
+        var down = await SendAsync(HttpMethod.Post, "/api/probe", new { role = "decision", url = "http://127.0.0.1:9/v1/systemone", model = "draft" });
+        var wrong = await SendAsync(HttpMethod.Post, "/api/probe", new { role = "embedding", url = "ftp://models", model = "draft" });
+
+        Assert.Equal(HttpStatusCode.OK, saved.Status);
+        var result = Assert.Single(saved.Body["results"]!.AsArray())!;
+        Assert.Equal(("embedding", "succeeded"), (result["role"]!.GetValue<string>(), result["outcome"]!.GetValue<string>()));
+        Assert.Equal("succeeded", typed.Body["results"]![0]!["outcome"]!.GetValue<string>());
+        Assert.Equal("Bearer typed-key", models.LastAuthorization);
+        Assert.Equal(("failed", "network"), (down.Body["results"]![0]!["outcome"]!.GetValue<string>(), down.Body["results"]![0]!["failure"]!.GetValue<string>()));
+        Assert.Equal(HttpStatusCode.BadRequest, wrong.Status);
+        Assert.Equal(before, File.ReadAllText(config));
+
+        // A key left out is the one config.yaml holds, as the model would use it once saved.
+        await SendAsync(HttpMethod.Post, "/api/probe", new { role = "embedding", url = models.EmbeddingUrl.ToString(), model = "draft" });
+        Assert.Equal("Bearer embed-secret", models.LastAuthorization);
+
+        // A key marked to be cleared is not sent, as the model would go without it once saved.
+        await SendAsync(HttpMethod.Post, "/api/probe", new { role = "embedding", url = models.EmbeddingUrl.ToString(), model = "draft", clearApiKey = true });
+        Assert.Null(models.LastAuthorization);
+    }
+
+    [Fact]
+    public async Task A_probe_without_a_body_tries_the_models_config_yaml_holds()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, Url("/api/probe")) { Content = new StringContent("", Encoding.UTF8, "application/json") };
+        using var response = await _local.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(["embedding", "decision"], (await Node(response))["results"]!.AsArray().Select(result => result!["role"]!.GetValue<string>()));
+    }
+
+    [Fact]
     public async Task Settings_are_saved_from_another_device_and_wait_for_a_restart()
     {
         var settings = await GetAsync("/api/settings");
@@ -304,6 +346,7 @@ public sealed class TacitApiTests : TacitApiTestBase
     [Fact]
     public async Task Restart_answers_first_then_asks_the_service_to_restart()
     {
+        _service.RestartProblem = "The restart kept the running settings: port 1 is in use.";
         using var request = new HttpRequestMessage(HttpMethod.Post, Url("/api/restart")) { Content = Json(new { }) };
         using var response = await _local.SendAsync(request);
 
@@ -311,6 +354,7 @@ public sealed class TacitApiTests : TacitApiTestBase
         for (var i = 0; i < 100 && Volatile.Read(ref _restarts) == 0; i++)
             await Task.Delay(20);
         Assert.Equal(1, Volatile.Read(ref _restarts));
+        Assert.Null((await GetAsync("/api/status"))["restartProblem"]);
     }
 
     [Fact]

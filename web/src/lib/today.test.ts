@@ -130,6 +130,7 @@ describe("summarize", () => {
 
 describe("problemOf", () => {
   const healthy: TacitStatus = {
+    files: { home: "/home/me/.tacit", config: "/home/me/.tacit/config.yaml", logs: "/home/me/.tacit/logs" },
     version: "2.0.0",
     machine: "workstation",
     description: null,

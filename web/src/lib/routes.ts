@@ -14,3 +14,6 @@ export const paths = {
 export function dayPath(date: string): string {
   return `/day/${date}`;
 }
+
+/** The project's home on the web, linked from the settings page. */
+export const PROJECT_URL = "https://github.com/kearril/tacit-memory";

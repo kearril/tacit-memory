@@ -39,6 +39,16 @@ function cssPackage(name: string) {
   };
 }
 
+// Packages published without their license file, with the text from their repository kept here instead.
+const LICENSE_FILES: Record<string, string> = {
+  "@lobehub/icons-static-svg": "third-party/lobe-icons.LICENSE",
+};
+
+function licenseTextOf(name: string, found: string | null) {
+  const file = LICENSE_FILES[name];
+  return found ?? (file ? readFileSync(fileURLToPath(new URL(`./${file}`, import.meta.url)), "utf-8") : null);
+}
+
 // The packages that end up in the build, with their license texts, for the release's third-party notices. Written beside
 // dist rather than inside it, so the service does not serve it as part of the interface.
 const thirdParty = license({
@@ -58,7 +68,7 @@ const thirdParty = license({
               version: dependency.version,
               license: dependency.license,
               homepage: dependency.homepage,
-              licenseText: dependency.licenseText,
+              licenseText: licenseTextOf(dependency.name ?? "", dependency.licenseText),
               noticeText: dependency.noticeText,
             })),
             ...CSS_PACKAGES.map(cssPackage),

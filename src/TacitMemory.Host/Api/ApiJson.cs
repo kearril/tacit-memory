@@ -11,6 +11,7 @@ namespace TacitMemory.Host.Api;
 [JsonSerializable(typeof(ApiFailure))]
 [JsonSerializable(typeof(TacitStatus))]
 [JsonSerializable(typeof(ProbeReply))]
+[JsonSerializable(typeof(ModelDraft))]
 [JsonSerializable(typeof(ReindexReply))]
 [JsonSerializable(typeof(SyncBody))]
 [JsonSerializable(typeof(SyncReply))]

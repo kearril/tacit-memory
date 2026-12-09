@@ -1,20 +1,51 @@
 import { useState } from "react";
+import { FloatingNote, Segmented, Slider, Stepper, Switch, TextField } from "../components/controls";
 import {
+  ArchiveDoodle,
+  BinDoodle,
   BlobDoodle,
+  BlockDoodle,
   BrandDoodle,
   BubblesDoodle,
+  ClockDoodle,
+  CopyDoodle,
+  CrossDoodle,
+  DoneDoodle,
+  ErrorDoodle,
   GearDoodle,
+  KeyDoodle,
+  LockDoodle,
+  MissingDoodle,
   MoonDoodle,
   NotebookDoodle,
+  PencilDoodle,
+  PullDoodle,
+  PulseDoodle,
+  RefreshDoodle,
+  RestartDoodle,
   SearchDoodle,
+  SpinnerDoodle,
   StarDoodle,
   StrikeDoodle,
   SunDoodle,
   TeacupDoodle,
   TickDoodle,
+  WarningDoodle,
   WaveDoodle,
 } from "../components/doodles";
-import { CardHeading, EmptyState, Encircle, PaperCard, SketchButton, Tag } from "../components/pen";
+import { Dialog } from "../components/dialog";
+import {
+  CardHeading,
+  EmptyState,
+  Encircle,
+  IconButton,
+  PaperCard,
+  PathText,
+  SketchButton,
+  Tag,
+  TextButton,
+} from "../components/pen";
+import { Bubble, MoreMenu, Tip } from "../components/popover";
 import { useDocumentTitle } from "../app/use-document-title";
 import { copy } from "../copy";
 
@@ -25,6 +56,13 @@ export function Kit() {
   useDocumentTitle(text.title);
   // Bumped to redraw the animated marks.
   const [round, setRound] = useState(0);
+  const [on, setOn] = useState(true);
+  const [segment, setSegment] = useState<"generic" | "cloudflare">("generic");
+  const [level, setLevel] = useState(0.8);
+  const [count, setCount] = useState(5);
+  const [note, setNote] = useState(false);
+  const [turned, setTurned] = useState(false);
+  const [asking, setAsking] = useState(false);
 
   return (
     <>
@@ -35,11 +73,30 @@ export function Kit() {
           <CardHeading>{text.card}</CardHeading>
           <p className="m-0 text-ink-soft">{text.cardBody}</p>
         </PaperCard>
-        <PaperCard tone="warn" tape="right">
+        <PaperCard tone="warn" fasten="tape-right">
           <CardHeading tone="warn">{text.warnCard}</CardHeading>
           <p className="m-0 text-amber-ink">{text.warnBody}</p>
         </PaperCard>
-        <PaperCard tape="left">
+        <PaperCard tone="danger" fasten="pin">
+          <CardHeading tone="danger">{text.dangerCard}</CardHeading>
+          <p className="m-0 text-rust">{text.dangerBody}</p>
+        </PaperCard>
+        <PaperCard tone="ok" fasten="tape-left">
+          <CardHeading tone="ok">{text.okCard}</CardHeading>
+          <p className="m-0 text-forest-deep">{text.okBody}</p>
+        </PaperCard>
+        <PaperCard fasten="clip" lined className="pl-9!">
+          <CardHeading>{text.linedCard}</CardHeading>
+          <p className="m-0 text-ink-soft">{text.linedBody}</p>
+        </PaperCard>
+        <PaperCard tone={turned ? "danger" : "plain"} fasten="tape-right">
+          <CardHeading tone={turned ? "danger" : "plain"}>{text.turnCard}</CardHeading>
+          <p className="m-0 mb-4 text-ink-soft">{text.turnBody}</p>
+          <SketchButton variant="secondary" size="sm" onClick={() => setTurned(!turned)}>
+            {turned ? text.turnBack : text.turn}
+          </SketchButton>
+        </PaperCard>
+        <PaperCard fasten="tape-left">
           <CardHeading>{text.tags}</CardHeading>
           <p className="m-0">
             <Tag>Must</Tag> <Tag tone="forest">Defaults</Tag> <Tag>Lesson</Tag>
@@ -63,11 +120,41 @@ export function Kit() {
             {text.redraw}
           </SketchButton>
         </PaperCard>
-        <PaperCard tape="right">
+        <PaperCard fasten="tape-right">
           <CardHeading>{text.buttons}</CardHeading>
-          <div className="flex gap-3">
-            <SketchButton>{text.primary}</SketchButton>
-            <SketchButton variant="secondary">{text.secondary}</SketchButton>
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap gap-3">
+              <SketchButton>{text.primary}</SketchButton>
+              <SketchButton variant="secondary">{text.secondary}</SketchButton>
+              <SketchButton variant="danger">{text.danger}</SketchButton>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <SketchButton size="sm">{text.primary}</SketchButton>
+              <SketchButton variant="secondary" size="sm">
+                {text.secondary}
+              </SketchButton>
+              <SketchButton variant="danger" size="sm">
+                {text.danger}
+              </SketchButton>
+            </div>
+            <div className="flex flex-wrap items-center gap-5">
+              <TextButton>{text.textButton}</TextButton>
+              <TextButton tone="danger">{text.textDanger}</TextButton>
+              <span className="flex items-center gap-1">
+                <IconButton size="sm" label={text.remove} ink="muted">
+                  <CrossDoodle size={10} />
+                </IconButton>
+                <IconButton label={text.copy} ink="muted">
+                  <CopyDoodle />
+                </IconButton>
+                <IconButton size="lg" label={text.refresh} ink="forest">
+                  <RefreshDoodle />
+                </IconButton>
+              </span>
+            </div>
+            <SketchButton variant="secondary" className="self-start" onClick={() => setAsking(true)}>
+              {text.dialogOpen}
+            </SketchButton>
           </div>
         </PaperCard>
         <PaperCard>
@@ -85,7 +172,128 @@ export function Kit() {
             <WaveDoodle />
           </div>
         </PaperCard>
+        <PaperCard fasten="tape-left">
+          <CardHeading>{text.marks2}</CardHeading>
+          <div className="flex flex-wrap items-center gap-4">
+            <DoneDoodle drawn />
+            <MissingDoodle />
+            <WarningDoodle />
+            <ErrorDoodle />
+            <RestartDoodle />
+            <SpinnerDoodle />
+            <span className="text-forest">
+              <BlockDoodle />
+            </span>
+            <span className="text-pencil">
+              <ArchiveDoodle off />
+            </span>
+            <ClockDoodle />
+            <PullDoodle />
+            <KeyDoodle />
+            <LockDoodle />
+            <PulseDoodle />
+            <PencilDoodle />
+            <BinDoodle />
+          </div>
+        </PaperCard>
+        <PaperCard fasten="tape-right">
+          <CardHeading>{text.popovers}</CardHeading>
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="flex items-center gap-1.5">
+              {text.tip}
+              <Tip text={text.tip} name={text.popovers} />
+            </span>
+            <Bubble
+              label={text.bubble}
+              buttonClassName="cursor-pointer rounded-sketch border-pen border-ink-muted bg-sheet px-3 py-1 text-sm"
+              className="w-64"
+            >
+              {(close) => (
+                <div className="flex flex-col gap-3 text-sm">
+                  <p className="m-0">{text.bubbleBody}</p>
+                  <SketchButton size="sm" className="self-end" onClick={close}>
+                    {text.bubbleDone}
+                  </SketchButton>
+                </div>
+              )}
+            </Bubble>
+            <MoreMenu
+              label={text.more}
+              items={[
+                { label: text.edit, icon: <PencilDoodle className="text-forest" />, onSelect: () => undefined },
+                { label: text.remove, icon: <BinDoodle />, tone: "danger", onSelect: () => undefined },
+              ]}
+            />
+          </div>
+        </PaperCard>
+        <PaperCard>
+          <CardHeading>{text.controls}</CardHeading>
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center gap-4">
+              <Switch checked={on} label={text.switchLabel} onChange={setOn} />
+              <Segmented
+                label={text.segmentLabel}
+                value={segment}
+                options={[
+                  { value: "generic", label: text.segments.generic },
+                  { value: "cloudflare", label: text.segments.cloudflare },
+                ]}
+                onChange={setSegment}
+              />
+              <Stepper
+                value={count}
+                min={1}
+                max={16}
+                label={text.stepper}
+                less={text.fewer}
+                more={text.moreOne}
+                onChange={setCount}
+              />
+            </div>
+            <Slider
+              value={level}
+              label={text.sliderLabel}
+              low={text.sliderLow}
+              high={text.sliderHigh}
+              mark={{ value: 0.8, label: text.sliderMark }}
+              onChange={setLevel}
+            />
+            <TextField label={text.field} placeholder={text.fieldHint} problem={text.fieldProblem} />
+            <PathText path={text.path} className="max-w-60" />
+          </div>
+        </PaperCard>
+        <PaperCard fasten="tape-right">
+          <CardHeading>{text.note}</CardHeading>
+          <SketchButton variant="secondary" onClick={() => setNote(!note)}>
+            {note ? text.noteHide : text.noteShow}
+          </SketchButton>
+        </PaperCard>
       </div>
+      <Dialog
+        open={asking}
+        title={text.dialogTitle}
+        icon={<WarningDoodle className="text-amber" />}
+        onDismiss={() => setAsking(false)}
+        actions={
+          <>
+            <SketchButton variant="danger" size="sm" onClick={() => setAsking(false)}>
+              {text.dialogLeave}
+            </SketchButton>
+            <SketchButton size="sm" data-autofocus onClick={() => setAsking(false)}>
+              {text.dialogStay}
+            </SketchButton>
+          </>
+        }
+      >
+        {text.dialogBody}
+      </Dialog>
+      <FloatingNote shown={note} label={text.noteLabel}>
+        <PencilDoodle className="pen-sway text-amber" />
+        <span className="flex-1 text-[15px]">{text.noteBody}</span>
+        <SketchButton size="sm" onClick={() => setNote(false)}>
+          {text.noteHide}
+        </SketchButton>
+      </FloatingNote>
       <h2 className="mt-14 font-serif text-xl font-semibold">{text.empty}</h2>
       <EmptyState picture={<TeacupDoodle />} message={text.emptyBody} />
       <p className="mt-10 font-hand text-4xl text-forest">{text.handwriting}</p>
