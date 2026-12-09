@@ -215,6 +215,19 @@ public sealed class TacitApiTests : TacitApiTestBase
     {
         var session = (await GetAsync("/api/raw?client=claude"))["sessions"]![0]!;
         Assert.Equal(("workstation/claude/2026-10/s1", 60), (session["id"]!.GetValue<string>(), session["entries"]!.GetValue<int>()));
+        Assert.Equal(("workstation", "claude", "line 1"), (session["machine"]!.GetValue<string>(), session["client"]!.GetValue<string>(), session["first"]!.GetValue<string>()));
+
+        // The first user turn is found past other lines and lines that cannot be read, and folded onto one line.
+        var late = Path.Combine(_home.TacitHome, "raw", "box", "omp", "2026-11", "s2.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(late)!);
+        File.WriteAllText(late, """
+            {"ts":"2026-11-02T08:00:00Z","role":"tool","summary":"bash: ls"}
+            [1,2]
+            not json
+            {"ts":"2026-11-02T08:01:00Z","role":"user","text":"why\n  so   slow?"}
+            """ + "\n");
+        var listed = (await GetAsync("/api/raw?machine=box"))["sessions"]![0]!;
+        Assert.Equal(("2026-11-02T08:00:00Z", 4, "why so slow?"), (listed["started"]!.GetValue<string>(), listed["entries"]!.GetValue<int>(), listed["first"]!.GetValue<string>()));
 
         var first = await GetAsync("/api/raw/lines?id=workstation/claude/2026-10/s1&limit=10");
         Assert.Equal(10, first["lines"]!.AsArray().Count);
@@ -431,7 +444,9 @@ public sealed class TacitApiTests : TacitApiTestBase
 
         Assert.Equal(HttpStatusCode.OK, superseded.Status);
         Assert.Equal(["new"], (await GetAsync("/api/pages"))["pages"]!.AsArray().Select(page => page!["slug"]!.GetValue<string>()));
-        Assert.Equal(2, (await GetAsync("/api/pages?deprecated=true"))["pages"]!.AsArray().Count);
+        var both = (await GetAsync("/api/pages?deprecated=true"))["pages"]!.AsArray();
+        Assert.Equal(2, both.Count);
+        Assert.Equal(["old"], both.Single(page => page!["slug"]!.GetValue<string>() == "new")!["supersedes"]!.AsArray().Select(slug => slug!.GetValue<string>()));
 
         await SendAsync(HttpMethod.Post, "/api/rules", new { section = "must", body = "never push to main", force = true });
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/candidates/reject", new { numbers = new[] { 1 } })).Status);

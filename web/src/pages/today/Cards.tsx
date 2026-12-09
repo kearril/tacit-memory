@@ -3,7 +3,7 @@ import { ClientSticker } from "../../components/client-icons";
 import { WaveDoodle } from "../../components/doodles";
 import { CardHeading, PaperCard } from "../../components/pen";
 import { copy } from "../../copy";
-import { paths } from "../../lib/routes";
+import { paths, workstreamPath } from "../../lib/routes";
 import { isNewer, type Problem, problemOf, type TacitStatus } from "../../lib/today";
 import { clientName } from "../../lib/client-name";
 import type { components } from "../../api/schema";
@@ -152,7 +152,7 @@ export function ActiveCard({ workstreams }: { readonly workstreams: readonly Wor
         <ul className="m-0 flex list-none flex-col gap-4 p-0">
           {workstreams.map((workstream) => (
             <li key={workstream.name}>
-              <Link to={`${paths.memory}/workstreams/${workstream.name}`} className="block text-ink no-underline">
+              <Link to={workstreamPath(workstream.name)} className="block text-ink no-underline">
                 <span className="block text-base font-medium">{workstream.name}</span>
                 {workstream.summary && (
                   <span className="mt-0.5 block text-sm text-ink-muted">{workstream.summary}</span>

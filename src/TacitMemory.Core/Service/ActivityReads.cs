@@ -180,7 +180,8 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
         }
     }
 
-    private static string Cut(string text)
+    /// <summary>A turn as one line, whitespace folded, cut to <see cref="FirstLength"/>.</summary>
+    internal static string Cut(string text)
     {
         var line = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (line.Length <= FirstLength)

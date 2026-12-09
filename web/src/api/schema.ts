@@ -2843,6 +2843,7 @@ export interface components {
             /** Format: date */
             verified: null | string;
             deprecated: boolean;
+            supersedes: string[];
         };
         PagesReply: {
             pages: components["schemas"]["PageItem"][];
@@ -2869,9 +2870,12 @@ export interface components {
         };
         RawItem: {
             id: string;
+            machine: string;
+            client: string;
             started: null | string;
             /** Format: int32 */
             entries: number;
+            first: null | string;
         };
         RawLines: {
             id: string;

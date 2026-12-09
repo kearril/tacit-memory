@@ -452,3 +452,68 @@ export function ChevronDoodle(props: DoodleProps) {
     </Doodle>
   );
 }
+
+/** A small flag on a pole: a page that records a decision. */
+export function DecisionDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={18} className="text-forest" {...props}>
+      <path d="M5 17.6V2.8" />
+      <path
+        className="fill-forest-wash"
+        d="M5.2 3.2c3-1 5 1 8 .2 1-.2 1.8-.6 2.4-1-.2 2.6-.2 5 .2 7.4-3 1.6-5.4-.6-8.6.2-.8.2-1.4.4-2 .8"
+      />
+    </Doodle>
+  );
+}
+
+/** A lit bulb: a page that keeps a lesson learned. */
+export function LessonDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={18} className="text-amber" {...props}>
+      <path
+        className="fill-amber-fill"
+        d="M7.4 13.4c-.2-1.6-2.6-2.8-2.6-5.6.1-3 2.4-5.2 5.4-5.1 2.8.1 5 2.4 4.8 5.2-.1 2.6-2.4 3.8-2.6 5.4-1.6.3-3.4.3-5 .1z"
+      />
+      <path d="M7.6 15.6c1.6.3 3.2.3 4.8 0M8.4 17.6c1 .2 2.2.2 3.2 0M10 13.2v-3.4l-1.4-1.4M10 9.8l1.4-1.4" />
+    </Doodle>
+  );
+}
+
+/** A bookmark ribbon: a page kept for reference. */
+export function ReferenceDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={18} className="text-ink-muted" {...props}>
+      <path
+        className="fill-forest-wash"
+        d="M5.4 2.6c3-.3 6-.2 9 .2.3 4.8.2 9.6 0 14.6l-4.6-3.6-4.4 3.6c-.4-5-.4-9.8 0-14.8z"
+      />
+    </Doodle>
+  );
+}
+
+/** A magnifier passing over a small pile of notes: memory being searched. */
+export function RummageDoodle(props: DoodleProps) {
+  return (
+    <Doodle size={72} viewBox="0 0 72 56" strokeWidth={1.6} {...props}>
+      <path
+        className="fill-sheet stroke-pencil"
+        d="M8.4 22.6c9.6-2.4 19.6-3.6 29.4-4.4 1.6 8.4 2.8 17 3.4 25.6-9.6 1.4-19.6 2.6-29.4 3.6-1.6-8.2-2.6-16.6-3.4-24.8z"
+      />
+      <path
+        className="fill-sheet stroke-pencil"
+        d="M22.6 12.6c9.8-.6 19.8-.2 29.6.8.2 8.6 0 17.2-.6 25.8-9.8.4-19.8.2-29.6-.4-.2-8.8 0-17.4.6-26.2z"
+      />
+      <path
+        className="stroke-pencil-soft"
+        d="M28.4 20.4c6-.4 12-.2 18 .4M28.6 26c5 0 10 0 15 .4M28.6 31.4c6.2-.2 12.4 0 18.4.4"
+      />
+      <g className="pen-rummage text-forest">
+        <path
+          className="fill-forest-wash/70"
+          d="M48 21.6c5.2-.2 9.4 4 9.2 9.2-.2 5-4.4 8.8-9.4 8.6-5-.2-8.8-4.4-8.6-9.4.2-4.6 4.2-8.4 8.8-8.4z"
+        />
+        <path d="M54.6 37.4l7.6 8.2" strokeWidth={2.6} />
+      </g>
+    </Doodle>
+  );
+}

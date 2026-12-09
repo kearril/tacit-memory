@@ -10,10 +10,12 @@ import {
   ClockDoodle,
   CopyDoodle,
   CrossDoodle,
+  DecisionDoodle,
   DoneDoodle,
   ErrorDoodle,
   GearDoodle,
   KeyDoodle,
+  LessonDoodle,
   LockDoodle,
   MissingDoodle,
   MoonDoodle,
@@ -21,8 +23,10 @@ import {
   PencilDoodle,
   PullDoodle,
   PulseDoodle,
+  ReferenceDoodle,
   RefreshDoodle,
   RestartDoodle,
+  RummageDoodle,
   SearchDoodle,
   SpinnerDoodle,
   StarDoodle,
@@ -36,16 +40,20 @@ import {
 import { Dialog } from "../components/dialog";
 import {
   CardHeading,
+  Chip,
   EmptyState,
   Encircle,
   IconButton,
+  InkBar,
   PaperCard,
   PathText,
   SketchButton,
+  Stamp,
   Tag,
   TextButton,
 } from "../components/pen";
 import { Bubble, MoreMenu, Tip } from "../components/popover";
+import { Prose } from "../components/prose";
 import { useDocumentTitle } from "../app/use-document-title";
 import { copy } from "../copy";
 
@@ -261,6 +269,63 @@ export function Kit() {
             <TextField label={text.field} placeholder={text.fieldHint} problem={text.fieldProblem} />
             <PathText path={text.path} className="max-w-60" />
           </div>
+        </PaperCard>
+        <PaperCard fasten="tape-left">
+          <CardHeading>{text.stamps}</CardHeading>
+          <p className="m-0 mb-4 text-ink-soft">{text.stampBody}</p>
+          <p key={round} className="m-0 flex flex-wrap items-center gap-4">
+            <Stamp>{text.stampActive}</Stamp>
+            <Stamp tone="amber">{text.stampPaused}</Stamp>
+            <Stamp tone="amber" size="sm">
+              {text.stampStale}
+            </Stamp>
+            <Stamp tone="rust" size="sm">
+              {text.stampGone}
+            </Stamp>
+          </p>
+        </PaperCard>
+        <PaperCard fasten="clip">
+          <CardHeading>{text.chips}</CardHeading>
+          <p className="m-0 mb-4 text-ink-soft">{text.chipsBody}</p>
+          <div className="flex flex-wrap gap-1.5">
+            <Chip picked={on} onClick={() => setOn(!on)}>
+              tacit-memory
+            </Chip>
+            <Chip picked={!on} onClick={() => setOn(!on)}>
+              home-server
+            </Chip>
+          </div>
+        </PaperCard>
+        <PaperCard>
+          <CardHeading>{text.ink}</CardHeading>
+          <p className="m-0 mb-4 text-ink-soft">{text.inkBody}</p>
+          <div key={round} className="flex flex-col gap-3">
+            {[0.9, 0.46, 0.12].map((value) => (
+              <InkBar key={value} value={value} label={text.inkLevel(value)} className="w-40" />
+            ))}
+          </div>
+        </PaperCard>
+        <PaperCard fasten="tape-right">
+          <CardHeading>{text.pageTypes}</CardHeading>
+          <p className="m-0 flex items-center gap-5">
+            <span className="flex items-center gap-1.5">
+              <DecisionDoodle /> {copy.memory.pages.types.decision}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <LessonDoodle /> {copy.memory.pages.types.lesson}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <ReferenceDoodle /> {copy.memory.pages.types.reference}
+            </span>
+          </p>
+          <div className="mt-5 flex items-center gap-3">
+            <RummageDoodle />
+            <span className="font-hand text-2xl text-ink-soft">{text.rummage}</span>
+          </div>
+        </PaperCard>
+        <PaperCard fasten="pin" className="desk:col-span-2">
+          <CardHeading>{text.prose}</CardHeading>
+          <Prose text={text.proseSample} pages={new Map([["retrieval-two-stage", "检索采用双路召回再精排"]])} />
         </PaperCard>
         <PaperCard fasten="tape-right">
           <CardHeading>{text.note}</CardHeading>

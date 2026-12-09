@@ -1,9 +1,6 @@
 import { createBrowserRouter, type RouteObject } from "react-router";
-import { copy } from "../copy";
 import { paths, UI_BASE } from "../lib/routes";
-import { Kit } from "../pages/Kit";
 import { NotFound } from "../pages/NotFound";
-import { Placeholder } from "../pages/Placeholder";
 import { SettingsPage } from "../pages/settings/SettingsPage";
 import { TodayPage } from "../pages/today/TodayPage";
 import { AppShell } from "./AppShell";
@@ -11,13 +8,16 @@ import { AppShell } from "./AppShell";
 const pages: RouteObject[] = [
   { index: true, element: <TodayPage /> },
   { path: "day/:date", element: <TodayPage /> },
+  // Loaded on first visit: the markdown renderer it brings is most of its weight, and the home page has no use for it.
   {
     path: `${paths.memory}/*`,
-    element: <Placeholder title={copy.memory.title} heading={copy.memory.heading} message={copy.memory.placeholder} />,
+    lazy: async () => ({ Component: (await import("../pages/memory/MemoryPage")).MemoryPage }),
   },
   { path: `${paths.settings}/*`, element: <SettingsPage /> },
   // The sheet of hand-drawn pieces is for development; a built interface answers it as a missing page.
-  ...(import.meta.env.DEV ? [{ path: paths.kit, element: <Kit /> }] : []),
+  ...(import.meta.env.DEV
+    ? [{ path: paths.kit, lazy: async () => ({ Component: (await import("../pages/Kit")).Kit }) }]
+    : []),
   { path: "*", element: <NotFound /> },
 ];
 

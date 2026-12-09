@@ -371,3 +371,234 @@
     scale: 1.15;
   }
 }
+
+/* A stamp pressed onto the page: it comes down from above, lands with a thump and settles askew. */
+.pen-stamp {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-stamp 0.34s cubic-bezier(0.3, 1.4, 0.5, 1) both;
+  }
+}
+
+@keyframes pen-stamp {
+  from {
+    opacity: 0;
+    scale: 1.6;
+  }
+  60% {
+    opacity: 0.95;
+  }
+}
+
+/* The magnifier going over the notes while a search runs. */
+.pen-rummage {
+  transform-box: fill-box;
+  transform-origin: 30% 30%;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-rummage 2.2s ease-in-out infinite;
+  }
+}
+
+@keyframes pen-rummage {
+  25% {
+    translate: -14px -4px;
+    rotate: -8deg;
+  }
+  50% {
+    translate: -24px 6px;
+  }
+  75% {
+    translate: -8px 8px;
+    rotate: 6deg;
+  }
+}
+
+/* What a search or a source points at in a conversation: swept over with a highlighter once it is in view. */
+.pen-found {
+  background-image: linear-gradient(
+    transparent 0,
+    color-mix(in srgb, var(--color-amber-fill) 65%, var(--color-sheet)) 0
+  );
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-found 0.7s ease-out 0.25s both;
+  }
+}
+
+@keyframes pen-found {
+  from {
+    background-size: 0 100%;
+  }
+}
+
+/* Markdown from memory, set like a page of the notebook: serif headings with room above, lists hung on small pen
+   marks, code on a strip of paper. Long words and paths break rather than push the page wider. */
+@layer components {
+  .pen-prose {
+    font-size: 16px;
+    line-height: 1.75;
+    color: var(--color-ink-soft);
+    overflow-wrap: anywhere;
+
+    & > :first-child {
+      margin-top: 0;
+    }
+
+    & > :last-child {
+      margin-bottom: 0;
+    }
+
+    & :is(p, ul, ol, pre, blockquote, table) {
+      margin: 0 0 0.9em;
+    }
+
+    & :is(h1, h2, h3, h4) {
+      margin: 1.6em 0 0.5em;
+      font-family: var(--font-serif);
+      font-weight: 600;
+      line-height: 1.35;
+      color: var(--color-ink);
+    }
+
+    & h1 {
+      font-size: 1.35em;
+    }
+
+    & h2 {
+      font-size: 1.2em;
+    }
+
+    & :is(h3, h4) {
+      font-size: 1.05em;
+    }
+
+    & strong {
+      font-weight: 600;
+      color: var(--color-ink);
+    }
+
+    & :is(ul, ol) {
+      padding-left: 1.4em;
+    }
+
+    & ul {
+      list-style: none;
+
+      & > li {
+        position: relative;
+
+        /* A short pen dash in place of a bullet. */
+        &::before {
+          content: "";
+          position: absolute;
+          top: 0.86em;
+          left: -1em;
+          width: 0.5em;
+          height: 1.5px;
+          border-radius: 1px;
+          background: var(--color-pencil);
+          rotate: -8deg;
+        }
+      }
+    }
+
+    & li + li {
+      margin-top: 0.3em;
+    }
+
+    & li > :is(ul, ol) {
+      margin: 0.3em 0 0;
+    }
+
+    & ol {
+      list-style: decimal;
+    }
+
+    & ol > li::marker {
+      font-family: var(--font-serif);
+      color: var(--color-ink-muted);
+    }
+
+    & code {
+      padding: 0.05em 0.35em;
+      border-radius: var(--radius-sketch-soft);
+      background: var(--color-forest-wash);
+      font-size: 0.88em;
+      color: var(--color-ink);
+    }
+
+    & pre {
+      overflow-x: auto;
+      padding: 0.8em 1em;
+      border: var(--pen) solid var(--color-pencil-soft);
+      border-radius: var(--radius-sketch-soft);
+      background: var(--color-sheet);
+      line-height: 1.55;
+
+      & code {
+        padding: 0;
+        background: none;
+        font-size: 13px;
+      }
+    }
+
+    & blockquote {
+      padding-left: 1em;
+      border-left: 3px solid var(--color-amber-line);
+      color: var(--color-ink-muted);
+    }
+
+    & table {
+      display: block;
+      overflow-x: auto;
+      border-collapse: collapse;
+      font-size: 0.94em;
+    }
+
+    & :is(th, td) {
+      padding: 0.35em 0.8em;
+      border-bottom: 1px solid var(--color-pencil-soft);
+      text-align: left;
+    }
+
+    & th {
+      font-weight: 600;
+      color: var(--color-ink);
+    }
+
+    & hr {
+      margin: 1.6em 0;
+      border: 0;
+      border-top: var(--pen) dashed var(--color-pencil-soft);
+    }
+
+    & img {
+      max-width: 100%;
+    }
+  }
+}
+
+/* Ruled lines under handwriting, one per line of text: the rule sits where the letters rest. */
+.pen-ruled {
+  background-image: linear-gradient(transparent calc(100% - 1.5px), var(--color-forest-mist) 0);
+  background-size: 100% 1lh;
+  background-position: 0 -0.12lh;
+}
+
+/* A bar of a small chart drawn upwards, each a moment after the one before it (--grow-delay). */
+.pen-grow {
+  transform-box: fill-box;
+  transform-origin: bottom;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-grow 0.45s cubic-bezier(0.3, 1.3, 0.5, 1) var(--grow-delay, 0ms) both;
+  }
+}
+
+@keyframes pen-grow {
+  from {
+    scale: 1 0;
+  }
+}
