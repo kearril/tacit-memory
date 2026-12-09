@@ -3,12 +3,12 @@ import { Link, useSearchParams } from "react-router";
 import { ClientIcon } from "../../components/client-icons";
 import { Segmented } from "../../components/controls";
 import { ChevronDoodle, TeacupDoodle } from "../../components/doodles";
-import { Chip, EmptyState } from "../../components/pen";
+import { Chip, EmptyState, Unfold } from "../../components/pen";
 import { copy } from "../../copy";
 import { clientName } from "../../lib/client-name";
 import { rawPath } from "../../lib/routes";
 import { dateKey } from "../../lib/today";
-import { Loaded, Unfold } from "./layout";
+import { Loaded } from "./layout";
 import { type RawItem, useRawSessions } from "./queries";
 
 const text = copy.memory.raw;
@@ -125,7 +125,7 @@ function MonthDays({ month }: { readonly month: Month }) {
                 <Link
                   to={rawPath(session.id)}
                   state={1}
-                  className="group flex items-baseline gap-x-3.5 rounded-sketch-soft px-2 py-1.5 text-[15px] text-ink no-underline hover:bg-sheet"
+                  className="group flex items-baseline gap-x-3.5 rounded-sketch-soft px-2 py-1.5 text-[15px] text-ink no-underline transition-[background-color,transform] duration-150 hover:bg-sheet active:scale-[0.995] motion-reduce:transition-none motion-reduce:active:scale-100"
                 >
                   <span className="w-11 flex-none text-sm text-ink-muted tabular-nums">{text.clock(session.at)}</span>
                   <span
@@ -173,7 +173,7 @@ function MonthRow({
           type="button"
           aria-expanded={open}
           onClick={onToggle}
-          className={`pen-month grid w-full cursor-pointer grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 rounded-sketch-soft border-0 bg-transparent px-2 py-4 text-left transition-colors hover:bg-sheet/70 motion-reduce:transition-none desk:grid-cols-[6rem_minmax(0,1fr)_14rem_auto] ${open ? "bg-sheet/70" : ""}`}
+          className={`pen-month grid w-full cursor-pointer grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 rounded-sketch-soft border-0 bg-transparent px-2 py-4 text-left transition-[background-color,transform] duration-150 hover:bg-sheet/70 active:scale-[0.995] motion-reduce:transition-none motion-reduce:active:scale-100 desk:grid-cols-[6rem_minmax(0,1fr)_14rem_auto] ${open ? "bg-sheet/70" : ""}`}
         >
           <span className="font-serif text-[28px] leading-none font-semibold text-ink tabular-nums">
             <span className="sr-only">{label}</span>
@@ -218,14 +218,15 @@ export function RawView() {
   const [params, setParams] = useSearchParams();
   const [machine, setMachine] = useState(ALL);
   const [client, setClient] = useState(ALL);
-  const openMonth = params.get("month");
+  const monthParam = params.get("month");
   // The open month is kept in the address, so coming back from a conversation finds it still open.
-  const toggle = (key: string) =>
+  // Without an explicit query param, the newest month opens by default; collapsing sets month=none.
+  const toggle = (key: string, isOpen: boolean) =>
     setParams(
       (now) => {
         const next = new URLSearchParams(now);
-        if (now.get("month") === key) {
-          next.delete("month");
+        if (isOpen) {
+          next.set("month", "none");
         } else {
           next.set("month", key);
         }
@@ -247,9 +248,10 @@ export function RawView() {
             (machine === ALL || session.machine === machine) && (client === ALL || session.client === client),
         );
         const months = monthsOf(shown);
+        const openMonth = monthParam === "none" ? null : (monthParam ?? months[0]?.key ?? null);
         let year: number | null = null;
         return (
-          <div className="mt-8 max-w-5xl">
+          <div className="mx-auto mt-8 max-w-5xl">
             <p className="m-0 text-[15px] text-ink-soft">{text.lead(reply.sessions.length)}</p>
             <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
               {machines.length > 1 && (
@@ -300,7 +302,7 @@ export function RawView() {
                       key={month.key}
                       month={month}
                       open={openMonth === month.key}
-                      onToggle={() => toggle(month.key)}
+                      onToggle={() => toggle(month.key, openMonth === month.key)}
                     />,
                   ];
                 })}

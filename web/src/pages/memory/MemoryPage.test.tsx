@@ -347,24 +347,53 @@ test("a page that does not exist offers the way back to the list", async () => {
   expect(within(missing).getByRole("link", { name: text.back }).getAttribute("href")).toBe("/memory/pages");
 });
 
-test("conversations are counted by month, and a month opens to its sessions by day", async () => {
+test("workstreams open with the first active one previewed beside the list while keeping the list address", async () => {
+  fakeMemory();
+  const router = open("/memory/workstreams");
+  expect(await screen.findByText("Building the memory page.")).toBeTruthy();
+  expect(router.state.location.pathname).toBe("/memory/workstreams");
+});
+
+test("pages open with the newest verified page previewed beside the list and show explicit verified dates", async () => {
+  fakeMemory();
+  const router = open("/memory/pages");
+  expect(await screen.findByRole("heading", { name: "Cache uses Valkey" })).toBeTruthy();
+  expect(router.state.location.pathname).toBe("/memory/pages");
+  const list = screen.getByRole("navigation", { name: text.tabs.pages });
+  expect(list.textContent).toContain("12 月 8 日 校验");
+  expect(list.textContent).not.toContain("昨天 确认过");
+  expect(list.textContent).not.toContain("今天 确认过");
+
+  // Filtering the list keeps the wide-screen default preview in sync with the first matching page.
+  await userEvent.click(screen.getByRole("radio", { name: text.pages.types.lesson }));
+  expect(await screen.findByRole("heading", { name: "CRLF breaks hashes" })).toBeTruthy();
+});
+
+test("conversations are counted by month, open the newest month by default, and toggle cleanly", async () => {
   fakeMemory();
   const router = open("/memory/raw");
   expect(await screen.findByText(text.raw.lead(4))).toBeTruthy();
   const month = () => screen.getByRole("button", { name: new RegExp(text.raw.month(2026, 12)) });
   const december = month();
+  expect(december.getAttribute("aria-expanded")).toBe("true");
   for (const count of [text.raw.sessions(3), "Claude Code2", "Oh My Pi1", "box 2", "laptop 1"]) {
     expect(december.textContent).toContain(count);
   }
 
-  await userEvent.click(december);
-  expect(router.state.location.search).toBe("?month=2026-12");
   const sessions = await screen.findAllByRole("link", { name: /Fix the build|Add a page|没有用户发言/ });
   expect(sessions.map((link) => link.getAttribute("href"))).toEqual([
     "/memory/raw/box/omp/2026-12/b",
     "/memory/raw/box/claude/2026-12/a",
     "/memory/raw/laptop/claude/2026-12/c",
   ]);
+
+  await userEvent.click(december);
+  expect(router.state.location.search).toBe("?month=none");
+  expect(december.getAttribute("aria-expanded")).toBe("false");
+
+  await userEvent.click(december);
+  expect(router.state.location.search).toBe("?month=2026-12");
+  expect(december.getAttribute("aria-expanded")).toBe("true");
 
   await userEvent.click(screen.getByRole("radio", { name: "laptop" }));
   expect(month().textContent).toContain(text.raw.sessions(1));

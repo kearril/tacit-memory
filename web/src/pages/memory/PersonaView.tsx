@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { ApiError } from "../../api/client";
 import { ChevronDoodle, ScreenDoodle, TeacupDoodle } from "../../components/doodles";
-import { CardHeading, EmptyState, PaperCard, Tag } from "../../components/pen";
+import { CardHeading, EmptyState, PaperCard, Unfold } from "../../components/pen";
 import { Prose } from "../../components/prose";
 import { copy } from "../../copy";
 import { type Domain, parsePersona, type PersonaPart, type Rule, type Scope } from "../../lib/memory";
-import { Loaded, Unfold } from "./layout";
+import { Loaded } from "./layout";
 import { titlesOf, usePages, usePersona } from "./queries";
 
 const text = copy.memory.persona;
@@ -40,14 +40,36 @@ const marks: Record<string, string> = {
 function RuleList({
   part,
   pages,
+  compact = false,
 }: {
   readonly part: PersonaPart;
   readonly pages: ReadonlyMap<string, string> | undefined;
+  readonly compact?: boolean;
 }) {
   if (part.rules.length === 0) {
     return <p className="m-0 text-sm text-ink-muted">{text.emptyPart}</p>;
   }
   const mark = marks[part.name.toLowerCase()] ?? "bg-pencil";
+  if (compact) {
+    return (
+      <ul className="m-0 flex list-none flex-col p-0">
+        {part.rules.map((rule: Rule, i) => (
+          <li key={i} className="relative border-b border-dashed border-pencil-soft/80 py-2.5 pl-3.5 last:border-b-0">
+            <span
+              aria-hidden="true"
+              className={`absolute top-3 bottom-3 left-0 w-[2.5px] rounded-full opacity-80 ${mark}`}
+            />
+            {rule.scope && (
+              <div className="mb-1">
+                <ScopeLabels scope={rule.scope} />
+              </div>
+            )}
+            <Prose text={rule.text} pages={pages} className="text-[14.5px]! leading-[1.7]!" />
+          </li>
+        ))}
+      </ul>
+    );
+  }
   return (
     <ul className="m-0 flex list-none flex-col gap-3 p-0">
       {part.rules.map((rule: Rule, i) => (
@@ -76,8 +98,8 @@ function RuleList({
 function AboutMe({ part }: { readonly part: PersonaPart }) {
   return (
     <section aria-labelledby="persona-about" className="relative">
-      <h2 id="persona-about" className="m-0 flex items-center gap-3">
-        <Tag tone="forest">{part.name}</Tag>
+      <h2 id="persona-about" className="m-0 flex items-baseline gap-3">
+        <span className="font-serif text-lg font-semibold text-ink">{part.name}</span>
         <span className="text-sm font-normal text-ink-muted">{text.parts[part.name]}</span>
       </h2>
       {part.rules.length === 0 ? (
@@ -172,13 +194,14 @@ function DomainCard({
         )}
       </button>
       <Unfold open={open}>
-        <div className="flex flex-col gap-4 px-4 pt-3.5 pb-4">
+        <div className="flex flex-col gap-4 px-4 pt-3 pb-4">
           {domain.parts.map((part) => (
             <div key={part.name}>
-              <Tag tone={part.name.toLowerCase() === "must" ? "amber" : "forest"}>{part.name}</Tag>
-              <div className="mt-2">
-                <RuleList part={part} pages={pages} />
-              </div>
+              <p className="m-0 mb-1 flex items-center gap-2 text-xs font-semibold tracking-wide text-ink-muted">
+                <span>{part.name}</span>
+                <span aria-hidden="true" className="h-px flex-1 bg-pencil-soft/70" />
+              </p>
+              <RuleList part={part} pages={pages} compact />
             </div>
           ))}
         </div>
@@ -231,10 +254,14 @@ export function PersonaView() {
             </div>
             {domains.length > 0 && (
               <section aria-labelledby="persona-domains" className="xl:sticky xl:top-4">
-                <h2 id="persona-domains" className="m-0">
-                  <Tag tone="forest">{text.domains}</Tag>
+                <h2
+                  id="persona-domains"
+                  className="m-0 flex items-center gap-2 font-serif text-lg font-semibold text-ink"
+                >
+                  <span aria-hidden="true" className="size-2 flex-none rounded-full bg-forest" />
+                  {text.domains}
                 </h2>
-                <p className="mt-2 mb-4 text-sm text-ink-muted">{text.domainsLead}</p>
+                <p className="mt-1.5 mb-4 text-sm text-ink-muted">{text.domainsLead}</p>
                 <ul className="m-0 flex list-none flex-col gap-3.5 p-0">
                   {domains.map((domain, i) => (
                     <DomainCard key={domain.name} domain={domain} index={i} pages={known} />

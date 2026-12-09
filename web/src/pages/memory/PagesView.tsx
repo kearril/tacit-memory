@@ -12,13 +12,13 @@ import {
   SearchDoodle,
   TeacupDoodle,
 } from "../../components/doodles";
-import { Chip, EmptyState, PaperCard, SketchButton, Stamp, TextButton } from "../../components/pen";
+import { Chip, EmptyState, PaperCard, SketchButton, Stamp, TextButton, Unfold } from "../../components/pen";
 import { Prose } from "../../components/prose";
 import { copy } from "../../copy";
 import { pageBody, parseHistory, type Revision, STALE_DAYS } from "../../lib/memory";
 import { memoryPaths, pagePath } from "../../lib/routes";
-import { dateKey, daysBetween } from "../../lib/today";
-import { LIST, ListAndDetail, Loaded, PickOne, ROW, Unfold } from "./layout";
+import { dateKey, dayOf, daysBetween } from "../../lib/today";
+import { LIST, ListAndDetail, Loaded, PickOne, PREVIEW_ROW, ROW } from "./layout";
 import { useStepsToList } from "./steps";
 import { type PageItem, titlesOf, useCorroborate, usePage, usePageHistory, usePages } from "./queries";
 
@@ -146,10 +146,11 @@ function FilterBar({
 }
 
 function VerifiedNote({ page, today }: { readonly page: PageItem; readonly today: string }) {
-  const days = age(page, today);
+  const verified = page.verified ? dayOf(page.verified) : null;
+  const todayYear = dayOf(today).getFullYear();
   return (
     <span className="text-[12.5px] text-ink-muted tabular-nums">
-      {days === null ? text.neverVerified : text.verified(text.daysAgo(days))}
+      {verified === null ? text.neverVerified : text.verified(verified, todayYear)}
     </span>
   );
 }
@@ -158,13 +159,15 @@ function PageRow({
   page,
   today,
   steps,
+  preview,
 }: {
   readonly page: PageItem;
   readonly today: string;
   readonly steps: number | undefined;
+  readonly preview: boolean;
 }) {
   return (
-    <NavLink to={pagePath(page.slug)} state={steps} className={ROW}>
+    <NavLink to={pagePath(page.slug)} state={steps} className={`${ROW} ${preview ? PREVIEW_ROW : ""}`}>
       <span className="flex items-start gap-2.5">
         <span className="mt-0.5 flex-none">
           <TypeIcon type={page.type} size={16} />
@@ -200,21 +203,38 @@ function PageRow({
   );
 }
 
-function PageList({ pages, today }: { readonly pages: readonly PageItem[]; readonly today: string }) {
-  const [filters, setFilters] = useState(noFilters);
-  const steps = useStepsToList(useParams().slug !== undefined);
-  const shown = pages
-    .filter((page) => matches(page, filters))
-    .sort((a, b) => (b.verified ?? "").localeCompare(a.verified ?? "") || a.title.localeCompare(b.title));
+function sortPages(pages: readonly PageItem[]): PageItem[] {
+  return [...pages].sort(
+    (a, b) => (b.verified ?? "").localeCompare(a.verified ?? "") || a.title.localeCompare(b.title),
+  );
+}
+
+function PageList({
+  pages,
+  shown,
+  filters,
+  onChange,
+  today,
+  previewSlug,
+}: {
+  readonly pages: readonly PageItem[];
+  readonly shown: readonly PageItem[];
+  readonly filters: Filters;
+  readonly onChange: (filters: Filters) => void;
+  readonly today: string;
+  readonly previewSlug: string | null;
+}) {
+  const currentSlug = useParams().slug;
+  const steps = useStepsToList(currentSlug !== undefined);
   const total = pages.filter((page) => filters.deprecated || !page.deprecated).length;
   return (
     <div className="flex flex-col gap-5">
-      <FilterBar pages={pages} filters={filters} onChange={setFilters} />
+      <FilterBar pages={pages} filters={filters} onChange={onChange} />
       <p className="m-0 px-1 text-[13px] text-ink-muted">{text.count(shown.length, total)}</p>
       {shown.length === 0 ? (
         <div className="flex flex-col items-start gap-3 px-1">
           <p className="m-0 font-hand text-2xl text-ink-soft">{text.noMatch}</p>
-          <TextButton onClick={() => setFilters(noFilters)}>{copy.memory.clearFilters}</TextButton>
+          <TextButton onClick={() => onChange(noFilters)}>{copy.memory.clearFilters}</TextButton>
         </div>
       ) : (
         <nav aria-label={copy.memory.tabs.pages}>
@@ -230,7 +250,12 @@ function PageList({ pages, today }: { readonly pages: readonly PageItem[]; reado
                   exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.14 } }}
                   transition={{ type: "spring", duration: 0.4, bounce: 0.18 }}
                 >
-                  <PageRow page={page} today={today} steps={steps} />
+                  <PageRow
+                    page={page}
+                    today={today}
+                    steps={steps}
+                    preview={currentSlug === undefined && page.slug === previewSlug}
+                  />
                 </motion.li>
               ))}
             </AnimatePresence>
@@ -489,30 +514,39 @@ function Detail({
 export function PagesView() {
   const { slug } = useParams();
   const list = usePages();
+  const [filters, setFilters] = useState(noFilters);
   const today = dateKey(new Date());
   return (
     <Loaded query={list}>
-      {(reply) =>
-        reply.pages.length === 0 && slug === undefined ? (
-          <EmptyState picture={<TeacupDoodle />} message={text.empty} />
-        ) : (
+      {(reply) => {
+        if (reply.pages.length === 0 && slug === undefined) {
+          return <EmptyState picture={<TeacupDoodle />} message={text.empty} />;
+        }
+        const pageMap = new Map(reply.pages.map((page) => [page.slug, page]));
+        const shown = sortPages(reply.pages.filter((page) => matches(page, filters)));
+        const first = shown[0] ?? null;
+        return (
           <ListAndDetail
-            list={<PageList pages={reply.pages} today={today} />}
-            detail={
-              slug === undefined ? null : (
-                <Detail
-                  key={slug}
-                  slug={slug}
-                  today={today}
-                  pages={new Map(reply.pages.map((page) => [page.slug, page]))}
-                />
-              )
+            list={
+              <PageList
+                pages={reply.pages}
+                shown={shown}
+                filters={filters}
+                onChange={setFilters}
+                today={today}
+                previewSlug={first?.slug ?? null}
+              />
             }
+            detail={slug === undefined ? null : <Detail key={slug} slug={slug} today={today} pages={pageMap} />}
+            preview={
+              first === null ? null : <Detail key={first.slug} slug={first.slug} today={today} pages={pageMap} />
+            }
+            activeKey={slug}
             backTo={memoryPaths.pages}
             empty={<PickOne message={text.pick} />}
           />
-        )
-      }
+        );
+      }}
     </Loaded>
   );
 }

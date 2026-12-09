@@ -1,4 +1,3 @@
-const fullDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "full" });
 const clock = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const weekday = new Intl.DateTimeFormat("zh-CN", { weekday: "short" });
 const monthDay = (date: Date) => `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
@@ -29,7 +28,7 @@ export const zh = {
   today: {
     title: "今天",
     dayTitle: (date: Date) => monthDay(date),
-    dateLine: (date: Date) => fullDate.format(date),
+    dateLine: (date: Date) => `${date.getFullYear()} 年 ${monthDay(date)} · ${weekday.format(date)}`,
     heading: (sessions: number) => `今天，你和 agent 聊了 ${sessions} 次`,
     pastHeading: (sessions: number) => `这天，你和 agent 聊了 ${sessions} 次`,
     quietHeading: "这天很安静",
@@ -219,9 +218,9 @@ export const zh = {
       noMatch: "没有符合筛选的页。",
       pick: "挑一页看看",
       notFound: (slug: string) => `没有 ${slug} 这一页`,
-      verified: (date: string) => `${date} 确认过`,
-      daysAgo: (days: number) => (days <= 0 ? "今天" : days === 1 ? "昨天" : `${days} 天前`),
-      neverVerified: "没有确认日期",
+      verified: (date: Date, todayYear: number) =>
+        date.getFullYear() === todayYear ? `${monthDay(date)} 校验` : `${date.getFullYear()} 年 ${monthDay(date)} 校验`,
+      neverVerified: "没有校验日期",
       stale: "有阵子没确认了",
       staleWhy: (days: number) => `这一页已经 ${days} 天没人确认过了。读一读，如果还成立，告诉记忆它仍然有效。`,
       stillHolds: "仍然有效",
@@ -256,7 +255,7 @@ export const zh = {
       month: (year: number, month: number) => `${year} 年 ${month} 月`,
       monthShort: (month: number) => `${month} 月`,
       sessions: (count: number) => `${count} 场`,
-      day: (date: Date) => `${date.getMonth() + 1} 月 ${date.getDate()} 日 ${weekday.format(date)}`,
+      day: (date: Date) => `${monthDay(date)} · ${weekday.format(date)}`,
       clock: (at: Date) => clock.format(at),
       untitled: "（没有用户发言）",
       noMatch: "这个筛选下没有对话。",
@@ -500,6 +499,9 @@ export const zh = {
 
     logs: {
       lead: "最近 14 天的警告和错误",
+      filterLabel: "按级别筛",
+      filters: { all: "全部", error: "仅错误" },
+      noErrors: "最近 14 天没有错误。",
       refresh: "刷新",
       loading: "正在读日志……",
       loadFailed: (message: string) => `日志没能读出来：${message}`,

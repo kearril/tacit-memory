@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { ClientIcon } from "../../components/client-icons";
 import { BlobDoodle, BubblesDoodle, StarDoodle, StrikeDoodle, TickDoodle } from "../../components/doodles";
-import { SketchButton, Tag } from "../../components/pen";
+import { SketchButton, Tag, Unfold } from "../../components/pen";
 import { copy } from "../../copy";
 import { memoryPaths, pagePath, rawPath, workstreamPath } from "../../lib/routes";
 import { candidateKey, type ChatGroup, type DayCandidate, type DayWrite, type Entry } from "../../lib/today";
@@ -248,24 +248,26 @@ function Chat({ group }: { readonly group: ChatGroup }) {
           </span>
         ))}
       </p>
-      {open && (
-        <ul className="pen-enter mt-3.5 mb-0 flex list-none flex-col gap-3 p-0">
+      <Unfold open={open}>
+        <ul className="mt-3.5 mb-0 flex list-none flex-col gap-1.5 px-1 pb-1">
           {group.sessions.map((session) => (
-            <li key={session.id} className="flex items-baseline gap-x-3.5 text-[15px]">
-              <span className="w-11 flex-none text-ink-muted tabular-nums">
-                {text.clock(new Date(session.started))}
-              </span>
-              <span className="w-26 flex-none text-ink-soft">{clientName(session.client)}</span>
+            <li key={session.id}>
               <Link
                 to={rawPath(session.id)}
-                className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere] text-ink no-underline decoration-pencil hover:underline"
+                className="group flex items-baseline gap-x-3.5 rounded-sketch-soft px-2 py-1 text-[15px] text-ink no-underline transition-colors hover:bg-sheet/80 motion-reduce:transition-none"
               >
-                {session.first}
+                <span className="w-11 flex-none text-ink-muted tabular-nums">
+                  {text.clock(new Date(session.started))}
+                </span>
+                <span className="w-26 flex-none text-ink-soft">{clientName(session.client)}</span>
+                <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere] decoration-pencil group-hover:underline">
+                  {session.first}
+                </span>
               </Link>
             </li>
           ))}
         </ul>
-      )}
+      </Unfold>
     </>
   );
 }

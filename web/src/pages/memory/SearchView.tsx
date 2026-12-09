@@ -54,7 +54,10 @@ function titleOf(hit: SearchHit): string {
 function Result({ hit, query, index }: { readonly hit: SearchHit; readonly query: string; readonly index: number }) {
   const page = hit.layer === "page";
   return (
-    <li className="pen-enter flex gap-4 desk:gap-5" style={{ animationDelay: `${index * 70}ms` }}>
+    <li
+      className="pen-enter flex gap-4 rounded-sketch-soft border-pen border-pencil-soft bg-sheet/90 px-5 py-4 shadow-[1px_2px_0_var(--color-pencil-soft)] transition-[border-color,background-color,translate,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-pencil hover:bg-sheet hover:shadow-[3px_4px_0_var(--color-pencil-soft)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 desk:gap-5"
+      style={{ animationDelay: `${Math.min(index, 6) * 45}ms` }}
+    >
       <span className="mt-1 flex-none">{page ? <TypeIcon type={hit.type} /> : <BubblesDoodle />}</span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -68,6 +71,11 @@ function Result({ hit, query, index }: { readonly hit: SearchHit; readonly query
             {text.layers[hit.layer] ?? hit.layer}
             {!page && hit.lineFrom !== null && `，${text.lines(hit.lineFrom, hit.lineTo ?? hit.lineFrom)}`}
           </span>
+          {hit.probability !== null && (
+            <span className="font-hand text-base leading-none text-ink-muted desk:hidden">
+              {text.confidenceLevel(hit.probability)}
+            </span>
+          )}
         </div>
         <p className="mt-1.5 mb-0 line-clamp-3 text-[15px] leading-relaxed [overflow-wrap:anywhere] text-ink-soft">
           <Marked passage={plainExcerpt(hit.text)} query={query} />
@@ -84,13 +92,13 @@ function Result({ hit, query, index }: { readonly hit: SearchHit; readonly query
         )}
       </div>
       {hit.probability !== null && (
-        <div className="hidden w-28 flex-none flex-col items-end gap-1.5 pt-2 desk:flex">
+        <div className="hidden w-28 flex-none flex-col items-end gap-1.5 pt-1.5 desk:flex">
           <InkBar
             value={hit.probability}
             label={`${text.confidence}：${text.confidenceLevel(hit.probability)}`}
             className="w-full"
           />
-          <span aria-hidden="true" className="font-hand text-[17px] leading-none text-ink-muted">
+          <span aria-hidden="true" className="font-hand text-[17px] leading-none text-ink-soft">
             {text.confidenceLevel(hit.probability)}
           </span>
         </div>
@@ -111,7 +119,7 @@ export function SearchView() {
   }
 
   return (
-    <section className="mt-8 max-w-4xl" aria-busy={search.isFetching}>
+    <section className="mx-auto mt-8 max-w-4xl" aria-busy={search.isFetching}>
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
         <h2 className="m-0 min-w-0 font-serif text-2xl font-semibold [overflow-wrap:anywhere] desk:text-[28px]">
           {text.heading(query)}
@@ -163,7 +171,7 @@ export function SearchView() {
                 <p className="sr-only" role="status">
                   {text.results(search.data.items.length)}
                 </p>
-                <ol className="mt-9 mb-0 flex list-none flex-col gap-8 p-0">
+                <ol className="mt-8 mb-0 flex list-none flex-col gap-4 p-0">
                   {[...search.data.items]
                     .sort((a, b) => (b.probability ?? 0) - (a.probability ?? 0))
                     .map((hit, i) => (

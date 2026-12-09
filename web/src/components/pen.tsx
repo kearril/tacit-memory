@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from "motion/react";
 import type { ButtonHTMLAttributes, ComponentPropsWithRef, CSSProperties, ReactNode } from "react";
 import { type Tone, titleInk } from "./tone";
 
@@ -84,17 +85,23 @@ export function PaperCard({
   tone = "plain",
   fasten = "tape",
   lined = false,
+  stretch = false,
   className = "",
   children,
 }: {
   readonly tone?: Tone;
   readonly fasten?: Fasten;
   readonly lined?: boolean;
+  /** Stretch to fill a grid cell height and let children push actions to the bottom with `mt-auto`. */
+  readonly stretch?: boolean;
   readonly className?: string;
   readonly children: ReactNode;
 }) {
   return (
-    <section data-tone={tone} className={`pen-card relative isolate px-6 pt-6 pb-5.5 ${className}`}>
+    <section
+      data-tone={tone}
+      className={`pen-card relative isolate px-6 pt-6 pb-5.5 ${stretch ? "flex h-full flex-col" : ""} ${className}`}
+    >
       <svg
         aria-hidden="true"
         className="pen-card-sheet pointer-events-none absolute inset-0 -z-10 size-full overflow-visible"
@@ -112,7 +119,7 @@ export function PaperCard({
         <span aria-hidden="true" className="pen-card-sheet absolute inset-y-2 left-4 -z-10 w-px bg-rust-line/60" />
       )}
       <Fastener fasten={fasten} tone={tone} />
-      <div className="pen-card-body">{children}</div>
+      <div className={`pen-card-body ${stretch ? "flex flex-1 flex-col" : ""}`}>{children}</div>
     </section>
   );
 }
@@ -412,6 +419,29 @@ export function InkBar({
         </g>
       </svg>
     </span>
+  );
+}
+
+/** Something that opens below its heading and folds away again, its height eased both ways. */
+export function Unfold({ open, children }: { readonly open: boolean; readonly children: ReactNode }) {
+  // Motion's own reduced-motion setting leaves height alone; with less motion asked for, it changes at once and only
+  // the fade is kept.
+  const still = useReducedMotion() === true;
+  return (
+    <motion.div
+      initial={false}
+      animate={open ? { height: "auto", opacity: 1 } : { height: 0, opacity: 0 }}
+      transition={
+        still
+          ? { height: { duration: 0 }, opacity: { duration: 0.2 } }
+          : { type: "spring", duration: 0.36, bounce: 0.1 }
+      }
+      className="overflow-hidden"
+      // Folded content is out of reach of the keyboard and the screen reader, not only out of sight.
+      inert={!open}
+    >
+      {children}
+    </motion.div>
   );
 }
 

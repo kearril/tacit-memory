@@ -2,7 +2,7 @@ import { type CSSProperties, useState } from "react";
 import { Link, NavLink, useParams } from "react-router";
 import { ApiError } from "../../api/client";
 import { DoneDoodle, TeacupDoodle } from "../../components/doodles";
-import { EmptyState, PaperCard, Stamp } from "../../components/pen";
+import { EmptyState, PaperCard, Stamp, Unfold } from "../../components/pen";
 import { MoreMenu } from "../../components/popover";
 import { Prose } from "../../components/prose";
 import { copy } from "../../copy";
@@ -10,11 +10,12 @@ import {
   isWorkstreamStatus,
   type LogEntry,
   parseWorkstream,
+  plainExcerpt,
   WORKSTREAM_STATUSES,
   type WorkstreamStatus,
 } from "../../lib/memory";
 import { memoryPaths, workstreamPath } from "../../lib/routes";
-import { GroupHeading, LIST, ListAndDetail, Loaded, PickOne, ROW, Unfold } from "./layout";
+import { GroupHeading, LIST, ListAndDetail, Loaded, PickOne, PREVIEW_ROW, ROW } from "./layout";
 import { useStepsToList } from "./steps";
 import { titlesOf, usePages, useSetStatus, useWorkstream, useWorkstreams, type WorkstreamItem } from "./queries";
 
@@ -34,16 +35,19 @@ function Group({
   status,
   items,
   folds,
+  previewName,
 }: {
   readonly status: WorkstreamStatus;
   readonly items: readonly WorkstreamItem[];
   readonly folds: boolean;
+  readonly previewName: string | null;
 }) {
   const { name } = useParams();
   const steps = useStepsToList(name !== undefined);
-  // A finished workstream is out of the way until asked for, or while it is the one open; once asked, as asked.
+  // A finished workstream is out of the way until asked for, or while it is the one open or previewed; once asked, as asked.
   const [asked, setAsked] = useState<boolean | null>(null);
-  const open = asked ?? (!folds || items.some((item) => item.name === name));
+  const shownName = name ?? previewName;
+  const open = asked ?? (!folds || items.some((item) => item.name === shownName));
   if (items.length === 0) {
     return null;
   }
@@ -52,10 +56,16 @@ function Group({
     <ul className={`${LIST} mt-1`} style={{ "--mark": `--ws-${status}` } as CSSProperties}>
       {items.map((item) => (
         <li key={item.name}>
-          <NavLink to={workstreamPath(item.name)} state={steps} className={ROW}>
+          <NavLink
+            to={workstreamPath(item.name)}
+            state={steps}
+            className={`${ROW} ${name === undefined && item.name === previewName ? PREVIEW_ROW : ""}`}
+          >
             <span className="block font-medium [overflow-wrap:anywhere]">{item.name}</span>
             {item.summary && (
-              <span className="mt-0.5 line-clamp-2 block text-sm leading-snug text-ink-soft">{item.summary}</span>
+              <span className="mt-0.5 line-clamp-2 text-sm leading-snug text-ink-soft">
+                {plainExcerpt(item.summary)}
+              </span>
             )}
           </NavLink>
         </li>
@@ -85,7 +95,13 @@ function Group({
   );
 }
 
-function WorkstreamList({ items }: { readonly items: readonly WorkstreamItem[] }) {
+function WorkstreamList({
+  items,
+  previewName,
+}: {
+  readonly items: readonly WorkstreamItem[];
+  readonly previewName: string | null;
+}) {
   return (
     <nav aria-label={copy.memory.tabs.workstreams} className="flex flex-col gap-7">
       {WORKSTREAM_STATUSES.map((status) => (
@@ -93,6 +109,7 @@ function WorkstreamList({ items }: { readonly items: readonly WorkstreamItem[] }
           key={status}
           status={status}
           folds={status === "done"}
+          previewName={previewName}
           items={items.filter((item) => (isWorkstreamStatus(item.status) ? item.status : "active") === status)}
         />
       ))}
@@ -190,9 +207,11 @@ function Detail({ name, known }: { readonly name: string; readonly known: Readon
               </div>
             </header>
             {ws.summary && (
-              <p className="mt-6 mb-0 font-serif text-xl leading-relaxed text-ink-soft desk:text-[22px]">
-                {ws.summary}
-              </p>
+              <Prose
+                text={ws.summary}
+                pages={known}
+                className="mt-6 font-serif text-xl! leading-relaxed! text-ink-soft! desk:text-[22px]!"
+              />
             )}
             <div className="mt-10 flex flex-col gap-10">
               {ws.sections.length === 0 && <p className="m-0 text-ink-muted">{text.noSections}</p>}
@@ -223,6 +242,16 @@ function StatusDot({ status }: { readonly status: WorkstreamStatus }) {
   return <span aria-hidden="true" className={`size-2.5 flex-none rounded-full ${dotLook[status]}`} />;
 }
 
+function firstWorkstream(items: readonly WorkstreamItem[]): WorkstreamItem | null {
+  for (const status of WORKSTREAM_STATUSES) {
+    const found = items.find((item) => (isWorkstreamStatus(item.status) ? item.status : "active") === status);
+    if (found) {
+      return found;
+    }
+  }
+  return items[0] ?? null;
+}
+
 /** The workstreams, grouped by how they stand; one picked is read in full beside them. */
 export function WorkstreamsView() {
   const { name } = useParams();
@@ -231,18 +260,22 @@ export function WorkstreamsView() {
   const known = pages.data ? titlesOf(pages.data.pages) : undefined;
   return (
     <Loaded query={list}>
-      {(reply) =>
-        reply.workstreams.length === 0 && name === undefined ? (
-          <EmptyState picture={<TeacupDoodle />} message={text.empty} />
-        ) : (
+      {(reply) => {
+        if (reply.workstreams.length === 0 && name === undefined) {
+          return <EmptyState picture={<TeacupDoodle />} message={text.empty} />;
+        }
+        const first = firstWorkstream(reply.workstreams);
+        return (
           <ListAndDetail
-            list={<WorkstreamList items={reply.workstreams} />}
+            list={<WorkstreamList items={reply.workstreams} previewName={first?.name ?? null} />}
             detail={name === undefined ? null : <Detail key={name} name={name} known={known} />}
+            preview={first === null ? null : <Detail key={first.name} name={first.name} known={known} />}
+            activeKey={name}
             backTo={memoryPaths.workstreams}
             empty={<PickOne message={text.pick} />}
           />
-        )
-      }
+        );
+      }}
     </Loaded>
   );
 }

@@ -420,6 +420,39 @@ test("the log shows only warnings and errors, newest first by day, and counts to
   expect(screen.queryByRole("region", { name: text.logs.day(new Date(2026, 11, 6)) })).toBeNull();
   expect(screen.getByText(text.warningsToday(2))).toBeTruthy();
   expect(within(today).getByRole("button", { name: text.logs.levels.error })).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("radio", { name: text.logs.filters.error }));
+  expect(within(today).getAllByRole("listitem")).toHaveLength(1);
+  expect(within(today).getByText("The pull failed.")).toBeTruthy();
+  expect(within(today).queryByText("The decision model did not answer.")).toBeNull();
+});
+
+test("filtering logs to errors only shows an empty note when only warnings exist, and keeps URLs intact", async () => {
+  const service = fakeService();
+  service.logs = {
+    today: "2026-12-09",
+    days: [
+      {
+        date: "2026-12-09",
+        today: "2026-12-09",
+        next: 2,
+        entries: [
+          {
+            time: "2026-12-09T08:15:00+08:00",
+            level: "warning",
+            message: "Skipped record in /tmp/a.jsonl from https://api.example.com/v1/embeddings.",
+          },
+        ],
+      },
+    ],
+  };
+  open("/settings/logs");
+
+  const code = await screen.findByText("/tmp/a.jsonl");
+  expect(code.tagName).toBe("CODE");
+  expect(screen.getByText(/https:\/\/api\.example\.com\/v1\/embeddings\./)).toBeTruthy();
+  await userEvent.click(screen.getByRole("radio", { name: text.logs.filters.error }));
+  expect(await screen.findByText(text.logs.noErrors)).toBeTruthy();
 });
 
 test("a quiet log says so, with no count on its tab", async () => {

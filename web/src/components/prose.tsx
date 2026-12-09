@@ -76,7 +76,8 @@ function remarkReferences() {
   return (tree: Root) => visit(tree);
 }
 
-const linkLook = "text-forest underline decoration-forest-mist decoration-1 underline-offset-3 hover:decoration-forest";
+const linkLook =
+  "text-forest underline decoration-forest-mist/70 decoration-1 underline-offset-3 transition-colors hover:decoration-forest motion-reduce:transition-none";
 
 function components(pages: ReadonlyMap<string, string> | undefined): Components {
   return {
