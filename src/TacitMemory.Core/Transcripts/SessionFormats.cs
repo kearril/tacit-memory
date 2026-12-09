@@ -153,8 +153,10 @@ internal static partial class SessionFormats
         return null;
     }
 
-    // Output of "!" shell commands and local slash commands reaches the log as user text.
-    private static string? WithoutCommandOutput(string? text) => text is null ? null : CommandOutputTag().Replace(text, "");
+    // Output of "!" shell commands and local slash commands reaches the log as user text, and a slash command itself as
+    // tags around its name and arguments: kept as the user typed it, "/name args".
+    private static string? WithoutCommandOutput(string? text) =>
+        text is null ? null : SlashCommandTag().Replace(CommandOutputTag().Replace(text, ""), match => (match.Groups[1].Value + " " + match.Groups[2].Value).Trim());
 
     private static readonly HashSet<string> OmpSkipped =
     [
@@ -297,6 +299,9 @@ internal static partial class SessionFormats
 
     [GeneratedRegex(@"<(bash-stdout|bash-stderr|local-command-stdout|local-command-stderr)>[\s\S]*?</\1>")]
     private static partial Regex CommandOutputTag();
+
+    [GeneratedRegex(@"<command-name>([^<]*)</command-name>\s*<command-message>[^<]*</command-message>\s*(?:<command-args>([\s\S]*?)</command-args>)?")]
+    private static partial Regex SlashCommandTag();
 
     [GeneratedRegex(@"<USER_REQUEST>\s*([\s\S]*?)\s*</USER_REQUEST>")]
     private static partial Regex UserRequestTag();

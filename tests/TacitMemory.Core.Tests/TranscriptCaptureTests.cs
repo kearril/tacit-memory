@@ -278,6 +278,21 @@ public sealed class TranscriptCaptureTests : IDisposable
     }
 
     [Fact]
+    public async Task Slash_commands_read_as_typed_and_a_session_of_local_commands_alone_is_skipped()
+    {
+        const string command = "\"<command-name>/kit-ship</command-name>\\n  <command-message>kit-ship</command-message>\\n  <command-args>spec.md</command-args>\"";
+        WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeLine("user", command), ClaudeLine("assistant", "\"Starting.\""));
+        WriteSession(Sessions("claude"), "my-app/config-only.jsonl",
+            ClaudeLine("user", "\"<command-name>/config</command-name>\\n  <command-message>config</command-message>\\n  <command-args></command-args>\""),
+            ClaudeLine("user", "\"<local-command-stdout>Set theme to dark</local-command-stdout>\""));
+
+        await ScanAsync();
+
+        Assert.Equal(["workstation/claude/2026-10/0f3c2a.jsonl"], RawFiles());
+        Assert.StartsWith("""{"ts":"2026-10-30T09:00:00.000Z","role":"user","text":"/kit-ship spec.md"}""", Captured(RawFiles()[0]), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Antigravity_session_stays_one_file_when_the_full_transcript_appears_later()
     {
         const string conversation = "6a1f0c3e-2b4d-4e8f-9a7b-1c2d3e4f5a6b";

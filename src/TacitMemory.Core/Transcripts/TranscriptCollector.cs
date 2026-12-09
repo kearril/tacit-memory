@@ -71,8 +71,10 @@ internal sealed class TranscriptCollector(
                     continue;
                 }
 
-                // A main conversation always has at least one user turn; sessions without one (such as Antigravity subagents) are skipped.
-                if (!entries.Any(entry => entry.Role == "user"))
+                // A main conversation has at least one user turn; sessions without one (such as Antigravity subagents) are
+                // skipped, and so are those in which the user only ran local commands such as /config and nothing answered.
+                if (!entries.Any(entry => entry.Role == "user")
+                    || (entries.All(entry => entry.Role == "user") && entries.All(entry => entry.Text.StartsWith('/'))))
                 {
                     marks[key] = new TranscriptMark("", "", session.Path, mtime);
                     continue;
