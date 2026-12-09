@@ -24,13 +24,14 @@ export function PenScroll({
   readonly children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState<Thumb | null>(null);
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ readonly y: number; readonly scroll: number } | null>(null);
 
   useLayoutEffect(() => {
     const element = box.current;
-    if (element === null) {
+    if (element === null || content.current === null) {
       return;
     }
     const measure = () => {
@@ -46,10 +47,9 @@ export function PenScroll({
     measure();
     element.addEventListener("scroll", measure, { passive: true });
     const resize = new ResizeObserver(measure);
+    // The box changes size with the page, the content with what the list holds.
     resize.observe(element);
-    for (const child of element.children) {
-      resize.observe(child);
-    }
+    resize.observe(content.current);
     return () => {
       element.removeEventListener("scroll", measure);
       resize.disconnect();
@@ -91,7 +91,7 @@ export function PenScroll({
   return (
     <div className={`group/scroll relative ${className}`}>
       <div ref={box} className={`[scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${boxClassName}`}>
-        {children}
+        <div ref={content}>{children}</div>
       </div>
       {thumb && (
         <div aria-hidden="true" className="absolute top-0 right-0 bottom-0 w-3">
