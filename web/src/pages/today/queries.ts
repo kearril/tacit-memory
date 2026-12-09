@@ -52,7 +52,6 @@ export function useReview(date: string) {
       Promise.all([
         queries.invalidateQueries({ queryKey: ["activity", date] }),
         queries.invalidateQueries({ queryKey: ["status"] }),
-        queries.invalidateQueries({ queryKey: ["candidates"] }),
       ]),
   });
 }

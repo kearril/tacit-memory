@@ -238,7 +238,7 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
         return line[..length] + "…";
     }
 
-    private static readonly HashSet<string> FrontMatterKeys = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> FrontMatterKeys = new(StringComparer.Ordinal)
     {
         "title", "type", "tags", "sources", "created", "updated", "verified", "corroborated",
         "deprecated", "replaced_by", "supersedes", "status", "summary",
@@ -342,7 +342,10 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
         };
         var hasFrontMatter = kind != WriteOp.RuleAdd;
         var inTarget = false;
+        var inHunk = false;
         var inFrontMatter = false;
+        var frontMatterClosed = false;
+        var seenBody = false;
         var inFrontMatterList = false;
         var inSources = false;
         var newLine = 0;
@@ -359,18 +362,23 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
             if (line.StartsWith("diff --git ", StringComparison.Ordinal))
             {
                 inTarget = false;
+                inHunk = false;
                 inFrontMatter = false;
+                frontMatterClosed = false;
+                seenBody = false;
                 inFrontMatterList = false;
                 inSources = false;
                 continue;
             }
-            if (line.StartsWith("+++ ", StringComparison.Ordinal))
+            if (!inHunk && line.StartsWith("+++ ", StringComparison.Ordinal))
             {
                 var path = line[4..];
                 if (path.StartsWith("b/", StringComparison.Ordinal))
                     path = path[2..];
                 inTarget = expectedPath is null || string.Equals(path, expectedPath, StringComparison.Ordinal);
                 inFrontMatter = false;
+                frontMatterClosed = false;
+                seenBody = false;
                 inFrontMatterList = false;
                 inSources = false;
                 continue;
@@ -379,11 +387,12 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
                 continue;
             if (line.StartsWith("@@ ", StringComparison.Ordinal))
             {
+                inHunk = true;
                 newLine = ParseHunkStart(line);
                 inFrontMatterList = false;
                 continue;
             }
-            if (!line.StartsWith('+'))
+            if (!inHunk || !line.StartsWith('+'))
                 continue;
 
             var content = line[1..];
@@ -402,6 +411,7 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
                     if (trimmed == "---")
                     {
                         inFrontMatter = false;
+                        frontMatterClosed = true;
                     }
                     else if (TryFrontMatterField(content, out var key, out var value))
                     {
@@ -409,24 +419,32 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
                     }
                     continue;
                 }
-                if (trimmed == "---")
-                    continue;
-                if (TryFrontMatterField(content, out var fieldKey, out var fieldValue))
+                if (!frontMatterClosed && !seenBody)
                 {
-                    RecordWorkstreamField(fieldKey, fieldValue, ref addedSummary, ref addedStatus);
-                    inFrontMatterList = fieldValue.Length == 0 && fieldKey is "tags" or "sources" or "supersedes";
-                    continue;
-                }
-                if (inFrontMatterList)
-                {
-                    if (content.Length > 0 && char.IsWhiteSpace(content[0]) && trimmed.StartsWith("- ", StringComparison.Ordinal))
+                    if (trimmed == "---")
+                    {
+                        frontMatterClosed = true;
                         continue;
-                    inFrontMatterList = false;
+                    }
+                    if (TryFrontMatterField(content, out var fieldKey, out var fieldValue))
+                    {
+                        RecordWorkstreamField(fieldKey, fieldValue, ref addedSummary, ref addedStatus);
+                        inFrontMatterList = fieldValue.Length == 0 && fieldKey is "tags" or "sources" or "supersedes";
+                        continue;
+                    }
+                    if (inFrontMatterList)
+                    {
+                        if (content.Length > 0 && char.IsWhiteSpace(content[0]) && trimmed.StartsWith("- ", StringComparison.Ordinal))
+                            continue;
+                        inFrontMatterList = false;
+                    }
                 }
             }
 
             if (trimmed.Length == 0 || trimmed.StartsWith("```", StringComparison.Ordinal) || trimmed.StartsWith("<!--", StringComparison.Ordinal))
                 continue;
+
+            seenBody = true;
 
             if (trimmed.StartsWith('#'))
             {
@@ -460,7 +478,7 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
             }
 
             if (kind is WriteOp.PageNew or WriteOp.PageUpdate or WriteOp.PageSupersede
-                && IsBullet(trimmed) && trimmed[2..].TrimStart().StartsWith("raw/", StringComparison.Ordinal))
+                && IsBullet(trimmed) && trimmed[2..].TrimStart().StartsWith("raw:", StringComparison.Ordinal))
                 continue;
 
             bodyLine ??= CleanExcerpt(trimmed, stripLogPrefix: false);

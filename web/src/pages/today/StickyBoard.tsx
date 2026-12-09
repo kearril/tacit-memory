@@ -76,7 +76,7 @@ export function StickyBoard({
               ? "border-forest-mist/80 bg-forest-wash/55"
               : outcome?.verdict === "drop"
                 ? "border-pencil-soft bg-sheet/65 opacity-75"
-                : "border-amber-line/85 bg-note shadow-[0_2px_0_rgba(181,122,20,0.08)]";
+                : "border-amber-line/85 bg-note shadow-[0_2px_0_color-mix(in_srgb,var(--color-amber)_10%,transparent)]";
 
           return (
             <article

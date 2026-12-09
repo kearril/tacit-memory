@@ -113,7 +113,6 @@ export const zh = {
       keep: "记住它",
       drop: "不用了",
       kept: "已记住，放进了",
-      keptTail: "。所有 agent 下次开会话时都会看到。",
       dropped: "没有记，这条建议已经划掉了。",
       moved: "规则列表刚刚变了，为了不点错，这次没有执行。已经重新读取，请再看一眼。",
       failed: (message: string) => `没能完成：${message}`,

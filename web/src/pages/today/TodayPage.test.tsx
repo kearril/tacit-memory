@@ -157,6 +157,10 @@ test("today with only earlier waiting candidates shows the sticky board with age
 
   expect(approved).toEqual([{ numbers: [1], expected: ["Prefer focused unit tests."] }]);
   expect(await screen.findByText(text.ask.kept, { exact: false })).toBeTruthy();
+  // Approving the first sticky note keeps it in slot 0 ahead of the second note so the grid does not jump.
+  const cards = within(board).getAllByRole("article");
+  expect(cards[0]?.textContent).toContain("Prefer focused unit tests.");
+  expect(cards[1]?.textContent).toContain("Dry-run migrations first.");
 });
 
 test("a day with writes and zero sessions leads with writes and folds same-target writes with excerpts", async () => {
@@ -178,16 +182,31 @@ test("a day with writes and zero sessions leads with writes and folds same-targe
         title: null,
         excerpt: "Verified release checklist.",
       },
+      {
+        at: localIso(10, 2, 25),
+        kind: "ws-set",
+        target: "billing",
+        title: null,
+        excerpt: null,
+      },
+      {
+        at: localIso(10, 2, 26),
+        kind: "ws-status",
+        target: "billing",
+        title: null,
+        excerpt: "paused",
+      },
     ],
     candidates: [],
     earlierCandidates: [],
   });
   open("/");
 
-  expect(await screen.findByRole("heading", { level: 1, name: text.headingWrites(2) })).toBeTruthy();
+  expect(await screen.findByRole("heading", { level: 1, name: text.headingWrites(4) })).toBeTruthy();
   expect(screen.queryByText(/聊了 0 次/)).toBeNull();
   expect(screen.getByText("Verified release checklist.")).toBeTruthy();
-  expect(screen.getByText(text.chapter.foldedWrites(2))).toBeTruthy();
+  expect(screen.getAllByText(text.chapter.foldedWrites(2))).toHaveLength(2);
+  expect(screen.getByText(text.chapter.statusChanged("已暂停"))).toBeTruthy();
 });
 
 test("past days ignore earlier carryover candidates from other days", async () => {

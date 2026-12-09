@@ -2,7 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { ClientIcon } from "../../components/client-icons";
-import { BubblesDoodle, MoonDoodle, SunDoodle } from "../../components/doodles";
+import { BubblesDoodle, ChevronDoodle, MoonDoodle, SunDoodle } from "../../components/doodles";
 import { Unfold } from "../../components/pen";
 import { copy } from "../../copy";
 import { clientName } from "../../lib/client-name";
@@ -49,7 +49,7 @@ function formatExcerpt(card: NoteCard): string | null {
   if (!card.excerpt) {
     return null;
   }
-  if (card.kinds.length === 1 && card.kinds[0] === "ws-status") {
+  if (card.excerptKind === "ws-status") {
     const label = text.chapter.statusLabels[card.excerpt];
     if (label) {
       return text.chapter.statusChanged(label);
@@ -187,21 +187,10 @@ function ChatStrip({ group }: { readonly group: MachineChats }) {
             className="mt-2 inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent px-1.5 py-0.5 text-[13px] font-medium text-forest hover:underline"
           >
             <span>{open ? text.chapter.lessSessions : text.chapter.moreSessions(rest.length)}</span>
-            <svg
-              aria-hidden="true"
-              width="12"
-              height="12"
-              viewBox="0 0 14 14"
-              className={`transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
-            >
-              <path
-                className="stroke-forest"
-                d="M3 5.2c1.4 1.3 2.6 2.6 4 4 1.3-1.5 2.6-2.8 4-4"
-                fill="none"
-                strokeWidth={1.7}
-                strokeLinecap="round"
-              />
-            </svg>
+            <ChevronDoodle
+              size={12}
+              className={`text-forest transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+            />
           </button>
         </>
       )}
@@ -258,9 +247,7 @@ export function ChapterStream({ chapters }: { readonly chapters: readonly Chapte
             {chapter.notes.length > 0 && (
               <div
                 className={
-                  chapter.notes.length === 1
-                    ? "grid grid-cols-1"
-                    : "grid grid-cols-1 items-stretch gap-3.5 desk:grid-cols-2"
+                  chapter.notes.length === 1 ? "max-w-xl" : "grid grid-cols-1 items-stretch gap-3.5 desk:grid-cols-2"
                 }
               >
                 {chapter.notes.map((card) => (

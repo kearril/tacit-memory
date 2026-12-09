@@ -10,7 +10,7 @@ export type DayCandidate = components["schemas"]["DayCandidate"];
 export type TacitStatus = components["schemas"]["TacitStatus"];
 
 /** Gap between consecutive events that begins a new working chapter on the day spread. */
-export const CHAPTER_GAP_MS = 45 * 60_000;
+const CHAPTER_GAP_MS = 45 * 60_000;
 
 export const PERIODS: readonly Period[] = ["night", "morning", "afternoon", "evening"];
 
@@ -190,6 +190,7 @@ export interface NoteCard {
   readonly kinds: readonly string[];
   readonly latest: Date;
   readonly excerpt: string | null;
+  readonly excerptKind: string | null;
 }
 
 export interface MachineChats {
@@ -255,19 +256,15 @@ function foldNotes(writes: readonly DayWrite[]): NoteCard[] {
   const cards: NoteCard[] = [];
   for (const [key, members] of grouped) {
     const first = members[0];
-    if (!first) {
-      continue;
-    }
     const category = categoryOf(first.kind);
     const kinds = [...new Set(members.map((item) => item.kind))];
     const title = members.find((item) => item.title !== null)?.title ?? null;
-    const bestExcerpt =
-      [...members]
-        .filter((item): item is DayWrite & { readonly excerpt: string } => Boolean(item.excerpt))
-        .sort((a, b) => {
-          const priority = (EXCERPT_PRIORITY[b.kind] ?? 1) - (EXCERPT_PRIORITY[a.kind] ?? 1);
-          return priority !== 0 ? priority : Date.parse(b.at) - Date.parse(a.at);
-        })[0]?.excerpt ?? null;
+    const best = [...members]
+      .filter((item): item is DayWrite & { readonly excerpt: string } => Boolean(item.excerpt))
+      .sort((a, b) => {
+        const priority = (EXCERPT_PRIORITY[b.kind] ?? 1) - (EXCERPT_PRIORITY[a.kind] ?? 1);
+        return priority !== 0 ? priority : Date.parse(b.at) - Date.parse(a.at);
+      })[0];
     cards.push({
       id: `${key}:${first.at}`,
       category,
@@ -276,7 +273,8 @@ function foldNotes(writes: readonly DayWrite[]): NoteCard[] {
       writes: members,
       kinds,
       latest: new Date(first.at),
-      excerpt: bestExcerpt,
+      excerpt: best?.excerpt ?? null,
+      excerptKind: best?.kind ?? null,
     });
   }
   return cards.sort((a, b) => b.latest.getTime() - a.latest.getTime());
@@ -305,7 +303,7 @@ function groupByMachine(sessions: readonly DaySession[]): MachineChats[] {
         clients: [...counts].map(([client, count]) => ({ client, count })).sort((a, b) => b.count - a.count),
       };
     })
-    .sort((a, b) => Date.parse(b.sessions[0]?.started ?? "") - Date.parse(a.sessions[0]?.started ?? ""));
+    .sort((a, b) => Date.parse(b.sessions[0].started) - Date.parse(a.sessions[0].started));
 }
 
 type ChapterItem =
@@ -318,11 +316,7 @@ type ChapterItem =
  */
 export function buildChapters(
   day: ActivityDay,
-  {
-    filter = "all",
-    period = null,
-    gapMs = CHAPTER_GAP_MS,
-  }: { readonly filter?: Filter; readonly period?: Period | null; readonly gapMs?: number } = {},
+  { filter = "all", period = null }: { readonly filter?: Filter; readonly period?: Period | null } = {},
 ): Chapter[] {
   if (filter === "ask") {
     return [];
@@ -342,17 +336,17 @@ export function buildChapters(
       }
     }
   }
-  const first = items[0];
-  if (!first) {
+  if (items.length === 0) {
     return [];
   }
   items.sort((a, b) => a.at.getTime() - b.at.getTime());
 
-  const buckets: ChapterItem[][] = [];
-  for (const current of items) {
+  const buckets: ChapterItem[][] = [[items[0]]];
+  for (let i = 1; i < items.length; i++) {
+    const current = items[i];
     const lastBucket = buckets[buckets.length - 1];
-    const prev = lastBucket?.[lastBucket.length - 1];
-    if (!lastBucket || !prev || current.at.getTime() - prev.at.getTime() > gapMs) {
+    const prev = lastBucket[lastBucket.length - 1];
+    if (current.at.getTime() - prev.at.getTime() > CHAPTER_GAP_MS) {
       buckets.push([current]);
     } else {
       lastBucket.push(current);
@@ -360,28 +354,21 @@ export function buildChapters(
   }
 
   return buckets
-    .flatMap((bucket) => {
-      const firstItem = bucket[0];
-      const lastItem = bucket[bucket.length - 1];
-      if (!firstItem || !lastItem) {
-        return [];
-      }
-      const start = firstItem.at;
-      const end = lastItem.at;
+    .map((bucket) => {
+      const start = bucket[0].at;
+      const end = bucket[bucket.length - 1].at;
       const writes = bucket.flatMap((item) => (item.kind === "note" ? [item.write] : []));
       const sessions = bucket.flatMap((item) => (item.kind === "chat" ? [item.session] : []));
-      return [
-        {
-          id: `${start.toISOString()}-${end.toISOString()}`,
-          start,
-          end,
-          period: periodOf(end),
-          notes: foldNotes(writes),
-          chats: groupByMachine(sessions),
-          writeCount: writes.length,
-          sessionCount: sessions.length,
-        },
-      ];
+      return {
+        id: `${start.toISOString()}-${end.toISOString()}`,
+        start,
+        end,
+        period: periodOf(end),
+        notes: foldNotes(writes),
+        chats: groupByMachine(sessions),
+        writeCount: writes.length,
+        sessionCount: sessions.length,
+      };
     })
     .sort((a, b) => b.end.getTime() - a.end.getTime());
 }

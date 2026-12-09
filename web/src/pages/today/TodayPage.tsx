@@ -139,6 +139,7 @@ function DayStory({
   const [filter, setFilter] = useState<Filter>("all");
   const [period, setPeriod] = useState<Period | null>(null);
   const [decided, setDecided] = useState<ReadonlyMap<string, Decided>>(new Map());
+  const [pinnedOrder, setPinnedOrder] = useState<readonly string[] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const review = useReview(day.date);
 
@@ -147,10 +148,30 @@ function DayStory({
     () => (isToday ? [...day.candidates, ...day.earlierCandidates] : day.candidates),
     [day.candidates, day.earlierCandidates, isToday],
   );
+  // Once a review starts, keep every note in its original slot so neighboring cards never swap places or tilt.
   const boardCandidates = useMemo(() => {
-    const waiting = liveCandidates.filter((candidate) => !decided.has(candidateKey(candidate)));
-    return [...waiting, ...[...decided.values()].map((item) => item.candidate)];
-  }, [liveCandidates, decided]);
+    if (pinnedOrder === null) {
+      return liveCandidates;
+    }
+    const byKey = new Map<string, DayCandidate>();
+    for (const candidate of liveCandidates) {
+      byKey.set(candidateKey(candidate), candidate);
+    }
+    for (const [key, item] of decided) {
+      if (!byKey.has(key)) {
+        byKey.set(key, item.candidate);
+      }
+    }
+    const ordered: DayCandidate[] = [];
+    for (const key of pinnedOrder) {
+      const candidate = byKey.get(key);
+      if (candidate) {
+        ordered.push(candidate);
+        byKey.delete(key);
+      }
+    }
+    return [...ordered, ...byKey.values()];
+  }, [liveCandidates, decided, pinnedOrder]);
 
   const waiting = boardCandidates.filter((candidate) => !decided.has(candidateKey(candidate))).length;
   const summary = summarize(day, waiting);
@@ -183,10 +204,14 @@ function DayStory({
 
   function onReview(candidate: DayCandidate, verdict: Verdict) {
     setNotice(null);
+    const snapshot = boardCandidates.map(candidateKey);
     review.mutate(
       { candidate, verdict },
       {
-        onSuccess: () => setDecided((before) => new Map(before).set(candidateKey(candidate), { candidate, verdict })),
+        onSuccess: () => {
+          setPinnedOrder((before) => before ?? snapshot);
+          setDecided((before) => new Map(before).set(candidateKey(candidate), { candidate, verdict }));
+        },
         onError: (error) => setNotice(isMovedList(error) ? text.ask.moved : text.ask.failed(error.message)),
       },
     );

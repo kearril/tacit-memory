@@ -243,7 +243,7 @@ public sealed class ActivityReadsTests : IDisposable
     {
         Commit("pages/old-pool.md", "---\ntitle: Old pool\ntype: decision\n---\nOld settings.\n", "page: new old-pool", Utc(11, 1, 10), op: "w0");
         Commit("pages/db-pool.md", "---\ntitle: DB pool\ntype: decision\nverified: 2026-11-02\n---\n\nUse `max_conns=20` with **PgBouncer**; see [[old-pool|previous config]].\n", "page: new db-pool", Utc(11, 2, 1), op: "w1");
-        Commit("pages/db-pool.md", "---\ntitle: DB pool\ntype: decision\nverified: 2026-11-02\nupdated: 2026-11-02\n---\n\nUse `max_conns=20` with **PgBouncer**; see [[old-pool|previous config]].\n\n## Limits\nCap idle timeout at 30s.\n\n## Sources\n- raw/dev-box/claude/2026-11/abc.jsonl\n", "page: update db-pool", Utc(11, 2, 2), op: "w2");
+        Commit("pages/db-pool.md", "---\ntitle: DB pool\ntype: decision\nverified: 2026-11-02\nupdated: 2026-11-02\n---\n\nUse `max_conns=20` with **PgBouncer**; see [[old-pool|previous config]].\n\n## Limits\nCap idle timeout at 30s.\n\n## Sources\n- raw:dev-box/claude/2026-11/abc\n", "page: update db-pool", Utc(11, 2, 2), op: "w2");
 
         // Supersede changes both old and new files in one commit; excerpt must come from the new page.
         File.WriteAllText(Path.Combine(Memory, "pages/old-pool.md"), "---\ntitle: Old pool\ntype: decision\ndeprecated: true\nreplaced_by: new-pool\n---\nOld settings.\n");
@@ -273,18 +273,22 @@ public sealed class ActivityReadsTests : IDisposable
     [Fact]
     public async Task Write_excerpt_handles_metadata_only_commits_status_only_and_emoji_truncation()
     {
-        Commit("pages/notes.md", "---\ntitle: Notes\ntype: reference\n---\nInitial body.\n", "page: new notes", Utc(11, 1, 10), op: "m0");
-        Commit("pages/notes.md", "---\ntitle: Notes\ntype: reference\ntags:\n  - ops\nupdated: 2026-11-02\n---\nInitial body.\n", "page: update notes", Utc(11, 2, 1), op: "m1");
-        Commit("workstreams/my-app.md", "---\nstatus: active\n---\n", "ws: set my-app State", Utc(11, 1, 11), op: "m2");
-        Commit("workstreams/my-app.md", "---\nstatus: done\n---\n", "ws: status my-app done", Utc(11, 2, 2), op: "m3");
+        Commit("pages/notes.md", "---\ntitle: Notes\ntype: reference\n---\nInitial body.\n\n## Sources\n- raw:dev-box/claude/2026-11/s1\n", "page: new notes", Utc(11, 1, 10), op: "m0");
+        Commit("pages/notes.md", "---\ntitle: Notes\ntype: reference\ntags:\n  - ops\nupdated: 2026-11-02\n---\nInitial body.\n\n## Sources\n- raw:dev-box/claude/2026-11/s1\n- raw:dev-box/claude/2026-11/s2\n", "page: update notes", Utc(11, 2, 1), op: "m1");
+        Commit("pages/prose-fields.md", "---\ntitle: Prose fields\ntype: reference\n---\nStatus: staging healthy.\n", "page: new prose-fields", Utc(11, 2, 2), op: "m2");
+        Commit("pages/code-plus.md", "---\ntitle: Plus lines\ntype: reference\n---\n++ counter\n", "page: new code-plus", Utc(11, 2, 3), op: "m3");
+        Commit("workstreams/my-app.md", "---\nstatus: active\n---\n", "ws: set my-app State", Utc(11, 1, 11), op: "m4");
+        Commit("workstreams/my-app.md", "---\nstatus: done\n---\n", "ws: status my-app done", Utc(11, 2, 4), op: "m5");
         var longNote = new string('a', ActivityReads.FirstLength - 2) + "\ud83d\ude00 trailing";
-        Commit("workstreams/my-app.md", $"---\nstatus: done\n---\n\n## Log\n- 2026-11-02 (dev-box): {longNote}\n", "ws: log my-app", Utc(11, 2, 3), op: "m4");
+        Commit("workstreams/my-app.md", $"---\nstatus: done\n---\n\n## Log\n- 2026-11-02 (dev-box): {longNote}\n", "ws: log my-app", Utc(11, 2, 5), op: "m6");
 
         var day = await Reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None);
 
         Assert.Equal(
             [
                 (WriteOp.PageUpdate, (string?)null),
+                (WriteOp.PageNew, "Status: staging healthy."),
+                (WriteOp.PageNew, "++ counter"),
                 (WriteOp.WorkstreamStatus, "done"),
                 (WriteOp.WorkstreamLog, new string('a', ActivityReads.FirstLength - 2) + "…"),
             ],
