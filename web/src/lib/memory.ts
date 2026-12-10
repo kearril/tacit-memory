@@ -250,6 +250,13 @@ export function parseHistory(text: string): Revision[] {
 
 /** One line of a transcript, numbered from 1 as the service counts them. */
 export type TranscriptLine =
+  | {
+      readonly line: number;
+      readonly role: "meta";
+      readonly at: string | null;
+      readonly title: string | null;
+      readonly cwd: string | null;
+    }
   | { readonly line: number; readonly role: "user" | "assistant"; readonly at: string | null; readonly text: string }
   | { readonly line: number; readonly role: "tool"; readonly at: string | null; readonly summary: string };
 
@@ -265,6 +272,15 @@ export function parseTranscriptLine(json: string, line: number): TranscriptLine 
   }
   const record = value as Record<string, unknown>;
   const at = typeof record.ts === "string" ? record.ts : null;
+  if (record.role === "meta") {
+    return {
+      line,
+      role: "meta",
+      at,
+      title: typeof record.title === "string" ? record.title : null,
+      cwd: typeof record.cwd === "string" ? record.cwd : null,
+    };
+  }
   if ((record.role === "user" || record.role === "assistant") && typeof record.text === "string") {
     return { line, role: record.role, at, text: record.text };
   }

@@ -20,7 +20,7 @@ public sealed class ActivityApiTests : TacitApiTestBase
         var candidate = Assert.Single(day["candidates"]!.AsArray())!;
         Assert.Equal((1, "Prefer small commits."), (candidate["number"]!.GetValue<int>(), candidate["text"]!.GetValue<string>()));
         var session = Assert.Single(past["sessions"]!.AsArray())!;
-        Assert.Equal(("workstation", "claude", "line 1"), (session["machine"]!.GetValue<string>(), session["client"]!.GetValue<string>(), session["first"]!.GetValue<string>()));
+        Assert.Equal(("workstation", "claude", "line 1"), (session["machine"]!.GetValue<string>(), session["client"]!.GetValue<string>(), session["title"]!.GetValue<string>()));
         Assert.DoesNotContain("line 2", past.ToJsonString(), StringComparison.Ordinal);
     }
 

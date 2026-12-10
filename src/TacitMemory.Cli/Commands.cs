@@ -362,10 +362,11 @@ internal sealed class Commands(CommandRunner run)
 
     /// <summary>Capture the clients' sessions into raw/ now.</summary>
     /// <param name="dryRun">Count what a scan would capture, and write nothing.</param>
+    /// <param name="force">Capture active sessions immediately without waiting for the idle window.</param>
     /// <param name="json">Print the service's JSON.</param>
     [Command("raw scan")]
-    public Task<int> Scan(bool dryRun = false, bool json = false, CancellationToken cancellationToken = default) => run.WithService(async api =>
-        run.Print<TranscriptScan>(await api.SendAsync(HttpMethod.Post, "raw/scan", new ScanBody(dryRun), cancellationToken), json, scan =>
+    public Task<int> Scan(bool dryRun = false, bool force = false, bool json = false, CancellationToken cancellationToken = default) => run.WithService(async api =>
+        run.Print<TranscriptScan>(await api.SendAsync(HttpMethod.Post, "raw/scan", new ScanBody(dryRun, force), cancellationToken), json, scan =>
             $"{(dryRun ? "Would add" : "Added")} {scan.Added} and {(dryRun ? "update" : "updated")} {scan.Updated} transcripts; "
             + $"{scan.Waiting} sessions still active; {scan.Redactions} secrets redacted."));
 

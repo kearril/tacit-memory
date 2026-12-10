@@ -141,14 +141,14 @@ function dayPosition(at: Date): number {
 export function dayMarks(day: ActivityDay, todayCandidates: readonly DayCandidate[]): DayMark[] {
   const marks: DayMark[] = [];
   for (const session of day.sessions) {
-    const at = new Date(session.started);
+    const at = new Date(session.ended);
     marks.push({
       id: `chat:${session.id}`,
       kind: "chat",
       at,
       period: periodOf(at),
       position: dayPosition(at),
-      label: session.first,
+      label: session.title,
     });
   }
   day.writes.forEach((write, index) => {
@@ -292,7 +292,7 @@ function groupByMachine(sessions: readonly DaySession[]): MachineChats[] {
   }
   return [...byMachine.entries()]
     .map(([machine, list]) => {
-      const sorted = [...list].sort((a, b) => Date.parse(b.started) - Date.parse(a.started));
+      const sorted = [...list].sort((a, b) => Date.parse(b.ended) - Date.parse(a.ended));
       const counts = new Map<string, number>();
       for (const session of sorted) {
         counts.set(session.client, (counts.get(session.client) ?? 0) + 1);
@@ -303,7 +303,7 @@ function groupByMachine(sessions: readonly DaySession[]): MachineChats[] {
         clients: [...counts].map(([client, count]) => ({ client, count })).sort((a, b) => b.count - a.count),
       };
     })
-    .sort((a, b) => Date.parse(b.sessions[0].started) - Date.parse(a.sessions[0].started));
+    .sort((a, b) => Date.parse(b.sessions[0].ended) - Date.parse(a.sessions[0].ended));
 }
 
 type ChapterItem =
@@ -330,7 +330,7 @@ export function buildChapters(
   }
   if (filter === "all") {
     for (const session of day.sessions) {
-      const at = new Date(session.started);
+      const at = new Date(session.ended);
       if (period === null || periodOf(at) === period) {
         items.push({ kind: "chat", at, session });
       }

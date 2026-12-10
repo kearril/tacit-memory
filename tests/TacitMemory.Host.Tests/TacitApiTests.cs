@@ -215,7 +215,7 @@ public sealed class TacitApiTests : TacitApiTestBase
     {
         var session = (await GetAsync("/api/raw?client=claude"))["sessions"]![0]!;
         Assert.Equal(("workstation/claude/2026-10/s1", 60), (session["id"]!.GetValue<string>(), session["entries"]!.GetValue<int>()));
-        Assert.Equal(("workstation", "claude", "line 1"), (session["machine"]!.GetValue<string>(), session["client"]!.GetValue<string>(), session["first"]!.GetValue<string>()));
+        Assert.Equal(("workstation", "claude", "line 1"), (session["machine"]!.GetValue<string>(), session["client"]!.GetValue<string>(), session["title"]!.GetValue<string>()));
 
         // The first user turn is found past other lines and lines that cannot be read, and folded onto one line.
         var late = Path.Combine(_home.TacitHome, "raw", "box", "omp", "2026-11", "s2.jsonl");
@@ -227,7 +227,8 @@ public sealed class TacitApiTests : TacitApiTestBase
             {"ts":"2026-11-02T08:01:00Z","role":"user","text":"why\n  so   slow?"}
             """ + "\n");
         var listed = (await GetAsync("/api/raw?machine=box"))["sessions"]![0]!;
-        Assert.Equal(("2026-11-02T08:00:00Z", 4, "why so slow?"), (listed["started"]!.GetValue<string>(), listed["entries"]!.GetValue<int>(), listed["first"]!.GetValue<string>()));
+        Assert.Equal(("2026-11-02T08:00:00Z", "2026-11-02T08:01:00Z", 4, "why so slow?"),
+            (listed["started"]!.GetValue<string>(), listed["ended"]!.GetValue<string>(), listed["entries"]!.GetValue<int>(), listed["title"]!.GetValue<string>()));
 
         // Half an emoji left by a client cutting text is passed over like any line that cannot be read, not the list
         // or the session: the first turn that can be read names it, and a damaged first line does not lose its time.
@@ -236,8 +237,16 @@ public sealed class TacitApiTests : TacitApiTestBase
             {"ts":"2026-11-03T08:00:00Z","role":"user","text":"cut \ud83d"}
             {"ts":"2026-11-03T08:01:00Z","role":"user","text":"try again"}
             """ + "\n");
-        var cut = (await GetAsync("/api/raw?machine=box"))["sessions"]![1]!;
-        Assert.Equal(("2026-11-03T08:00:00Z", "try again"), (cut["started"]!.GetValue<string>(), cut["first"]!.GetValue<string>()));
+        var boxSessions = (await GetAsync("/api/raw?machine=box"))["sessions"]!.AsArray();
+        Assert.Equal(["box/omp/2026-11/s3", "box/omp/2026-11/s2"], boxSessions.Select(item => item!["id"]!.GetValue<string>()));
+        var cut = boxSessions[0]!;
+        Assert.Equal(("2026-11-03T08:00:00Z", "2026-11-03T08:01:00Z", "try again"),
+            (cut["started"]!.GetValue<string>(), cut["ended"]!.GetValue<string>(), cut["title"]!.GetValue<string>()));
+
+        // Limit caps the returned sessions and rejects non-positive values.
+        Assert.Single((await GetAsync("/api/raw?machine=box&limit=1"))["sessions"]!.AsArray());
+        using var badLimit = await _local.GetAsync(Url("/api/raw?limit=0"));
+        Assert.Equal(HttpStatusCode.BadRequest, badLimit.StatusCode);
 
         var first = await GetAsync("/api/raw/lines?id=workstation/claude/2026-10/s1&limit=10");
         Assert.Equal(10, first["lines"]!.AsArray().Count);

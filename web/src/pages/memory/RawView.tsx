@@ -14,7 +14,7 @@ import { type RawItem, useRawSessions } from "./queries";
 const text = copy.memory.raw;
 
 interface Session extends RawItem {
-  /** When it started, in local time; a transcript without a timestamp counts from the first of its folder's month. */
+  /** When it was last active, in local time; a transcript without a timestamp counts from the first of its folder's month. */
   readonly at: Date;
 }
 
@@ -32,9 +32,9 @@ function sessionsOf(items: readonly RawItem[]): Session[] {
   return items.map((item) => {
     // Without a time of its own, a session goes under its month folder; failing that, the epoch, since an invalid date
     // cannot be shown at all.
-    const started = new Date(item.started ?? NaN);
+    const active = new Date(item.ended ?? item.started ?? NaN);
     const folder = new Date(`${item.id.split("/")[2] ?? ""}-01T00:00:00`);
-    return { ...item, at: valid(started) ? started : valid(folder) ? folder : new Date(0) };
+    return { ...item, at: valid(active) ? active : valid(folder) ? folder : new Date(0) };
   });
 }
 
@@ -141,7 +141,7 @@ function MonthDays({ month }: { readonly month: Month }) {
                     <span className="sr-only">{clientName(session.client)}</span>
                   </span>
                   <span className="min-w-0 flex-1 truncate decoration-pencil group-hover:underline">
-                    {session.first ?? text.untitled}
+                    {session.title ?? text.untitled}
                   </span>
                   <span className="hidden flex-none text-[13px] text-ink-muted desk:inline">{session.machine}</span>
                 </Link>

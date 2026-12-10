@@ -2404,6 +2404,7 @@ export interface paths {
                     machine?: string;
                     client?: string;
                     month?: string;
+                    limit?: number;
                 };
                 header?: never;
                 path?: never;
@@ -2418,6 +2419,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["RawSessionsReply"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiFailure"];
                     };
                 };
                 /** @description Forbidden */
@@ -2697,7 +2707,7 @@ export interface components {
             client: string;
             machine: string;
             /** Format: date-time */
-            started: string;
+            ended: string;
         };
         ClientPreset: {
             name: string;
@@ -2740,7 +2750,9 @@ export interface components {
             client: string;
             /** Format: date-time */
             started: string;
-            first: string;
+            /** Format: date-time */
+            ended: string;
+            title: string;
         };
         DayWrite: {
             /** Format: date-time */
@@ -2875,9 +2887,10 @@ export interface components {
             machine: string;
             client: string;
             started: null | string;
+            ended: null | string;
             /** Format: int32 */
             entries: number;
-            first: null | string;
+            title: null | string;
         };
         RawLines: {
             id: string;
@@ -2933,6 +2946,8 @@ export interface components {
         ScanBody: {
             /** @default false */
             dryRun?: boolean;
+            /** @default false */
+            force?: boolean;
         };
         SearchBody: {
             query: string;

@@ -60,7 +60,7 @@ internal static class AgentGuide
           tacit rules add --section must|defaults|about|capabilities [--domain <slug> --trigger "<when>"] [--when <expr>] [--confirmed] --body "<rule>"
 
         Transcripts:
-          tacit raw list [--machine <name>] [--client <name>] [--month YYYY-MM]
+          tacit raw list [--machine <name>] [--client <name>] [--month YYYY-MM] [--limit <n>]
           tacit raw show <id>[#L<from>-<to>] [--from <line>] [--limit <n>]
 
         ## Diagnostics & user commands
@@ -76,7 +76,7 @@ internal static class AgentGuide
           tacit init [--memory <path>] [--raw <path>] [--memory-remote <url>] [--raw-remote <url>]
           tacit serve
           tacit sync [--repo memory|raw|all]
-          tacit raw scan [--dry-run]
+          tacit raw scan [--dry-run] [--force]   # pair with `tacit sync` when switching machines
           tacit reindex
 
         ## Input & exit codes

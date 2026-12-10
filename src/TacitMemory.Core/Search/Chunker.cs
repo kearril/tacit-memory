@@ -89,6 +89,8 @@ internal static class Chunker
             using var document = JsonDocument.Parse(line);
             var record = document.RootElement;
             var role = record.TryGetProperty("role", out var r) ? r.GetString() : null;
+            if (role == "meta")
+                return null;
             if (role == "tool")
                 return record.TryGetProperty("summary", out var summary) && summary.GetString() is { Length: > 0 } text ? "[tool] " + text : null;
             return record.TryGetProperty("text", out var said) && said.GetString() is { Length: > 0 } words ? $"{role}: {words}" : null;

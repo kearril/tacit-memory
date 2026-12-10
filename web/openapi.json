@@ -2427,6 +2427,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
           }
         ],
         "responses": {
@@ -2436,6 +2444,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RawSessionsReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
                 }
               }
             }
@@ -2876,7 +2894,7 @@
         "required": [
           "client",
           "machine",
-          "started"
+          "ended"
         ],
         "type": "object",
         "properties": {
@@ -2886,7 +2904,7 @@
           "machine": {
             "type": "string"
           },
-          "started": {
+          "ended": {
             "type": "string",
             "format": "date-time"
           }
@@ -3035,7 +3053,8 @@
           "machine",
           "client",
           "started",
-          "first"
+          "ended",
+          "title"
         ],
         "type": "object",
         "properties": {
@@ -3052,7 +3071,11 @@
             "type": "string",
             "format": "date-time"
           },
-          "first": {
+          "ended": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
             "type": "string"
           }
         }
@@ -3601,8 +3624,9 @@
           "machine",
           "client",
           "started",
+          "ended",
           "entries",
-          "first"
+          "title"
         ],
         "type": "object",
         "properties": {
@@ -3621,11 +3645,17 @@
               "string"
             ]
           },
+          "ended": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "entries": {
             "type": "integer",
             "format": "int32"
           },
-          "first": {
+          "title": {
             "type": [
               "null",
               "string"
@@ -3818,6 +3848,10 @@
         "type": "object",
         "properties": {
           "dryRun": {
+            "type": "boolean",
+            "default": false
+          },
+          "force": {
             "type": "boolean",
             "default": false
           }

@@ -48,6 +48,9 @@ function titleOf(hit: SearchHit): string {
   if (hit.layer === "page") {
     return hit.title ?? hit.source;
   }
+  if (hit.title) {
+    return hit.title;
+  }
   const [, client = "", month = ""] = hit.source.split("/");
   return text.rawTitle(clientName(client), month);
 }

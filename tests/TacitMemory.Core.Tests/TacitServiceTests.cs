@@ -159,7 +159,9 @@ public sealed class TacitServiceTests : IAsyncDisposable
         var service = Start("box-a");
         var session = Path.Combine(Sessions, "my-app", "s1.jsonl");
         Directory.CreateDirectory(Path.GetDirectoryName(session)!);
-        File.WriteAllText(session, """{"type":"user","timestamp":"2026-10-30T09:00:00Z","message":{"role":"user","content":"Why does the cache miss?"}}""" + "\n");
+        File.WriteAllText(session,
+            """{"type":"user","timestamp":"2026-10-30T09:00:00Z","message":{"role":"user","content":"Why does the cache miss on warm requests?"}}""" + "\n"
+            + """{"type":"assistant","timestamp":"2026-10-30T09:00:05Z","message":{"role":"assistant","content":"The cache key includes a volatile header."}}""" + "\n");
         File.SetLastWriteTimeUtc(session, _home.Clock.GetUtcNow().UtcDateTime.AddMinutes(-10));
 
         _home.Clock.Elapse(TimeSpan.FromMinutes(60));
@@ -206,7 +208,9 @@ public sealed class TacitServiceTests : IAsyncDisposable
     {
         var session = Path.Combine(Sessions, "my-app", name + ".jsonl");
         Directory.CreateDirectory(Path.GetDirectoryName(session)!);
-        File.WriteAllText(session, $$$"""{"type":"user","timestamp":"2026-10-30T09:00:00Z","message":{"role":"user","content":"{{{text}}}"}}""" + "\n");
+        File.WriteAllText(session,
+            $$$"""{"type":"user","timestamp":"2026-10-30T09:00:00Z","message":{"role":"user","content":"{{{text}}}"}}""" + "\n"
+            + """{"type":"assistant","timestamp":"2026-10-30T09:00:05Z","message":{"role":"assistant","content":"Checked the cache configuration and found the mismatch."}}""" + "\n");
         File.SetLastWriteTimeUtc(session, _home.Clock.GetUtcNow().UtcDateTime.AddMinutes(-10));
     }
 

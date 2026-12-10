@@ -20,13 +20,21 @@ type Shown =
   | { readonly kind: "tools"; readonly lines: readonly Extract<TranscriptLine, { role: "tool" }>[] }
   | { readonly kind: "unreadable"; readonly line: number };
 
-function shownOf(lines: readonly { readonly number: number; readonly json: string }[]): Shown[] {
+function shownOf(lines: readonly { readonly number: number; readonly json: string }[]): {
+  readonly shown: Shown[];
+  readonly metaTitle: string | null;
+} {
   const shown: Shown[] = [];
+  let metaTitle: string | null = null;
   for (const { number, json } of lines) {
     const line = parseTranscriptLine(json, number);
     const last = shown.at(-1);
     if (line === null) {
       shown.push({ kind: "unreadable", line: number });
+    } else if (line.role === "meta") {
+      if (metaTitle === null && line.title) {
+        metaTitle = line.title;
+      }
     } else if (line.role === "tool") {
       if (last?.kind === "tools") {
         shown[shown.length - 1] = { kind: "tools", lines: [...last.lines, line] };
@@ -37,7 +45,22 @@ function shownOf(lines: readonly { readonly number: number; readonly json: strin
       shown.push({ kind: "turn", line });
     }
   }
-  return shown;
+  return { shown, metaTitle };
+}
+
+function findRenderedLine(shown: readonly Shown[], from: number): number | null {
+  for (const item of shown) {
+    if (item.kind === "turn" && item.line.line >= from) {
+      return item.line.line;
+    }
+    if (item.kind === "tools") {
+      const match = item.lines.find((line) => line.line >= from);
+      if (match) {
+        return match.line;
+      }
+    }
+  }
+  return null;
 }
 
 // A time as the transcript wrote it, or nothing when it is not one: formatting an invalid date throws.
@@ -161,15 +184,29 @@ function Reader() {
     return () => watcher.disconnect();
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
-  // Once the lines asked for are on the page, bring them into view, once.
+  const pages = transcript.data?.pages ?? [];
+  const lines = pages.flatMap((page) => page.lines.map((json, i) => ({ number: page.from + i, json })));
+  const total = pages[0]?.total ?? null;
+  const { shown, metaTitle } = shownOf(lines);
+  const title = session.data?.title ?? metaTitle;
+  const at = dateOf(session.data?.ended ?? session.data?.started ?? null);
+
+  // Once the lines asked for are on the page, bring them into view, once. When `from` points to a non-rendered meta line,
+  // fall back to the first rendered line at or after it.
   const loaded = transcript.data !== undefined;
   const scrolled = useRef(false);
   useEffect(() => {
     if (loaded && from !== null && !scrolled.current) {
       scrolled.current = true;
-      document.getElementById(`line-${from}`)?.scrollIntoView({ block: "center" });
+      const target =
+        document.getElementById(`line-${from}`) ??
+        (() => {
+          const fallback = findRenderedLine(shown, from);
+          return fallback === null ? null : document.getElementById(`line-${fallback}`);
+        })();
+      target?.scrollIntoView({ block: "center" });
     }
-  }, [loaded, from]);
+  }, [loaded, from, shown]);
 
   if (transcript.error instanceof ApiError && transcript.error.status === 404) {
     return (
@@ -184,13 +221,6 @@ function Reader() {
       />
     );
   }
-
-  const pages = transcript.data?.pages ?? [];
-  const lines = pages.flatMap((page) => page.lines.map((json, i) => ({ number: page.from + i, json })));
-  const total = pages[0]?.total ?? null;
-  const shown = shownOf(lines);
-  const title = session.data?.first ?? null;
-  const at = dateOf(session.data?.started ?? null);
 
   return (
     <article className="mx-auto mt-8 max-w-3xl">

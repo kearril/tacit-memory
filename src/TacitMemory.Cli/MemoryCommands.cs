@@ -238,16 +238,19 @@ internal sealed class MemoryCommands(CommandRunner run)
         return run.Written(await api.SendAsync(HttpMethod.Post, "rules", rule, cancellationToken), json);
     });
 
-    /// <summary>List captured sessions: id, first message time and number of entries.</summary>
+    /// <summary>List captured sessions: id, last active time, entry count and title.</summary>
     /// <param name="machine">Only this machine's.</param>
     /// <param name="client">Only this client's.</param>
-    /// <param name="month">Only this month's, as YYYY-MM.</param>
+    /// <param name="month">Only this active month's, as YYYY-MM.</param>
+    /// <param name="limit">Maximum number of sessions to print.</param>
     /// <param name="json">Print the service's JSON.</param>
     [Command("raw list")]
-    public Task<int> RawList(string? machine = null, string? client = null, string? month = null, bool json = false, CancellationToken cancellationToken = default) =>
+    public Task<int> RawList(string? machine = null, string? client = null, string? month = null, int? limit = null, bool json = false, CancellationToken cancellationToken = default) =>
         run.WithService(async api => run.Print<RawSessionsReply>(
-            await api.GetAsync("raw" + Query(("machine", machine), ("client", client), ("month", month)), cancellationToken), json,
-            reply => reply.Sessions.Count == 0 ? "No transcripts." : string.Join('\n', reply.Sessions.Select(session => $"raw:{session.Id}  {session.Started ?? "-"}  {session.Entries} entries"))));
+            await api.GetAsync("raw" + Query(("machine", machine), ("client", client), ("month", month), ("limit", Number(limit))), cancellationToken), json,
+            reply => reply.Sessions.Count == 0 ? "No transcripts." : string.Join('\n', reply.Sessions.Select(session =>
+                $"raw:{session.Id}  {session.Ended ?? session.Started ?? "-"}  {session.Entries} entries"
+                + (session.Title is { Length: > 0 } title ? $"  {title}" : "")))));
 
     /// <summary>Print a captured session's entries, a page at a time. An id ending in #L40-52 reads those lines.</summary>
     /// <param name="id">raw:machine/client/YYYY-MM/session, with or without raw:.</param>

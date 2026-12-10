@@ -475,6 +475,36 @@ test("a conversation that is not there says so", async () => {
   expect(await screen.findByText(text.reader.notFound)).toBeTruthy();
 });
 
+test("the reader skips meta header lines without reporting unreadable, scrolls #L1 to the first turn, and queries sessions without month", async () => {
+  const memory = fakeMemory();
+  memory.raw.push({
+    id: "box/omp/2026-11/resumed",
+    machine: "box",
+    client: "omp",
+    started: "2026-11-30T23:00:00",
+    ended: "2026-12-02T10:00:00",
+    entries: 3,
+    title: "Refactor capture pipeline",
+  });
+  memory.transcripts.set("box/omp/2026-11/resumed", [
+    JSON.stringify({
+      ts: "2026-11-30T23:00:00Z",
+      role: "meta",
+      title: "Refactor capture pipeline",
+      cwd: "~/projects/my-app",
+    }),
+    JSON.stringify({ ts: "2026-11-30T23:00:00Z", role: "user", text: "Let us split the format readers." }),
+    JSON.stringify({ ts: "2026-12-02T10:00:00Z", role: "assistant", text: "Split into three files." }),
+  ]);
+
+  open("/memory/raw/box/omp/2026-11/resumed?line=1");
+  expect(await screen.findByRole("heading", { name: "Refactor capture pipeline" })).toBeTruthy();
+  expect(screen.getByText("Let us split the format readers.")).toBeTruthy();
+  expect(screen.queryByText(text.reader.unreadable(1))).toBeNull();
+  await waitFor(() => expect(scrolledTo).toEqual(["line-2"]));
+  expect(memory.sentTo("GET", "/api/raw").every((sent) => !sent.query.has("month"))).toBe(true);
+});
+
 type Hit = components["schemas"]["SearchHit"];
 
 function hit(label: string, probability: number, fields: Partial<Hit> = {}): Hit {
@@ -527,6 +557,13 @@ test("a result leads to where it was found: a page, or the lines of a conversati
   memory.search = () => ({
     items: [
       hit("cache", 0.7, { title: "Cache uses Valkey" }),
+      hit("s1", 0.5, {
+        layer: "raw",
+        source: "box/omp/2026-12/s2",
+        lineFrom: 2,
+        lineTo: 4,
+        title: "Aurora shader calibration",
+      }),
       hit("s1", 0.4, { layer: "raw", source: "box/claude/2026-11/s1", lineFrom: 40, lineTo: 52, title: null }),
     ],
     notes: [],
@@ -537,6 +574,7 @@ test("a result leads to where it was found: a page, or the lines of a conversati
   expect(router.state.location.pathname).toBe("/memory/pages/cache");
 
   await router.navigate(-1);
+  expect(await screen.findByRole("link", { name: "Aurora shader calibration" })).toBeTruthy();
   await userEvent.click(await screen.findByRole("link", { name: text.search.rawTitle("Claude Code", "2026-11") }));
   expect(router.state.location.pathname + router.state.location.search).toBe(
     "/memory/raw/box/claude/2026-11/s1?line=40&to=52",

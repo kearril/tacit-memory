@@ -16,14 +16,12 @@ namespace TacitMemory.Core.Settings;
 internal static class SettingsLoader
 {
     public const int DefaultPort = 18888;
-    public const int DefaultScanMinutes = 60;
+    public const int DefaultScanMinutes = 15;
     public const int DefaultIdleMinutes = 5;
-    public const int DefaultPullMinutes = 30;
+    public const int DefaultPullMinutes = 5;
     public const int DefaultTopK = 5;
     public const string EmbeddingKeyVariable = "TACIT_EMBEDDING_API_KEY";
     public const string DecisionKeyVariable = "TACIT_DECISION_API_KEY";
-
-    private static readonly string[] StandardClients = [SessionFormats.Claude, SessionFormats.Omp, SessionFormats.Antigravity];
 
     public static TacitSettings Load(TacitOptions options)
     {
@@ -189,7 +187,7 @@ internal static class SettingsLoader
     }
 
     private static string? FormatOf(string name) =>
-        name == "agy" ? SessionFormats.Antigravity : StandardClients.FirstOrDefault(standard => standard == name);
+        name == "agy" ? SessionFormats.Antigravity : SessionFormats.IsKnown(name) ? name : null;
 
     // A model left out is not configured; one that is written needs both its url and its model.
     private static ModelConfig? ReadModel(

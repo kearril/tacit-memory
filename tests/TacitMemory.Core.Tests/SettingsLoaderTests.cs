@@ -43,7 +43,7 @@ public sealed class SettingsLoaderTests
         Assert.Equal("dev-box", settings.Machine.Name);
         Assert.Equal(At(".tacit/memory"), settings.MemoryPath);
         Assert.Equal(At(".tacit/raw"), settings.RawPath);
-        Assert.Equal((60, 5, 30), (settings.ScanMinutes, settings.IdleMinutes, settings.PullMinutes));
+        Assert.Equal((15, 5, 5), (settings.ScanMinutes, settings.IdleMinutes, settings.PullMinutes));
         Assert.Equal((5, 0.85), (settings.TopK, settings.AbstainThreshold));
         Assert.Empty(settings.Clients);
         Assert.Equal(At(".tacit/cache/index.db"), settings.IndexPath);

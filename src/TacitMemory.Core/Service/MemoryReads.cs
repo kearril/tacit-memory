@@ -1,7 +1,7 @@
-using System.Text.Json;
 using TacitMemory.Core.Documents;
 using TacitMemory.Core.Git;
 using TacitMemory.Core.Injection;
+using TacitMemory.Core.Transcripts;
 
 namespace TacitMemory.Core.Service;
 
@@ -21,8 +21,8 @@ internal sealed record DomainRules(string Domain, string? Trigger, IReadOnlyList
 
 internal sealed record CandidateItem(int Number, string Section, string? Domain, string? Trigger, string? Tags, string Text);
 
-/// <summary>A transcript in the list: where it was kept, when it started, its line count and its first user turn (cut short).</summary>
-internal sealed record RawItem(string Id, string Machine, string Client, string? Started, int Entries, string? First);
+/// <summary>A transcript in the list: where it was kept, its start and last active times, line count and display title.</summary>
+internal sealed record RawItem(string Id, string Machine, string Client, string? Started, string? Ended, int Entries, string? Title);
 
 internal sealed record RawLines(string Id, int From, int To, int Total, IReadOnlyList<string> Lines);
 
@@ -127,19 +127,29 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
             : null;
     }
 
-    public IReadOnlyList<RawItem> RawSessions(string? machineName, string? client, string? month)
+    public IReadOnlyList<RawItem> RawSessions(string? machineName, string? client, string? month, int? limit = null)
     {
         if (!Directory.Exists(rawPath))
             return [];
-        return Directory.EnumerateFiles(rawPath, "*.jsonl", SearchOption.AllDirectories)
+        var sessions = Directory.EnumerateFiles(rawPath, "*.jsonl", SearchOption.AllDirectories)
             .Select(path => Path.GetRelativePath(rawPath, path).Replace('\\', '/'))
             .Where(relative => !relative.StartsWith(".git/", StringComparison.Ordinal) && relative.Count(c => c == '/') == 3)
             .Select(relative => (Id: relative[..^".jsonl".Length], Parts: relative.Split('/')))
-            .Where(file => (machineName is null || file.Parts[0] == machineName) && (client is null || file.Parts[1] == client) && (month is null || file.Parts[2] == month))
-            .Select(file => Summary(file.Id, file.Parts[0], file.Parts[1]))
-            .OfType<RawItem>()
-            .OrderBy(item => item.Id, StringComparer.Ordinal)
-            .ToList();
+            .Where(file => (machineName is null || file.Parts[0] == machineName)
+                && (client is null || file.Parts[1] == client)
+                && (month is null || string.CompareOrdinal(file.Parts[2], month) <= 0))
+            .Select(file => (Item: Summary(file.Id, file.Parts[0], file.Parts[1]), FolderMonth: file.Parts[2]))
+            .Where(pair => pair.Item is not null && (month is null || ActiveMonth(pair.Item!, pair.FolderMonth) == month))
+            .Select(pair => pair.Item!)
+            .OrderByDescending(item => item.Ended ?? item.Started ?? "", StringComparer.Ordinal)
+            .ThenBy(item => item.Id, StringComparer.Ordinal);
+        return limit is > 0 ? sessions.Take(limit.Value).ToList() : sessions.ToList();
+    }
+
+    private static string ActiveMonth(RawItem item, string folderMonth)
+    {
+        var stamp = item.Ended ?? item.Started;
+        return stamp is { Length: >= 7 } ? stamp[..7] : folderMonth;
     }
 
     /// <summary>
@@ -172,35 +182,18 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
         return new RawLines(bare, first, first + shown.Count - 1, lines.Length, shown);
     }
 
-    private static readonly string[] KnownClients = [Transcripts.SessionFormats.Claude, Transcripts.SessionFormats.Omp, Transcripts.SessionFormats.Antigravity, "agy"];
-
     private bool IsClient(string tag) =>
-        KnownClients.Contains(tag, StringComparer.OrdinalIgnoreCase) || clients.Contains(tag, StringComparer.OrdinalIgnoreCase);
+        SessionFormats.Names.Contains(tag, StringComparer.OrdinalIgnoreCase)
+        || tag.Equals("agy", StringComparison.OrdinalIgnoreCase)
+        || clients.Contains(tag, StringComparer.OrdinalIgnoreCase);
 
-    // Counted as the file streams by, so a list of long transcripts does not hold them in memory. Null when the file
-    // went away between listing and reading, as a sync can move it.
+    // Single streaming pass over the transcript file; null when the file vanished between listing and reading.
     private RawItem? Summary(string id, string machineName, string client)
     {
         var path = Path.Combine(rawPath, id + ".jsonl");
-        try
-        {
-            using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-            string? started = null;
-            var count = 0;
-            while (reader.ReadLine() is { } line)
-            {
-                if (line.Length == 0)
-                    continue;
-                // The first line with a time, as the day view takes it, so a damaged first line does not lose it.
-                started ??= Started(line);
-                count++;
-            }
-            return new RawItem(id, machineName, client, started, count, ActivityReads.Opening(path)?.First);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        return TranscriptFiles.ReadSummary(path) is { } summary
+            ? new RawItem(id, machineName, client, summary.Started, summary.Ended, summary.Entries, summary.Title)
+            : null;
     }
 
     [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9_][A-Za-z0-9._-]*$")]
@@ -211,18 +204,4 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
 
     private string[]? ReadLines(string id) =>
         Load(Path.Combine(rawPath, id + ".jsonl")) is { } text ? text.Split('\n', StringSplitOptions.RemoveEmptyEntries) : null;
-
-    private static string? Started(string line)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(line);
-            var root = document.RootElement;
-            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("ts", out var ts) && ts.ValueKind == JsonValueKind.String ? ActivityReads.StringOf(ts) : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
 }

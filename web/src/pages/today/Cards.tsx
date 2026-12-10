@@ -224,7 +224,7 @@ export function ClientsCard({
         <ul className="m-0 flex list-none flex-col gap-3.5 p-0">
           {clients.map((client) => {
             const seen = latest.find((item) => item.client === client);
-            const when = seen ? lastSeen(seen.started, now) : "";
+            const when = seen ? lastSeen(seen.ended, now) : "";
             return (
               <li key={client} className="flex min-w-0 items-center gap-3">
                 <ClientSticker client={client} />

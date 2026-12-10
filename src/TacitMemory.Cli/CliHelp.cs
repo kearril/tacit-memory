@@ -383,17 +383,18 @@ internal static class CliHelp
         new(
             "raw list",
             "List captured transcripts",
-            "List captured sessions with id, start timestamp and entry count.",
+            "List captured sessions newest active first, with id, last active time, entry count and title.",
             "tacit raw list [options]",
             [],
             [
                 new("--machine", "<name>", "Filter by machine name"),
                 new("--client", "<name>", "Filter by client name"),
-                new("--month", "<YYYY-MM>", "Filter by month"),
+                new("--month", "<YYYY-MM>", "Filter by active month"),
+                new("--limit", "<n>", "Maximum number of sessions to list"),
                 JsonOption,
             ],
             [
-                "tacit raw list --month 2026-12",
+                "tacit raw list --month 2026-12 --limit 20",
                 "tacit raw list --machine workstation --client claude",
             ]),
 
@@ -417,16 +418,17 @@ internal static class CliHelp
         new(
             "raw scan",
             "Scan and capture sessions now",
-            "Scan configured client session directories and capture idle sessions into raw/.",
+            "Scan configured client session directories and capture sessions into raw/. Pair with `tacit sync` when switching machines immediately.",
             "tacit raw scan [options]",
             [],
             [
                 new("--dry-run", null, "Report what would be captured without writing"),
+                new("--force", null, "Capture active sessions immediately without waiting for the idle window"),
                 JsonOption,
             ],
             [
                 "tacit raw scan --dry-run",
-                "tacit raw scan",
+                "tacit raw scan --force",
             ]),
 
         new(

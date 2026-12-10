@@ -134,11 +134,14 @@ Use Valkey with key-level TTL jitter and singleflight fill.
 每行一个规范化 JSON 对象（LF 换行，无 BOM），不含 thinking、工具输出与图片：
 
 ```json
+{"ts":"2026-10-30T09:00:00.000Z","role":"meta","title":"Fix build failure","cwd":"~/projects/my-app"}
 {"ts":"2026-10-30T09:00:00.000Z","role":"user","text":"Why does the build fail?"}
-{"ts":"2026-10-30T09:00:02.000Z","role":"tool","summary":"bash: make test"}
+{"ts":"2026-10-30T09:00:02.000Z","role":"tool","summary":"bash: Run unit tests (Makefile)"}
 {"ts":"2026-10-30T09:00:05.000Z","role":"assistant","text":"The fixture hash was outdated."}
 ```
 
-- `role` 取 `user` / `assistant`（字段 `text`）或 `tool`（字段 `summary`，脱敏后再截断至 160 字符）。
+- 可选首行 `role: "meta"`：当客户端提供原生会话标题或工作目录时写入（`ts` 取首条已提取对话记录时间，`title` 与缩短至 `~` 的 `cwd` 均经脱敏与单行规整）；无元信息的客户端或历史文件省略该行，展示层自动回退为首句 `user` 发言截断。
+- 对话与工具行 `role` 取 `user` / `assistant`（字段 `text`）或 `tool`（字段 `summary`，优先使用客户端原生工具意图摘要并在需要时附短路径，脱敏后再截断至 160 字符）。
+- 归档目录 `<YYYY-MM>` 固定按首条已提取记录定月（跨月续聊原位更新），列表排序、活跃月过滤与首页归天统一按文件最后一条真实记录的 `ts`。
 - 落盘前自动对 PEM 私钥、Authorization 头、URL 账密、JWT、常见 API Key 前缀与敏感键值赋值替换为 `[REDACTED]`；刻意不对通用长 Base64 字符串做正则替换，避免误伤 commit hash 与长路径。
 - 引用一条原始会话片段的标准标识为 `raw:<machine>/<client>/<YYYY-MM>/<session>#L<from>-<to>`，可直接传给 `tacit raw show`。
