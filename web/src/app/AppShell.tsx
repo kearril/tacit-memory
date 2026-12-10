@@ -137,7 +137,7 @@ export function AppShell() {
         </search>
       </header>
       <ScrollRestoration />
-      <main id="content" tabIndex={-1} className="flex-1 pb-28 outline-none desk:pb-16">
+      <main id="content" tabIndex={-1} className="flex-1 pt-6 pb-28 outline-none desk:pt-8 desk:pb-16">
         <Outlet />
       </main>
       <nav

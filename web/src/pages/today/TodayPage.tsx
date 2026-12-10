@@ -82,7 +82,7 @@ function Day({
   const latest = release.data?.latestVersion ?? null;
 
   return (
-    <div className="flex flex-col gap-8 desk:flex-row desk:flex-wrap desk:items-start desk:gap-12 desk:pt-8">
+    <div className="flex flex-col gap-8 desk:flex-row desk:flex-wrap desk:items-start desk:gap-12">
       <div className="min-w-0 desk:flex-[0_0_216px]">
         <History today={today} selected={date} counts={counts} />
       </div>

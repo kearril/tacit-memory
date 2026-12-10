@@ -105,7 +105,7 @@ export function AboutTab() {
             <p className="mt-0.5 mb-0 text-sm text-ink-muted">{text.tagline}</p>
           </div>
         </div>
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="my-5 flex flex-wrap items-center justify-between gap-3">
           <p className="m-0 flex items-center gap-2 text-ink-soft">
             {text.version}
             <span className="font-mono text-[15px] text-ink">{status?.version ?? "…"}</span>
@@ -118,7 +118,7 @@ export function AboutTab() {
             href={PROJECT_URL}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-9 items-center gap-2 rounded-sketch border-pen border-ink-muted bg-paper/75 px-3.5 py-1.5 text-sm font-medium text-ink no-underline transition-[translate,box-shadow,background-color,border-color] duration-150 hover:-translate-y-px hover:border-forest hover:bg-forest-wash/60 hover:shadow-[2px_3px_0_var(--color-pencil)] motion-reduce:transition-none"
+            className="inline-flex min-h-9 items-center gap-2 rounded-sketch border-pen border-ink-muted bg-paper/75 px-3.5 py-1.5 text-sm font-medium text-ink no-underline transition-[translate,box-shadow,background-color,border-color] duration-150 hover:-translate-y-px hover:border-forest hover:bg-forest-wash/60 hover:shadow-[2px_3px_0_var(--color-pencil)] motion-reduce:transition-none motion-reduce:hover:translate-y-0"
           >
             <GitHubDoodle size={16} />
             <span>{text.starAction}</span>

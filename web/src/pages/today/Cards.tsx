@@ -236,7 +236,7 @@ export function ClientsCard({
                       className="flex min-w-0 items-baseline text-[13px] text-ink-muted"
                     >
                       <span className="min-w-0 truncate">{seen.machine}</span>
-                      <span className="flex-none whitespace-nowrap">
+                      <span className="flex-none whitespace-pre">
                         {copy.clients.seenSeparator}
                         {when}
                       </span>

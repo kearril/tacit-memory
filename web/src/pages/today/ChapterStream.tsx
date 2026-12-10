@@ -221,9 +221,9 @@ function ChatStrip({ group }: { readonly group: MachineChats }) {
 
       {rest.length > 0 && (
         <>
-          <div className="-mx-3">
+          <div className="-mx-3.5">
             <Unfold open={open}>
-              <ul className="mt-0.5 mb-0 flex list-none flex-col gap-0.5 px-1 py-1">
+              <ul className="mt-0.5 mb-0 flex list-none flex-col gap-0.5 px-1.5 py-1.5">
                 {rest.map((session) => (
                   <SessionRow key={session.id} session={session} />
                 ))}

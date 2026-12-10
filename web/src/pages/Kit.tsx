@@ -367,7 +367,12 @@ export function Kit() {
             <Unfold open={unfolded}>
               <p className="m-0 text-sm text-ink-soft">{text.unfoldBody}</p>
             </Unfold>
-            <PaperHint className="mt-1">{text.paperHint}</PaperHint>
+            <div className="relative mt-1 inline-block pb-10">
+              <span className="rounded-sketch border-pen border-pencil-soft px-2 py-0.5 text-xs text-ink-muted">
+                {text.paperHintAnchor}
+              </span>
+              <PaperHint className="top-8 left-0">{text.paperHint}</PaperHint>
+            </div>
           </div>
         </PaperCard>
         <PaperCard>
