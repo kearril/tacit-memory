@@ -76,7 +76,7 @@ public sealed class RegressionTests : IDisposable
                  [{"role": "user", "content": "I moved to Lisbon last spring and love the city."}, {"role": "assistant", "content": "Lisbon is lovely."}]
                ]},
               {"question_id": "q2_abs", "question_type": "single-session-user", "question": "What is my dog's name?",
-               "is_abstention": true, "answer_session_ids": [],
+               "answer_session_ids": ["answer_s3_abs"],
                "haystack_session_ids": ["s3"], "haystack_dates": ["2023/06/01 (Thu) 09:00"],
                "haystack_sessions": [[{"role": "user", "content": "My cat is called Miso."}]]}
             ]

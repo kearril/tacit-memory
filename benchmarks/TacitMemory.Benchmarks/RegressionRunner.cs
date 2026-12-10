@@ -381,7 +381,11 @@ internal static partial class RegressionRunner
         foreach (var item in doc.RootElement.EnumerateArray())
         {
             var questionId = item.GetProperty("question_id").GetString()!;
-            var abstention = item.GetProperty("is_abstention").GetBoolean();
+            // The cleaned Hugging Face release marks abstention questions with a "_abs" question_id suffix;
+            // sampled subsets may also include an explicit boolean "is_abstention" field.
+            var abstention = item.TryGetProperty("is_abstention", out var flag)
+                ? flag.GetBoolean()
+                : questionId.EndsWith("_abs", StringComparison.Ordinal);
             var ids = item.GetProperty("haystack_session_ids").EnumerateArray().Select(e => Safe(e.GetString()!)).ToList();
             var months = item.GetProperty("haystack_dates").EnumerateArray().Select(e => Month(e.GetString()!)).ToList();
             var sessions = item.GetProperty("haystack_sessions").EnumerateArray()
