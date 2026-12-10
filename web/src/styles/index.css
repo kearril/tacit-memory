@@ -50,7 +50,6 @@
   --page-width: 1360px;
   /* Wider than this, the pages sit in the top bar; narrower, they move to a bar at the bottom. */
   --breakpoint-desk: 721px;
-  --tape-width: 70px;
 }
 
 @utility bg-dotted {
@@ -161,7 +160,7 @@
 }
 
 /* A card arriving: the sheet is laid down from left to right, then what is written on it rises into place, and what
-   holds it down (tape, clip or pin) is pressed on last. Cards side by side arrive one after another where the browser
+   holds it down (clip or pin) is pressed on last. Cards side by side arrive one after another where the browser
    can count them. Without motion they are simply there. */
 @property --pen-card-after {
   /* Registered, so sibling-index() is counted on the card itself and its children inherit the result. */

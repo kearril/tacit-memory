@@ -97,7 +97,7 @@ export function AboutTab() {
   const status = useStatus().data;
   return (
     <div className="pen-enter mt-10 grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-7">
-      <PaperCard fasten="none" stretch>
+      <PaperCard stretch>
         <div className="flex items-center gap-3.5">
           <BrandDoodle size={44} className="flex-none" />
           <div>

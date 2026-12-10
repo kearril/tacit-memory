@@ -102,9 +102,12 @@ test("the persona shows its four standing parts by their own names, with the sco
   const scope = screen.getByLabelText(text.persona.onlyOn);
   expect(scope.textContent).toContain("workstation");
   expect(scope.textContent).toContain(`claude${text.persona.or}omp`);
+  expect(scope.textContent).not.toContain("只在");
+  // Brand icon image renders for known SVG-backed clients such as claude.
+  expect(scope.querySelector("img")).not.toBeNull();
   expect(screen.getByText("Keep output short.")).toBeTruthy();
 
-  // Only Must uses a lined PaperCard on the left; Defaults and Capabilities sit directly on the dotted paper.
+  // Only Must uses a pinned PaperCard on the left; Defaults and Capabilities sit directly on the dotted paper.
   expect(screen.getByRole("heading", { level: 2, name: "Must" }).closest(".pen-card")).not.toBeNull();
   expect(screen.getByRole("heading", { level: 2, name: "Defaults" }).closest(".pen-card")).toBeNull();
   expect(screen.getByRole("heading", { level: 2, name: "Capabilities" }).closest(".pen-card")).toBeNull();

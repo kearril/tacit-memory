@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ApiError } from "../../api/client";
+import { ClientIcon } from "../../components/client-icons";
 import { ChevronDoodle, ScreenDoodle, TeacupDoodle } from "../../components/doodles";
 import { CardHeading, EmptyState, PaperCard, Unfold } from "../../components/pen";
 import { Prose } from "../../components/prose";
@@ -10,22 +11,27 @@ import { titlesOf, usePages, usePersona } from "./queries";
 
 const text = copy.memory.persona;
 
-/** Where a rule holds, as compact forest-tinted scope tags beside the text. */
+/** Where a rule holds, as dashed tags with each client's brand icon or a screen icon for machines. */
 function ScopeLabels({ scope }: { readonly scope: Scope }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5 align-middle" aria-label={text.onlyOn}>
-      {scope.map((clause, index) => (
+      {scope.map((clause) => (
         <span
           key={clause.join("|")}
-          className="inline-flex items-center gap-1 rounded-md border border-forest-mist/70 bg-forest-wash/75 px-2 py-0.5 text-[12px] leading-snug text-forest-deep"
+          className="inline-flex items-center gap-1 rounded-sketch-soft border border-dashed border-pencil px-2 py-0.5 text-[12px] leading-snug text-ink"
         >
-          {index === 0 && (
-            <>
-              <ScreenDoodle size={12} className="flex-none text-forest" />
-              <span className="text-forest">{text.onlyOnShort}</span>
-            </>
-          )}
-          <span className="font-mono font-medium">{clause.join(text.or)}</span>
+          {clause.map((term, i) => (
+            <span key={term} className="inline-flex items-center gap-1">
+              {i > 0 && <span className="font-sans text-[11px] text-ink-muted">{text.or}</span>}
+              <ClientIcon
+                client={term.toLowerCase()}
+                tone="brand"
+                size={13}
+                fallback={<ScreenDoodle size={13} className="flex-none text-forest" />}
+              />
+              <span className="font-mono font-medium">{term}</span>
+            </span>
+          ))}
         </span>
       ))}
     </span>
@@ -119,7 +125,7 @@ function PartSection({
   const hint = text.parts[part.name];
   if (part.name.toLowerCase() === "must") {
     return (
-      <PaperCard fasten="pin" lined className="pl-9!">
+      <PaperCard fasten="pin">
         <CardHeading>{part.name}</CardHeading>
         {hint && <p className="-mt-1.5 mb-3 text-[13px] text-ink-muted">{hint}</p>}
         <RuleList part={part} pages={pages} />

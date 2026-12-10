@@ -1,5 +1,8 @@
 import { useState } from "react";
+import { useDocumentTitle } from "../app/use-document-title";
+import { ClientIcon } from "../components/client-icons";
 import { FloatingNote, Segmented, Slider, Stepper, Switch, TextField } from "../components/controls";
+import { Dialog } from "../components/dialog";
 import {
   ArchiveDoodle,
   BinDoodle,
@@ -7,26 +10,35 @@ import {
   BlockDoodle,
   BrandDoodle,
   BubblesDoodle,
+  ChevronDoodle,
   ClockDoodle,
   CopyDoodle,
   CrossDoodle,
   DecisionDoodle,
   DoneDoodle,
+  DotsDoodle,
   ErrorDoodle,
+  FileDoodle,
+  FolderDoodle,
   GearDoodle,
+  GitHubDoodle,
+  InfoDoodle,
   KeyDoodle,
   LessonDoodle,
   LockDoodle,
+  MinusDoodle,
   MissingDoodle,
   MoonDoodle,
   NotebookDoodle,
   PencilDoodle,
+  PlusDoodle,
   PullDoodle,
   PulseDoodle,
   ReferenceDoodle,
   RefreshDoodle,
   RestartDoodle,
   RummageDoodle,
+  ScreenDoodle,
   SearchDoodle,
   SpinnerDoodle,
   StarDoodle,
@@ -37,7 +49,6 @@ import {
   WarningDoodle,
   WaveDoodle,
 } from "../components/doodles";
-import { Dialog } from "../components/dialog";
 import {
   CardHeading,
   Chip,
@@ -46,15 +57,16 @@ import {
   IconButton,
   InkBar,
   PaperCard,
+  PaperHint,
   PathText,
   SketchButton,
   Stamp,
   Tag,
   TextButton,
+  Unfold,
 } from "../components/pen";
 import { Bubble, MoreMenu, Tip } from "../components/popover";
 import { Prose } from "../components/prose";
-import { useDocumentTitle } from "../app/use-document-title";
 import { copy } from "../copy";
 
 const text = copy.kit;
@@ -69,6 +81,7 @@ export function Kit() {
   const [level, setLevel] = useState(0.8);
   const [count, setCount] = useState(5);
   const [note, setNote] = useState(false);
+  const [unfolded, setUnfolded] = useState(false);
   const [turned, setTurned] = useState(false);
   const [asking, setAsking] = useState(false);
 
@@ -81,7 +94,11 @@ export function Kit() {
           <CardHeading>{text.card}</CardHeading>
           <p className="m-0 text-ink-soft">{text.cardBody}</p>
         </PaperCard>
-        <PaperCard tone="warn" fasten="tape-right">
+        <PaperCard fasten="clip">
+          <CardHeading>{text.clipCard}</CardHeading>
+          <p className="m-0 text-ink-soft">{text.clipBody}</p>
+        </PaperCard>
+        <PaperCard tone="warn" fasten="pin">
           <CardHeading tone="warn">{text.warnCard}</CardHeading>
           <p className="m-0 text-amber-ink">{text.warnBody}</p>
         </PaperCard>
@@ -89,26 +106,35 @@ export function Kit() {
           <CardHeading tone="danger">{text.dangerCard}</CardHeading>
           <p className="m-0 text-rust">{text.dangerBody}</p>
         </PaperCard>
-        <PaperCard tone="ok" fasten="tape-left">
+        <PaperCard tone="ok">
           <CardHeading tone="ok">{text.okCard}</CardHeading>
           <p className="m-0 text-forest-deep">{text.okBody}</p>
         </PaperCard>
-        <PaperCard fasten="clip" lined className="pl-9!">
-          <CardHeading>{text.linedCard}</CardHeading>
-          <p className="m-0 text-ink-soft">{text.linedBody}</p>
-        </PaperCard>
-        <PaperCard tone={turned ? "danger" : "plain"} fasten="tape-right">
+        <PaperCard tone={turned ? "danger" : "plain"} fasten={turned ? "pin" : "none"}>
           <CardHeading tone={turned ? "danger" : "plain"}>{text.turnCard}</CardHeading>
           <p className="m-0 mb-4 text-ink-soft">{text.turnBody}</p>
           <SketchButton variant="secondary" size="sm" onClick={() => setTurned(!turned)}>
             {turned ? text.turnBack : text.turn}
           </SketchButton>
         </PaperCard>
-        <PaperCard fasten="tape-left">
+        <PaperCard>
           <CardHeading>{text.tags}</CardHeading>
-          <p className="m-0">
-            <Tag>Must</Tag> <Tag tone="forest">Defaults</Tag> <Tag>Lesson</Tag>
-          </p>
+          <p className="m-0 mb-3 text-sm text-ink-soft">{text.tagsBody}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Tag>Must</Tag>
+            <Tag tone="forest">Defaults</Tag>
+            <span className="inline-flex items-center gap-1 rounded-sketch-soft border border-dashed border-pencil px-2 py-0.5 text-[12px] text-ink">
+              <ScreenDoodle size={13} className="flex-none text-forest" />
+              <span className="font-mono font-medium">workstation</span>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-sketch-soft border border-dashed border-pencil px-2 py-0.5 text-[12px] text-ink">
+              <ClientIcon client="claude" tone="brand" size={13} />
+              <span className="font-mono font-medium">claude</span>
+              <span className="text-[11px] text-ink-muted">{copy.memory.persona.or}</span>
+              <ClientIcon client="omp" tone="brand" size={13} />
+              <span className="font-mono font-medium">omp</span>
+            </span>
+          </div>
         </PaperCard>
         <PaperCard>
           <CardHeading>{text.marks}</CardHeading>
@@ -128,7 +154,7 @@ export function Kit() {
             {text.redraw}
           </SketchButton>
         </PaperCard>
-        <PaperCard fasten="tape-right">
+        <PaperCard>
           <CardHeading>{text.buttons}</CardHeading>
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap gap-3">
@@ -168,19 +194,28 @@ export function Kit() {
         <PaperCard>
           <CardHeading>{text.icons}</CardHeading>
           <div className="flex flex-wrap items-center gap-4 text-ink">
-            <BrandDoodle />
+            <BrandDoodle size={28} />
             <SunDoodle />
             <MoonDoodle />
             <NotebookDoodle />
             <GearDoodle />
             <SearchDoodle />
+            <GitHubDoodle />
+            <ScreenDoodle />
+            <FileDoodle />
+            <FolderDoodle />
+            <ChevronDoodle />
+            <InfoDoodle />
+            <DotsDoodle />
+            <PlusDoodle />
+            <MinusDoodle />
             <StarDoodle sway />
             <BlobDoodle />
             <BubblesDoodle />
             <WaveDoodle />
           </div>
         </PaperCard>
-        <PaperCard fasten="tape-left">
+        <PaperCard>
           <CardHeading>{text.marks2}</CardHeading>
           <div className="flex flex-wrap items-center gap-4">
             <DoneDoodle drawn />
@@ -204,7 +239,7 @@ export function Kit() {
             <BinDoodle />
           </div>
         </PaperCard>
-        <PaperCard fasten="tape-right">
+        <PaperCard>
           <CardHeading>{text.popovers}</CardHeading>
           <div className="flex flex-wrap items-center gap-4">
             <span className="flex items-center gap-1.5">
@@ -270,7 +305,7 @@ export function Kit() {
             <PathText path={text.path} className="max-w-60" />
           </div>
         </PaperCard>
-        <PaperCard fasten="tape-left">
+        <PaperCard>
           <CardHeading>{text.stamps}</CardHeading>
           <p className="m-0 mb-4 text-ink-soft">{text.stampBody}</p>
           <p key={round} className="m-0 flex flex-wrap items-center gap-4">
@@ -284,12 +319,12 @@ export function Kit() {
             </Stamp>
           </p>
         </PaperCard>
-        <PaperCard fasten="clip">
+        <PaperCard>
           <CardHeading>{text.chips}</CardHeading>
           <p className="m-0 mb-4 text-ink-soft">{text.chipsBody}</p>
           <div className="flex flex-wrap gap-1.5">
             <Chip picked={on} onClick={() => setOn(!on)}>
-              tacit-memory
+              my-app
             </Chip>
             <Chip picked={!on} onClick={() => setOn(!on)}>
               home-server
@@ -305,7 +340,7 @@ export function Kit() {
             ))}
           </div>
         </PaperCard>
-        <PaperCard fasten="tape-right">
+        <PaperCard>
           <CardHeading>{text.pageTypes}</CardHeading>
           <p className="m-0 flex items-center gap-5">
             <span className="flex items-center gap-1.5">
@@ -323,15 +358,27 @@ export function Kit() {
             <span className="font-hand text-2xl text-ink-soft">{text.rummage}</span>
           </div>
         </PaperCard>
-        <PaperCard fasten="pin" className="desk:col-span-2">
-          <CardHeading>{text.prose}</CardHeading>
-          <Prose text={text.proseSample} pages={new Map([["retrieval-two-stage", "检索采用双路召回再精排"]])} />
+        <PaperCard>
+          <CardHeading>{text.unfold}</CardHeading>
+          <div className="flex flex-col items-start gap-3">
+            <TextButton onClick={() => setUnfolded(!unfolded)}>
+              {unfolded ? text.unfoldClose : text.unfoldOpen}
+            </TextButton>
+            <Unfold open={unfolded}>
+              <p className="m-0 text-sm text-ink-soft">{text.unfoldBody}</p>
+            </Unfold>
+            <PaperHint className="mt-1">{text.paperHint}</PaperHint>
+          </div>
         </PaperCard>
-        <PaperCard fasten="tape-right">
+        <PaperCard>
           <CardHeading>{text.note}</CardHeading>
           <SketchButton variant="secondary" onClick={() => setNote(!note)}>
             {note ? text.noteHide : text.noteShow}
           </SketchButton>
+        </PaperCard>
+        <PaperCard className="desk:col-span-2">
+          <CardHeading>{text.prose}</CardHeading>
+          <Prose text={text.proseSample} pages={new Map([["retrieval-two-stage", "检索采用双路召回再精排"]])} />
         </PaperCard>
       </div>
       <Dialog

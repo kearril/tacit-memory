@@ -14,16 +14,10 @@ const sheetLook: Record<Tone, string> = {
 };
 
 /**
- * What holds a card to the page: a strip of washi tape (centred, or towards one side), a paper clip for a card that
- * holds things to look up, such as paths or logs, a pin for news about the service itself, or "none" for a plain sheet.
+ * What holds a card to the page: `"none"` for a plain sheet, `"clip"` for reference sheets such as paths, logs or
+ * active workstreams, or `"pin"` for notices and rules that must stay visible.
  */
-type Fasten = "tape" | "tape-left" | "tape-right" | "clip" | "pin" | "none";
-
-const tapeAt: Partial<Record<Fasten, string>> = {
-  "tape-left": "left-[30%] rotate-3",
-  tape: "left-1/2 -rotate-[4deg]",
-  "tape-right": "left-[68%] -rotate-2",
-};
+type Fasten = "clip" | "pin" | "none";
 
 const pinLook: Record<Tone, string> = {
   plain: "fill-forest",
@@ -35,15 +29,6 @@ const pinLook: Record<Tone, string> = {
 function Fastener({ fasten, tone }: { readonly fasten: Fasten; readonly tone: Tone }) {
   if (fasten === "none") {
     return null;
-  }
-  const tape = tapeAt[fasten];
-  if (tape) {
-    return (
-      <span
-        aria-hidden="true"
-        className={`pen-card-fasten absolute -top-[11px] -ml-[calc(var(--tape-width)/2)] h-5 w-(--tape-width) bg-tape ${tape}`}
-      />
-    );
   }
   if (fasten === "clip") {
     return (
@@ -80,21 +65,19 @@ function Fastener({ fasten, tone }: { readonly fasten: Fasten; readonly tone: To
 }
 
 /**
- * A sheet of paper with a wobbly hand-drawn edge, held to the page by `fasten`; `lined` paper has a notebook's margin
- * line 1rem in, so its writing starts past 1.75rem. A card arrives laid down: the sheet spreads from left to right, then what is written on it rises into place and
- * what holds it down is pressed on. A change of tone washes over in place; a card turning to `danger` shakes once.
+ * A sheet of paper with a wobbly hand-drawn edge, optionally held to the page by `fasten`. A card arrives laid down:
+ * the sheet spreads from left to right, then what is written on it rises into place and what holds it down is pressed
+ * on. A change of tone washes over in place; a card turning to `danger` shakes once.
  */
 export function PaperCard({
   tone = "plain",
-  fasten = "tape",
-  lined = false,
+  fasten = "none",
   stretch = false,
   className = "",
   children,
 }: {
   readonly tone?: Tone;
   readonly fasten?: Fasten;
-  readonly lined?: boolean;
   /** Stretch to fill a grid cell height and let children push actions to the bottom with `mt-auto`. */
   readonly stretch?: boolean;
   readonly className?: string;
@@ -118,9 +101,6 @@ export function PaperCard({
           vectorEffect="non-scaling-stroke"
         />
       </svg>
-      {lined && (
-        <span aria-hidden="true" className="pen-card-sheet absolute inset-y-2 left-4 -z-10 w-px bg-rust-line/60" />
-      )}
       <Fastener fasten={fasten} tone={tone} />
       <div className={`pen-card-body ${stretch ? "flex flex-1 flex-col" : ""}`}>{children}</div>
     </section>
