@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useLatestRelease, useStatus } from "../../api/queries";
 import { useDocumentTitle } from "../../app/use-document-title";
@@ -6,6 +6,7 @@ import { MoonDoodle, SunDoodle, TeacupDoodle } from "../../components/doodles";
 import { EmptyState, Encircle, SketchButton, TextButton } from "../../components/pen";
 import { copy } from "../../copy";
 import { isDaytime } from "../../lib/daytime";
+import { emitInkDrop, patinaForDaysAgo, type ScreenPoint, setPaperAge, setPaperDayPeriod } from "../../lib/paper-world";
 import { paths } from "../../lib/routes";
 import {
   type ActivityDay,
@@ -15,6 +16,7 @@ import {
   dateOf,
   type DayCandidate,
   dayMarks,
+  daysBetween,
   type Filter,
   headingKind,
   type Period,
@@ -69,6 +71,14 @@ function Day({
 }) {
   const isToday = date === today;
   useDocumentTitle(isToday ? text.title : text.dayTitle(at));
+  const lastDateRef = useRef<string | null>(null);
+  useEffect(() => {
+    const daysAgo = Math.max(0, daysBetween(date, today));
+    const switched = lastDateRef.current !== null && lastDateRef.current !== date;
+    lastDateRef.current = date;
+    setPaperAge(patinaForDaysAgo(daysAgo), switched && daysAgo > 0);
+  }, [date, today]);
+  useEffect(() => () => setPaperAge(0), []);
   const day = useDay(date);
   const history = useHistory(today);
   const status = useStatus();
@@ -202,13 +212,19 @@ function DayStory({
     );
   }, [boardCandidates, day.date, filter, period]);
 
-  function onReview(candidate: DayCandidate, verdict: Verdict) {
+  useEffect(() => {
+    setPaperDayPeriod(period);
+    return () => setPaperDayPeriod(null);
+  }, [period]);
+
+  function onReview(candidate: DayCandidate, verdict: Verdict, point: ScreenPoint | null = null) {
     setNotice(null);
     const snapshot = boardCandidates.map(candidateKey);
     review.mutate(
       { candidate, verdict },
       {
         onSuccess: () => {
+          emitInkDrop(verdict === "keep" ? "forest" : "erase", point);
           setPinnedOrder((before) => before ?? snapshot);
           setDecided((before) => new Map(before).set(candidateKey(candidate), { candidate, verdict }));
         },

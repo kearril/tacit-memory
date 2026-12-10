@@ -1,6 +1,7 @@
 import { StarDoodle, StrikeDoodle, TickDoodle } from "../../components/doodles";
 import { SketchButton, Tag } from "../../components/pen";
 import { copy } from "../../copy";
+import { elementPoint, type ScreenPoint } from "../../lib/paper-world";
 import { candidateKey, type DayCandidate, relativeAge } from "../../lib/today";
 import type { Verdict } from "./queries";
 
@@ -41,7 +42,7 @@ export function StickyBoard({
   readonly referenceDate: string;
   readonly decided: ReadonlyMap<string, Decided>;
   readonly busy: boolean;
-  readonly onReview: (candidate: DayCandidate, verdict: Verdict) => void;
+  readonly onReview: (candidate: DayCandidate, verdict: Verdict, point?: ScreenPoint | null) => void;
 }) {
   if (candidates.length === 0) {
     return null;
@@ -138,10 +139,17 @@ export function StickyBoard({
                   </p>
                 ) : (
                   <div className="flex flex-wrap gap-2.5">
-                    <SketchButton disabled={busy} onClick={() => onReview(candidate, "keep")}>
+                    <SketchButton
+                      disabled={busy}
+                      onClick={(event) => onReview(candidate, "keep", elementPoint(event.currentTarget))}
+                    >
                       {text.ask.keep}
                     </SketchButton>
-                    <SketchButton variant="secondary" disabled={busy} onClick={() => onReview(candidate, "drop")}>
+                    <SketchButton
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={(event) => onReview(candidate, "drop", elementPoint(event.currentTarget))}
+                    >
                       {text.ask.drop}
                     </SketchButton>
                   </div>

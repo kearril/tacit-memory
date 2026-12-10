@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink, useParams } from "react-router";
 import { ApiError } from "../../api/client";
 import { Segmented, Switch } from "../../components/controls";
@@ -16,6 +16,7 @@ import { Chip, EmptyState, PaperCard, SketchButton, Stamp, TextButton, Unfold } 
 import { Prose } from "../../components/prose";
 import { copy } from "../../copy";
 import { pageBody, parseHistory, type Revision, STALE_DAYS } from "../../lib/memory";
+import { elementPoint, emitInkDrop, setPaperAge } from "../../lib/paper-world";
 import { memoryPaths, pagePath } from "../../lib/routes";
 import { dateKey, dayOf, daysBetween } from "../../lib/today";
 import { LIST, ListAndDetail, Loaded, PickOne, PREVIEW_ROW, ROW } from "./layout";
@@ -410,7 +411,15 @@ function Stale({
         <SketchButton
           size="sm"
           disabled={corroborate.isPending}
-          onClick={() => corroborate.mutate(undefined, { onSuccess: onConfirmed })}
+          onClick={(event) => {
+            const point = elementPoint(event.currentTarget);
+            corroborate.mutate(undefined, {
+              onSuccess: () => {
+                emitInkDrop("forest", point);
+                onConfirmed();
+              },
+            });
+          }}
         >
           {corroborate.isPending ? text.confirming : text.stillHolds}
         </SketchButton>
@@ -436,6 +445,12 @@ function Detail({
   const doc = usePage(slug);
   const item = pages.get(slug);
   const [confirmed, setConfirmed] = useState(false);
+  const days = item ? age(item, today) : null;
+  const pagePatina = item?.deprecated ? 0.38 : days !== null && days > STALE_DAYS ? 0.26 : 0;
+  useEffect(() => {
+    setPaperAge(pagePatina);
+    return () => setPaperAge(0);
+  }, [pagePatina]);
   if ((doc.error instanceof ApiError && doc.error.status === 404) || (doc.data && !item)) {
     return (
       <EmptyState
@@ -451,7 +466,6 @@ function Detail({
     );
   }
   const replacedBy = [...pages.values()].filter((page) => page.supersedes.includes(slug)).map((page) => page.slug);
-  const days = item ? age(item, today) : null;
   return (
     <Loaded query={doc}>
       {(reply) =>

@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { copy } from "../../copy";
+import { PAPER_STORAGE_KEY, resetPaperPrefs } from "../../lib/paper-prefs";
+import { type PaperEvent, subscribePaperWorld } from "../../lib/paper-world";
 import { fakeService, type FakeService } from "./fake-service";
 import { SettingsPage } from "./SettingsPage";
 import { testDocument } from "./test-document";
@@ -591,4 +593,65 @@ test("the abstain threshold says where its default comes from and marks it on th
   await userEvent.click(screen.getByRole("button", { name: text.advanced.heading }));
   expect(await screen.findByText(text.advanced.abstainCalibrated("0.80"))).toBeTruthy();
   expect(screen.getByText(text.advanced.abstainDefault)).toBeTruthy();
+});
+
+test("appearance settings save locally to localStorage immediately without dirtying config or calling the server", async () => {
+  resetPaperPrefs();
+  const service = fakeService();
+  open("/settings/appearance");
+
+  const rich = await screen.findByRole("radio", { name: text.appearance.presets.rich });
+  expect(screen.getByRole("radio", { name: text.appearance.presets.light }).getAttribute("aria-checked")).toBe("true");
+  await userEvent.click(rich);
+  expect(rich.getAttribute("aria-checked")).toBe("true");
+
+  const inkSwitch = screen.getByRole("switch", { name: text.appearance.inkLabel });
+  await userEvent.click(inkSwitch);
+  expect(inkSwitch.getAttribute("aria-checked")).toBe("false");
+  expect(screen.getByText(text.appearance.customNote)).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("radio", { name: text.appearance.dotStyles.repel }));
+  expect(window.localStorage.getItem(PAPER_STORAGE_KEY)).toContain('"dotStyle":"repel"');
+  expect(screen.queryByRole("region", { name: text.save.note })).toBeNull();
+  expect(service.sentTo("PUT", "/api/settings")).toEqual([]);
+
+  // Re-mounting reads back the persisted preferences from localStorage.
+  cleanup();
+  open("/settings/appearance");
+  expect(
+    (await screen.findByRole("radio", { name: text.appearance.dotStyles.repel })).getAttribute("aria-checked"),
+  ).toBe("true");
+  expect(screen.getByRole("switch", { name: text.appearance.inkLabel }).getAttribute("aria-checked")).toBe("false");
+
+  await userEvent.click(screen.getByRole("button", { name: text.appearance.reset }));
+  expect(screen.getByRole("radio", { name: text.appearance.presets.light }).getAttribute("aria-checked")).toBe("true");
+
+  // Even when localStorage rejects writes (private mode / quota), toggling keeps working in memory.
+  const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("Quota exceeded", "QuotaExceededError");
+  });
+  try {
+    const off = screen.getByRole("radio", { name: text.appearance.presets.off });
+    await userEvent.click(off);
+    expect(off.getAttribute("aria-checked")).toBe("true");
+  } finally {
+    setItem.mockRestore();
+    resetPaperPrefs();
+  }
+});
+
+test("saving config emits a forest ink drop event on the paper world", async () => {
+  const service = fakeService();
+  const events: PaperEvent[] = [];
+  const off = subscribePaperWorld((event) => events.push(event));
+  try {
+    open();
+    await loaded();
+    await userEvent.click(screen.getByRole("switch", { name: text.capture.scan }));
+    await userEvent.click(within(saveNote()).getByRole("button", { name: text.save.save }));
+    await waitFor(() => expect(service.sentTo("PUT", "/api/settings")).toHaveLength(1));
+    expect(events.some((event) => event.type === "ink" && event.kind === "forest")).toBe(true);
+  } finally {
+    off();
+  }
 });

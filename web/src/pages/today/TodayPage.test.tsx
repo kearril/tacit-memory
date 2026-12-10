@@ -5,6 +5,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { copy } from "../../copy";
+import { getPaperScene, type PaperEvent, resetPaperScene, subscribePaperWorld } from "../../lib/paper-world";
 import { TodayPage } from "./TodayPage";
 
 type ActivityDay = components["schemas"]["ActivityDay"];
@@ -75,6 +76,9 @@ function stubTodayApi(
               : null;
         return onApprove?.(body) ?? json({ status: "done", message: "Approved." });
       }
+      if (url.pathname === "/api/candidates/reject" && method === "POST") {
+        return json({ status: "done", message: "Rejected." });
+      }
       return json({ error: "not_found", message: url.pathname }, 404);
     }),
   );
@@ -94,6 +98,7 @@ function open(path = "/") {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return router;
 }
 
 beforeEach(() => {
@@ -383,4 +388,85 @@ test("wraps sidebar status in a pinned warning card when a problem needs attenti
   });
   const card = warnHeading.closest(".pen-card");
   expect(card?.getAttribute("data-tone")).toBe("warn");
+});
+
+test("links daylight slot, historical patina and semantic ink drops to Today interactions", async () => {
+  resetPaperScene();
+  stubTodayApi({
+    date: "2026-12-10",
+    sessions: [],
+    writes: [
+      {
+        at: localIso(10, 10, 15),
+        kind: "workstream_log",
+        target: "my-app",
+        title: null,
+        excerpt: "Morning check-in.",
+      },
+    ],
+    candidates: [
+      {
+        number: 1,
+        added: localIso(10, 10, 30),
+        section: "Defaults",
+        domain: null,
+        trigger: null,
+        tags: null,
+        text: "Keep rules concise.",
+      },
+      {
+        number: 2,
+        added: localIso(10, 10, 31),
+        section: "Defaults",
+        domain: null,
+        trigger: null,
+        tags: null,
+        text: "Drop noisy alerts.",
+      },
+    ],
+    earlierCandidates: [],
+  });
+
+  const events: PaperEvent[] = [];
+  const off = subscribePaperWorld((event) => events.push(event));
+  try {
+    const router = open("/");
+    const morning = await screen.findByRole("button", { name: new RegExp(text.periods.morning) });
+    await userEvent.click(morning);
+    expect(getPaperScene().daySlotOverride).toBe(1);
+
+    await userEvent.click(morning);
+    expect(getPaperScene().daySlotOverride).toBeNull();
+
+    // Clicking plain body text must not trigger ink drops.
+    await userEvent.click(screen.getByText("Morning check-in."));
+    expect(events.filter((event) => event.type === "ink")).toHaveLength(0);
+
+    // Approving emits a forest ink drop; rejecting emits an erase wash.
+    const [firstKeep] = screen.getAllByRole("button", { name: text.ask.keep });
+    if (!firstKeep) {
+      throw new Error("missing keep button");
+    }
+    await userEvent.click(firstKeep);
+    await waitFor(() => expect(events.some((event) => event.type === "ink" && event.kind === "forest")).toBe(true));
+    const [firstDrop] = screen.getAllByRole("button", { name: text.ask.drop });
+    if (!firstDrop) {
+      throw new Error("missing drop button");
+    }
+    await userEvent.click(firstDrop);
+    await waitFor(() => expect(events.some((event) => event.type === "ink" && event.kind === "erase")).toBe(true));
+
+    // Navigating to an earlier day raises paper age and triggers a developing sweep; returning to today clears age.
+    await router.navigate("/day/2026-12-03");
+    await waitFor(() => expect(getPaperScene().age).toBeGreaterThan(0));
+    expect(events.some((event) => event.type === "scene" && event.sweep === true)).toBe(true);
+
+    const sweepsBeforeReturn = events.filter((event) => event.type === "scene" && event.sweep === true).length;
+    await router.navigate("/");
+    await waitFor(() => expect(getPaperScene().age).toBe(0));
+    expect(events.filter((event) => event.type === "scene" && event.sweep === true)).toHaveLength(sweepsBeforeReturn);
+  } finally {
+    off();
+    resetPaperScene();
+  }
 });

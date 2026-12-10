@@ -11,10 +11,12 @@ export function Switch({
   checked,
   onChange,
   label,
+  disabled = false,
 }: {
   readonly checked: boolean;
   readonly onChange: (checked: boolean) => void;
   readonly label: string;
+  readonly disabled?: boolean;
 }) {
   return (
     <button
@@ -22,8 +24,9 @@ export function Switch({
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative h-6.5 w-11.5 flex-none cursor-pointer rounded-[14px_12px_15px_11px] border-pen transition-colors duration-200 motion-reduce:transition-none ${checked ? "border-forest-deep bg-forest" : "border-pencil bg-forest-wash"}`}
+      className={`relative h-6.5 w-11.5 flex-none cursor-pointer rounded-[14px_12px_15px_11px] border-pen transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none ${checked ? "border-forest-deep bg-forest" : "border-pencil bg-forest-wash"}`}
     >
       <span
         className={`absolute top-[3px] left-[3px] size-4.5 rounded-full border-pen bg-sheet transition-transform duration-300 ease-[cubic-bezier(.3,1.5,.5,1)] motion-reduce:transition-none ${checked ? "translate-x-5 border-forest-deep" : "border-ink-muted"}`}
@@ -39,12 +42,13 @@ export function Segmented<T extends string>({
   onChange,
   label,
 }: {
-  readonly value: T;
+  readonly value: T | undefined;
   readonly options: readonly { readonly value: T; readonly label: string }[];
   readonly onChange: (value: T) => void;
   readonly label: string;
 }) {
   const pill = useId();
+  const hasPicked = options.some((option) => option.value === value);
   return (
     <div
       role="radiogroup"
@@ -60,7 +64,7 @@ export function Segmented<T extends string>({
             role="radio"
             aria-checked={picked}
             // As a radio group: one stop for Tab, the arrow keys move the choice.
-            tabIndex={picked ? 0 : -1}
+            tabIndex={picked || (!hasPicked && i === 0) ? 0 : -1}
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => {
               const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
@@ -92,7 +96,7 @@ export function Segmented<T extends string>({
   );
 }
 
-/** A slider with words at both ends, for a value between 0 and 1; `mark` pencils in one value under it, such as the default. */
+/** A slider with words at both ends; `mark` pencils in one value under it, such as the default. */
 export function Slider({
   value,
   onChange,
@@ -100,6 +104,11 @@ export function Slider({
   low,
   high,
   mark,
+  min = 0,
+  max = 1,
+  step = 0.01,
+  disabled = false,
+  format = (n) => n.toFixed(2),
 }: {
   readonly value: number;
   readonly onChange: (value: number) => void;
@@ -107,25 +116,32 @@ export function Slider({
   readonly low: string;
   readonly high: string;
   readonly mark?: { readonly value: number; readonly label: string };
+  readonly min?: number;
+  readonly max?: number;
+  readonly step?: number;
+  readonly disabled?: boolean;
+  readonly format?: (value: number) => string;
 }) {
+  const markRatio = mark && max > min ? (mark.value - min) / (max - min) : 0;
   return (
     <div className="flex flex-col gap-1.5">
       <input
         type="range"
-        min={0}
-        max={1}
-        step={0.01}
+        min={min}
+        max={max}
+        step={step}
         value={value}
+        disabled={disabled}
         aria-label={label}
-        aria-valuetext={value.toFixed(2)}
+        aria-valuetext={format(value)}
         onChange={(event) => onChange(Number(event.currentTarget.value))}
-        className="w-full cursor-pointer accent-forest"
+        className="w-full cursor-pointer accent-forest disabled:cursor-not-allowed"
       />
       {mark && (
         // The thumb's centre runs from half a thumb in at one end to half a thumb in at the other: 16px wide.
         <span
           aria-hidden="true"
-          style={{ left: `calc(8px + ${mark.value} * (100% - 16px))` }}
+          style={{ left: `calc(8px + ${markRatio} * (100% - 16px))` }}
           className="relative -mt-1 flex w-fit -translate-x-1/2 flex-col items-center text-[11px] leading-none text-ink-muted"
         >
           <span className="h-1.5 w-px bg-ink-muted" />
