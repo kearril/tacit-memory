@@ -128,49 +128,6 @@
       }
     }
   }
-
-  /* Sliding underline for frameless tab/nav bars, anchored to the current item. */
-  .slide-underline {
-    position: relative;
-    isolation: isolate;
-
-    &::before {
-      content: "";
-      position: absolute;
-      pointer-events: none;
-      position-anchor: var(--mark);
-      inset-block-start: calc(anchor(self-end) - 2px);
-      inset-inline-start: anchor(self-start);
-      inset-inline-end: anchor(self-end);
-      block-size: 2px;
-      border-radius: 2px;
-      background: var(--color-forest);
-
-      @media (forced-colors: active) {
-        background: CanvasText;
-      }
-
-      @media (prefers-reduced-motion: no-preference) {
-        transition:
-          inset-inline-start 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-          inset-inline-end 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-      }
-    }
-
-    & :is([aria-current="page"], [data-current]) {
-      anchor-name: var(--mark);
-    }
-
-    &:not(:has(:is([aria-current="page"], [data-current])))::before {
-      display: none;
-    }
-
-    @supports not (position-anchor: --a) {
-      &::before {
-        content: none;
-      }
-    }
-  }
 }
 
 /* Something new on the page, such as another day or a list just opened, rising softly into place. */

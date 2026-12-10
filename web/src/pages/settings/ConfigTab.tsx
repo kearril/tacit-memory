@@ -389,7 +389,7 @@ function AdvancedSection({
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.28, ease: "easeOut" }}
-            className="overflow-hidden px-1 pt-5 pb-2"
+            className="-mx-2 overflow-hidden px-2 pt-5 pb-2"
           >
             <div className="flex flex-col gap-7 border-t border-dashed border-pencil-soft/80 pt-5">
               <div className="flex flex-wrap items-center gap-4">

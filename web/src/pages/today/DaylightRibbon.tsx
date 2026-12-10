@@ -70,7 +70,7 @@ export function DaylightRibbon({
         </div>
 
         <div className="flex items-center gap-3 text-xs text-ink-muted">
-          <div className="hidden items-center gap-3 desk:flex">
+          <div className="flex items-center gap-3">
             <span className="flex items-center gap-1">
               <span aria-hidden="true" className="size-1.5 rounded-full bg-pencil/85" />
               {text.ribbon.legend.chat}

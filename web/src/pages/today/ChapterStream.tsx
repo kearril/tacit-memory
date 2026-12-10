@@ -108,7 +108,7 @@ function NoteSlip({ card }: { readonly card: NoteCard }) {
           <span className="tabular-nums">{clock}</span>
         </header>
 
-        <h3 className="m-0 font-serif text-[19px] leading-snug font-semibold text-ink">
+        <h3 className="m-0 font-serif text-[19px] leading-snug font-semibold [overflow-wrap:anywhere] text-ink">
           {place === null ? (
             headline
           ) : (
@@ -146,16 +146,12 @@ function NoteSlip({ card }: { readonly card: NoteCard }) {
           <span className="tabular-nums">{clock}</span>
         </header>
         <h3 className="m-0 font-sans text-[15px] leading-relaxed font-normal [overflow-wrap:anywhere] text-ink">
-          {place === null ? (
-            headline
-          ) : (
-            <Link
-              to={place}
-              className="text-ink no-underline decoration-forest-mist decoration-2 underline-offset-4 group-hover:underline after:absolute after:inset-0 focus-visible:outline-none"
-            >
-              {headline}
-            </Link>
-          )}
+          <Link
+            to={memoryPaths.persona}
+            className="text-ink no-underline decoration-forest-mist decoration-2 underline-offset-4 group-hover:underline after:absolute after:inset-0 focus-visible:outline-none"
+          >
+            {headline}
+          </Link>
         </h3>
       </article>
     );
@@ -164,16 +160,20 @@ function NoteSlip({ card }: { readonly card: NoteCard }) {
   // Workstream and general memory updates: frameless full-width editorial journal entries directly on the dotted paper.
   const meta = [category, caption, clock].filter(Boolean).join(" · ");
   return (
-    <article className="group relative -mx-3.5 rounded-lg px-3.5 py-3 transition-colors duration-200 hover:bg-sheet/75 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-3 has-[a:focus-visible]:outline-forest motion-reduce:transition-none">
+    <article
+      className={`group relative -mx-3.5 rounded-lg px-3.5 py-3 transition-colors duration-200 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-3 has-[a:focus-visible]:outline-forest motion-reduce:transition-none ${
+        place ? "hover:bg-sheet/75" : ""
+      }`}
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="m-0 flex items-center gap-2.5 font-serif text-[20px] leading-snug font-semibold text-ink">
-          <span aria-hidden="true" className="size-2 flex-none rounded-full bg-forest" />
+        <h3 className="m-0 flex min-w-0 items-start gap-2.5 font-serif text-[20px] leading-snug font-semibold [overflow-wrap:anywhere] text-ink">
+          <span aria-hidden="true" className="mt-2.5 size-2 flex-none rounded-full bg-forest" />
           {place === null ? (
-            <span>{headline}</span>
+            <span className="min-w-0">{headline}</span>
           ) : (
             <Link
               to={place}
-              className="text-ink no-underline decoration-forest-mist decoration-2 underline-offset-4 group-hover:underline after:absolute after:inset-0 focus-visible:outline-none"
+              className="min-w-0 text-ink no-underline decoration-forest-mist decoration-2 underline-offset-4 group-hover:underline after:absolute after:inset-0 focus-visible:outline-none"
             >
               {headline}
             </Link>
@@ -213,7 +213,7 @@ function ChatStrip({ group }: { readonly group: MachineChats }) {
         </div>
       </div>
 
-      <ul className="mt-2 mb-0 flex list-none flex-col gap-0.5 p-0">
+      <ul className="-mx-2 mt-2 mb-0 flex list-none flex-col gap-0.5 p-0">
         {preview.map((session) => (
           <SessionRow key={session.id} session={session} />
         ))}
@@ -221,13 +221,15 @@ function ChatStrip({ group }: { readonly group: MachineChats }) {
 
       {rest.length > 0 && (
         <>
-          <Unfold open={open}>
-            <ul className="mt-0.5 mb-0 flex list-none flex-col gap-0.5 p-0">
-              {rest.map((session) => (
-                <SessionRow key={session.id} session={session} />
-              ))}
-            </ul>
-          </Unfold>
+          <div className="-mx-3">
+            <Unfold open={open}>
+              <ul className="mt-0.5 mb-0 flex list-none flex-col gap-0.5 px-1 py-1">
+                {rest.map((session) => (
+                  <SessionRow key={session.id} session={session} />
+                ))}
+              </ul>
+            </Unfold>
+          </div>
           <button
             type="button"
             aria-expanded={open}
@@ -251,7 +253,7 @@ function SessionRow({ session }: { readonly session: MachineChats["sessions"][nu
     <li>
       <Link
         to={rawPath(session.id)}
-        className="group -mx-2 flex items-baseline gap-x-3 rounded-lg px-2 py-1 text-[14.5px] text-ink no-underline transition-colors hover:bg-sheet/75 motion-reduce:transition-none"
+        className="group flex items-baseline gap-x-3 rounded-lg px-2 py-1 text-[14.5px] text-ink no-underline transition-colors hover:bg-sheet/75 motion-reduce:transition-none"
       >
         <span className="w-10.5 flex-none text-[13px] text-ink-muted tabular-nums">
           {text.clock(new Date(session.started))}

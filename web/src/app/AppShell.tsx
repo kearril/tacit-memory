@@ -82,12 +82,12 @@ export function AppShell() {
         </NavLink>
         <nav
           aria-label={copy.nav.label}
-          className="slide-underline hidden items-center gap-6 [--mark:--tab-mark] desk:flex"
+          className="slide-mark hidden items-center gap-6 [--mark:--tab-mark] before:top-auto before:h-[2px] before:rounded-full before:bg-forest desk:flex forced-colors:before:bg-[CanvasText]"
         >
           {items.map((page) =>
             link(
               page,
-              "flex min-h-10 items-center gap-1.5 border-b-2 border-transparent px-1 text-[15px] text-ink-muted no-underline transition-colors hover:text-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink not-supports-[position-anchor:--a]:aria-[current=page]:border-forest motion-reduce:transition-none",
+              "flex min-h-10 items-center gap-1.5 border-b-2 border-transparent px-1 text-[15px] text-ink-muted no-underline transition-colors hover:text-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink not-supports-[anchor-name:--a]:aria-[current=page]:border-forest motion-reduce:transition-none",
             ),
           )}
         </nav>

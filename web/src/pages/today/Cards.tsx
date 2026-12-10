@@ -224,15 +224,17 @@ export function ClientsCard({
         <ul className="m-0 flex list-none flex-col gap-3.5 p-0">
           {clients.map((client) => {
             const seen = latest.find((item) => item.client === client);
-            const when = seen ? lastSeen(seen.started, now) : null;
-            const fullLine = seen && when ? copy.clients.lastSeen(seen.machine, when) : copy.clients.never;
+            const when = seen ? lastSeen(seen.started, now) : "";
             return (
               <li key={client} className="flex min-w-0 items-center gap-3">
                 <ClientSticker client={client} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[15px] font-medium">{clientName(client)}</span>
-                  {seen && when ? (
-                    <span title={fullLine} className="flex min-w-0 items-baseline text-[13px] text-ink-muted">
+                  {seen ? (
+                    <span
+                      title={copy.clients.lastSeen(seen.machine, when)}
+                      className="flex min-w-0 items-baseline text-[13px] text-ink-muted"
+                    >
                       <span className="min-w-0 truncate">{seen.machine}</span>
                       <span className="flex-none whitespace-nowrap">
                         {copy.clients.seenSeparator}

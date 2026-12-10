@@ -88,7 +88,7 @@ export function AboutTab() {
   const status = useStatus().data;
   return (
     <div className="pen-enter mt-10 grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-7">
-      <PaperCard fasten="tape-left" stretch>
+      <PaperCard fasten="none" stretch>
         <h2 className="m-0 font-serif text-[22px] font-semibold">{copy.brand}</h2>
         <p className="m-0 mt-2 mb-3 flex items-center gap-2 text-ink-soft">
           {text.version}

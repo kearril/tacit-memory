@@ -171,7 +171,7 @@ export const zh = {
       dsh: "DeepSeek Harness",
       hermes: "Hermes",
     } as Record<string, string | undefined>,
-    lastSeen: (machine: string, when: string) => `${machine}，${when}`,
+    lastSeen: (machine: string, when: string) => `${machine} · ${when}`,
     seenSeparator: " · ",
     never: "还没有对话",
     none: "还没有接入客户端。",
