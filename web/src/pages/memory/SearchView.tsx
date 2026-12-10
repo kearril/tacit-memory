@@ -55,7 +55,7 @@ function Result({ hit, query, index }: { readonly hit: SearchHit; readonly query
   const page = hit.layer === "page";
   return (
     <li
-      className="pen-enter flex gap-4 rounded-sketch-soft border-pen border-pencil-soft bg-sheet/90 px-5 py-4 shadow-[1px_2px_0_var(--color-pencil-soft)] transition-[border-color,background-color,translate,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-pencil hover:bg-sheet hover:shadow-[3px_4px_0_var(--color-pencil-soft)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 desk:gap-5"
+      className="pen-enter -mx-3.5 flex gap-4 rounded-lg border-b border-dashed border-pencil-soft/80 px-3.5 py-5 transition-colors duration-200 last:border-b-0 hover:bg-sheet/75 motion-reduce:transition-none desk:gap-5"
       style={{ animationDelay: `${Math.min(index, 6) * 45}ms` }}
     >
       <span className="mt-1 flex-none">{page ? <TypeIcon type={hit.type} /> : <BubblesDoodle />}</span>
@@ -120,7 +120,7 @@ export function SearchView() {
 
   return (
     <section className="mx-auto mt-8 max-w-4xl" aria-busy={search.isFetching}>
-      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4 border-b border-pencil-soft/60 pb-4">
         <h2 className="m-0 min-w-0 font-serif text-2xl font-semibold [overflow-wrap:anywhere] desk:text-[28px]">
           {text.heading(query)}
         </h2>
@@ -171,7 +171,7 @@ export function SearchView() {
                 <p className="sr-only" role="status">
                   {text.results(search.data.items.length)}
                 </p>
-                <ol className="mt-8 mb-0 flex list-none flex-col gap-4 p-0">
+                <ol className="mt-2 mb-0 flex list-none flex-col p-0">
                   {[...search.data.items]
                     .sort((a, b) => (b.probability ?? 0) - (a.probability ?? 0))
                     .map((hit, i) => (

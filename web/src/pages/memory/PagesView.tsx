@@ -403,7 +403,7 @@ function Stale({
 }) {
   const corroborate = useCorroborate(page.slug);
   return (
-    <PaperCard tone="warn" fasten="tape-left" className="mt-8">
+    <PaperCard tone="warn" fasten="pin" className="mt-8">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <Stamp tone="amber">{text.stale}</Stamp>
         <p className="m-0 min-w-0 flex-[1_1_16rem] text-[15px] text-ink-soft">{text.staleWhy(days)}</p>
@@ -470,7 +470,7 @@ function Detail({
               {item.deprecated && <Stamp tone="rust">{text.deprecated}</Stamp>}
               <VerifiedNote page={item} today={today} />
               {item.tags.map((tag) => (
-                <span key={tag} className="rounded-sketch-soft bg-forest-wash px-2 text-[13px] text-forest-deep">
+                <span key={tag} className="text-[13px] text-forest">
                   #{tag}
                 </span>
               ))}

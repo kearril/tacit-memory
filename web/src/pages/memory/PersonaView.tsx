@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ApiError } from "../../api/client";
+import { ClientIcon } from "../../components/client-icons";
 import { ChevronDoodle, ScreenDoodle, TeacupDoodle } from "../../components/doodles";
 import { CardHeading, EmptyState, PaperCard, Unfold } from "../../components/pen";
 import { Prose } from "../../components/prose";
@@ -10,31 +11,37 @@ import { titlesOf, usePages, usePersona } from "./queries";
 
 const text = copy.memory.persona;
 
-/** Where a rule holds, as small pencilled labels: each AND clause one label, its OR choices joined by "or". */
+/** Where a rule holds, as dashed tags with each client's brand icon or a screen icon for machines. */
 function ScopeLabels({ scope }: { readonly scope: Scope }) {
   return (
-    <span
-      className="inline-flex flex-wrap items-center gap-1 align-middle text-[12.5px] text-ink-muted"
-      aria-label={text.onlyOn}
-    >
-      <ScreenDoodle size={13} className="text-ink-muted" />
-      <span>{text.onlyOnShort}</span>
+    <span className="inline-flex flex-wrap items-center gap-1.5 align-middle" aria-label={text.onlyOn}>
       {scope.map((clause) => (
         <span
           key={clause.join("|")}
-          className="rounded-sketch-soft border border-dashed border-pencil px-1.5 font-mono text-[11.5px] leading-normal text-ink-muted"
+          className="inline-flex items-center gap-1 rounded-sketch-soft border border-dashed border-pencil px-2 py-0.5 text-[12px] leading-snug text-ink"
         >
-          {clause.join(text.or)}
+          {clause.map((term, i) => (
+            <span key={term} className="inline-flex items-center gap-1">
+              {i > 0 && <span className="font-sans text-[11px] text-ink-muted">{text.or}</span>}
+              <ClientIcon
+                client={term.toLowerCase()}
+                tone="brand"
+                size={13}
+                fallback={<ScreenDoodle size={13} className="flex-none text-forest" />}
+              />
+              <span className="font-mono font-medium">{term}</span>
+            </span>
+          ))}
         </span>
       ))}
     </span>
   );
 }
 
-const marks: Record<string, string> = {
-  must: "bg-rust",
-  defaults: "bg-forest",
-  capabilities: "bg-amber",
+const dotMarks: Record<string, string> = {
+  must: "text-rust",
+  defaults: "text-forest",
+  capabilities: "text-amber",
 };
 
 function RuleList({
@@ -49,45 +56,27 @@ function RuleList({
   if (part.rules.length === 0) {
     return <p className="m-0 text-sm text-ink-muted">{text.emptyPart}</p>;
   }
-  const mark = marks[part.name.toLowerCase()] ?? "bg-pencil";
-  if (compact) {
-    return (
-      <ul className="m-0 flex list-none flex-col p-0">
-        {part.rules.map((rule: Rule, i) => (
-          <li key={i} className="relative border-b border-dashed border-pencil-soft/80 py-2.5 pl-3.5 last:border-b-0">
-            <span
-              aria-hidden="true"
-              className={`absolute top-3 bottom-3 left-0 w-[2.5px] rounded-full opacity-80 ${mark}`}
-            />
+  const dot = dotMarks[part.name.toLowerCase()] ?? "text-pencil";
+  const spacing = compact ? "py-2.5" : "py-3";
+  const proseSize = compact ? "text-[14.5px]! leading-[1.7]!" : "text-[15px]! leading-[1.75]!";
+  return (
+    <ul className="m-0 flex list-none flex-col p-0">
+      {part.rules.map((rule: Rule, i) => (
+        <li
+          key={i}
+          className={`flex items-baseline gap-2.5 border-b border-dashed border-pencil-soft/80 last:border-b-0 ${spacing}`}
+        >
+          <span aria-hidden="true" className={`flex-none text-base leading-none select-none ${dot}`}>
+            •
+          </span>
+          <div className="min-w-0 flex-1">
             {rule.scope && (
               <div className="mb-1">
                 <ScopeLabels scope={rule.scope} />
               </div>
             )}
-            <Prose text={rule.text} pages={pages} className="text-[14.5px]! leading-[1.7]!" />
-          </li>
-        ))}
-      </ul>
-    );
-  }
-  return (
-    <ul className="m-0 flex list-none flex-col gap-3 p-0">
-      {part.rules.map((rule: Rule, i) => (
-        // Each rule a slip of its own, a stroke of the part's colour down its margin.
-        <li
-          key={i}
-          className="relative rounded-sketch-soft border-pen border-pencil-soft bg-paper/70 py-3 pr-4 pl-5 transition-colors duration-200 hover:border-pencil hover:bg-paper motion-reduce:transition-none"
-        >
-          <span
-            aria-hidden="true"
-            className={`absolute top-3.5 bottom-3.5 left-2 w-[3px] rounded-full opacity-80 ${mark}`}
-          />
-          {rule.scope && (
-            <div className="mb-1.5">
-              <ScopeLabels scope={rule.scope} />
-            </div>
-          )}
-          <Prose text={rule.text} pages={pages} className="text-[15px]! leading-[1.75]!" />
+            <Prose text={rule.text} pages={pages} className={proseSize} />
+          </div>
         </li>
       ))}
     </ul>
@@ -126,29 +115,29 @@ function AboutMe({ part }: { readonly part: PersonaPart }) {
   );
 }
 
-const cardOf: Record<string, { fasten: "tape" | "tape-left" | "tape-right" | "clip" | "pin"; lined: boolean }> = {
-  must: { fasten: "pin", lined: true },
-  defaults: { fasten: "tape-left", lined: false },
-  capabilities: { fasten: "clip", lined: false },
-};
-
-function PartCard({
+function PartSection({
   part,
   pages,
-  className = "",
 }: {
   readonly part: PersonaPart;
   readonly pages: ReadonlyMap<string, string> | undefined;
-  readonly className?: string;
 }) {
-  const look = cardOf[part.name.toLowerCase()] ?? { fasten: "tape-right" as const, lined: false };
   const hint = text.parts[part.name];
+  if (part.name.toLowerCase() === "must") {
+    return (
+      <PaperCard fasten="pin">
+        <CardHeading>{part.name}</CardHeading>
+        {hint && <p className="-mt-1.5 mb-3 text-[13px] text-ink-muted">{hint}</p>}
+        <RuleList part={part} pages={pages} />
+      </PaperCard>
+    );
+  }
   return (
-    <PaperCard fasten={look.fasten} lined={look.lined} className={`${look.lined ? "pl-9!" : ""} ${className}`}>
+    <section>
       <CardHeading>{part.name}</CardHeading>
-      {hint && <p className="-mt-1.5 mb-4 text-[13px] text-ink-muted">{hint}</p>}
+      {hint && <p className="-mt-1.5 mb-3 text-[13px] text-ink-muted">{hint}</p>}
       <RuleList part={part} pages={pages} />
-    </PaperCard>
+    </section>
   );
 }
 
@@ -170,12 +159,13 @@ function DomainCard({
       className={`pen-enter rounded-sketch-soft border-pen border-pencil bg-sheet shadow-[2px_3px_0_var(--color-pencil-soft)] transition-[rotate,translate,box-shadow] duration-300 hover:-translate-y-0.5 hover:rotate-0 hover:shadow-[4px_6px_0_var(--color-pencil-soft)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${open ? "rotate-0 shadow-[3px_5px_0_var(--color-pencil-soft)]" : tilt}`}
       style={{ animationDelay: `${0.1 + Math.min(index, 8) * 0.05}s` }}
     >
-      {/* The red line every index card has under its title. */}
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex w-full cursor-pointer flex-col gap-1 border-0 border-b border-solid border-b-rust-line/50 bg-transparent px-4 pt-3 pb-2.5 text-left"
+        className={`flex w-full cursor-pointer flex-col gap-1 border-0 bg-transparent px-4 pt-3 pb-2.5 text-left ${
+          open ? "border-b border-dashed border-pencil-soft/80" : ""
+        }`}
       >
         <span className="flex w-full items-center gap-2.5">
           <span className="min-w-0 flex-1 font-serif text-base font-semibold [overflow-wrap:anywhere] text-ink">
@@ -241,14 +231,9 @@ export function PersonaView() {
                 </p>
               </div>
               {about && <AboutMe part={about} />}
-              <div className="grid items-start gap-x-8 gap-y-10 desk:grid-cols-2">
+              <div className="flex flex-col gap-10">
                 {rest.map((part) => (
-                  <PartCard
-                    key={part.name}
-                    part={part}
-                    pages={known}
-                    className={part.name.toLowerCase() === "must" ? "desk:col-span-2" : ""}
-                  />
+                  <PartSection key={part.name} part={part} pages={known} />
                 ))}
               </div>
             </div>

@@ -82,7 +82,7 @@ function Day({
   const latest = release.data?.latestVersion ?? null;
 
   return (
-    <div className="flex flex-col gap-8 desk:flex-row desk:flex-wrap desk:items-start desk:gap-12 desk:pt-8">
+    <div className="flex flex-col gap-8 desk:flex-row desk:flex-wrap desk:items-start desk:gap-12">
       <div className="min-w-0 desk:flex-[0_0_216px]">
         <History today={today} selected={date} counts={counts} />
       </div>
@@ -311,6 +311,12 @@ function DayStory({
         </p>
       )}
       {marks.length > 0 && <DaylightRibbon marks={marks} period={period} filter={filter} onSelectPeriod={setPeriod} />}
+      {isToday && !isFiltered && (
+        <p className="mt-5 mb-0 flex items-center gap-3 text-ink-soft">
+          {night ? <MoonDoodle size={30} /> : <SunDoodle size={30} />}
+          <span className="font-hand text-[24px] leading-none">{night ? text.endOfDay : text.dayGoesOn}</span>
+        </p>
+      )}
       <StickyBoard
         candidates={visibleBoard}
         referenceDate={day.date}
@@ -323,12 +329,6 @@ function DayStory({
         <p className="mt-8 flex items-center gap-3 text-base text-ink-muted">
           <span>{text.ribbon.filteredEmpty}</span>
           <TextButton onClick={clearFilters}>{text.summary.showAll}</TextButton>
-        </p>
-      )}
-      {isToday && !isFiltered && (
-        <p className="mt-10 mb-0 flex items-center gap-3.5 text-ink-soft">
-          {night ? <MoonDoodle size={36} /> : <SunDoodle size={36} />}
-          <span className="font-hand text-[26px]">{night ? text.endOfDay : text.dayGoesOn}</span>
         </p>
       )}
     </>

@@ -8,6 +8,7 @@ import { copy } from "../../copy";
 import { TodayPage } from "./TodayPage";
 
 type ActivityDay = components["schemas"]["ActivityDay"];
+type TacitStatus = components["schemas"]["TacitStatus"];
 
 const text = copy.today;
 const localIso = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).toISOString();
@@ -16,7 +17,7 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-const healthyStatus = {
+const healthyStatus: TacitStatus = {
   files: { home: "/home/me/.tacit", config: "/home/me/.tacit/config.yaml", logs: "/home/me/.tacit/logs" },
   version: "2.0.0",
   machine: "workstation",
@@ -37,7 +38,13 @@ const healthyStatus = {
 
 function stubTodayApi(
   day: ActivityDay,
-  { onApprove }: { readonly onApprove?: (body: unknown) => Response | void } = {},
+  {
+    onApprove,
+    status = healthyStatus,
+  }: {
+    readonly onApprove?: (body: unknown) => Response | void;
+    readonly status?: TacitStatus;
+  } = {},
 ) {
   vi.stubGlobal(
     "fetch",
@@ -51,7 +58,7 @@ function stubTodayApi(
         return json({ from: "2026-08-01", to: "2026-12-10", days: [], clients: [] });
       }
       if (url.pathname === "/api/status") {
-        return json(healthyStatus);
+        return json(status);
       }
       if (url.pathname === "/api/workstreams") {
         return json({ workstreams: [] });
@@ -205,7 +212,9 @@ test("a day with writes and zero sessions leads with writes and folds same-targe
   expect(await screen.findByRole("heading", { level: 1, name: text.headingWrites(4) })).toBeTruthy();
   expect(screen.queryByText(/聊了 0 次/)).toBeNull();
   expect(screen.getByText("Verified release checklist.")).toBeTruthy();
-  expect(screen.getAllByText(text.chapter.foldedWrites(2))).toHaveLength(2);
+  expect(screen.getByText(/记了一笔 · 改写了正文/)).toBeTruthy();
+  expect(screen.getByText(/变更了状态 · 改写了正文/)).toBeTruthy();
+  expect(screen.queryByText("2 笔")).toBeNull();
   expect(screen.getByText(text.chapter.statusChanged("已暂停"))).toBeTruthy();
 });
 
@@ -305,4 +314,73 @@ test("daylight ribbon filters chapters by period, cooperates with summary filter
   await userEvent.click(screen.getByRole("button", { name: text.summary.rules(1) }));
   expect(screen.getByText("Run format before committing.")).toBeTruthy();
   await waitFor(() => expect(screen.queryByText("Morning chat three")).toBeNull());
+});
+
+test("places today's closing mood line below the daylight ribbon and above chapters, and keeps healthy sidebar cards differentiated", async () => {
+  stubTodayApi({
+    date: "2026-12-10",
+    sessions: [
+      {
+        id: "workstation/claude/2026-12/s1",
+        machine: "workstation",
+        client: "claude",
+        started: localIso(10, 9, 10),
+        first: "Morning check-in",
+      },
+    ],
+    writes: [
+      {
+        at: localIso(10, 9, 15),
+        kind: "ws-log",
+        target: "my-app",
+        title: null,
+        excerpt: "Shipped layout pass.",
+      },
+    ],
+    candidates: [],
+    earlierCandidates: [],
+  });
+  open("/");
+
+  const ribbon = await screen.findByRole("region", { name: text.ribbon.label });
+  const mood = screen.getByText(new RegExp(`${text.dayGoesOn}|${text.endOfDay}`));
+  const chapter = screen.getByText("Shipped layout pass.");
+
+  expect(Boolean(ribbon.compareDocumentPosition(mood) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  expect(Boolean(mood.compareDocumentPosition(chapter) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+
+  const healthyHeading = screen.getByRole("heading", { level: 2, name: copy.status.healthy });
+  expect(healthyHeading.closest(".pen-card")).toBeNull();
+
+  const activeHeading = screen.getByRole("heading", { level: 2, name: copy.active.heading });
+  expect(activeHeading.closest(".pen-card")).not.toBeNull();
+
+  const clientsHeading = screen.getByRole("heading", { level: 2, name: copy.clients.heading });
+  expect(clientsHeading.closest(".pen-card")).toBeNull();
+});
+
+test("wraps sidebar status in a pinned warning card when a problem needs attention", async () => {
+  stubTodayApi(
+    {
+      date: "2026-12-10",
+      sessions: [],
+      writes: [],
+      candidates: [],
+      earlierCandidates: [],
+    },
+    {
+      status: {
+        ...healthyStatus,
+        embedding: null,
+      },
+    },
+  );
+  open("/");
+
+  const warnHeading = await screen.findByRole("heading", {
+    level: 2,
+    name: copy.status.modelMissing(copy.status.modelRoles.embedding),
+  });
+  const card = warnHeading.closest(".pen-card");
+  expect(card?.getAttribute("data-tone")).toBe("warn");
 });

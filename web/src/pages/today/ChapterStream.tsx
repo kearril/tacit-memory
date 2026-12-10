@@ -69,76 +69,124 @@ function NoteSlip({ card }: { readonly card: NoteCard }) {
   const caption = opCaption(card);
   const isRule = card.category === "rule";
   const isPage = card.category === "page";
-  const isWorkstream = card.category === "workstream";
   const headline = isRule
     ? (excerpt ?? text.writeTitle["rule-add"] ?? "")
     : (card.title ?? card.target ?? text.chapter.categories[card.category]);
   const showBodyExcerpt = !isRule && excerpt !== null;
+  const clock = text.clock(card.latest);
+  const category = text.chapter.categories[card.category];
 
-  const surface = isRule
-    ? "border-forest-mist/90 bg-forest-wash/55 hover:border-forest"
-    : isWorkstream
-      ? "border-pencil/85 border-l-[3.5px] border-l-forest/80 bg-sheet hover:border-forest-mist"
-      : "border-pencil/85 bg-sheet hover:border-forest-mist";
-
-  return (
-    <article
-      className={`group relative flex flex-col rounded-sketch-soft border-pen px-4.5 py-4 transition-[transform,border-color,background-color] duration-200 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-3 has-[a:focus-visible]:outline-forest motion-reduce:transition-none ${
-        place ? "hover:-translate-y-0.5 motion-reduce:hover:translate-y-0" : ""
-      } ${surface}`}
-    >
-      {/* Dog-ear fold in the top-right corner marks a detail page index card. */}
-      {isPage && (
+  // Distilled detail page: the one tactile paper slip in the stream, with an amber dog-ear echoing the product icon.
+  if (isPage) {
+    return (
+      <article
+        className={`group relative rounded-sketch-soft border-pen border-pencil/85 bg-sheet px-5 py-4 shadow-[0_2px_10px_color-mix(in_srgb,var(--color-forest-deep)_6%,transparent)] transition-[transform,border-color,box-shadow] duration-200 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-3 has-[a:focus-visible]:outline-forest motion-reduce:transition-none ${
+          place ? "hover:-translate-y-0.5 hover:border-forest-mist motion-reduce:hover:translate-y-0" : ""
+        }`}
+      >
         <svg
           aria-hidden="true"
-          width="18"
-          height="18"
-          viewBox="0 0 18 18"
+          width="22"
+          height="22"
+          viewBox="0 0 22 22"
           className="pointer-events-none absolute -top-px -right-px"
         >
-          <path d="M0 0h18v18z" className="fill-paper" />
-          <path d="M1 1l16 16H1z" className="fill-forest-wash stroke-pencil" strokeWidth={1.2} strokeLinejoin="round" />
+          <path d="M0 0h22v22z" className="fill-paper" />
+          <path
+            d="M1 1l20 20H4a3 3 0 0 1-3-3z"
+            className="fill-amber-fill stroke-amber-line"
+            strokeWidth={1.2}
+            strokeLinejoin="round"
+          />
         </svg>
-      )}
 
-      <header className="mb-1.5 flex items-center justify-between gap-2 text-xs text-ink-muted">
-        <span className="flex items-center gap-1.5 font-medium text-forest">
-          {isWorkstream && <span aria-hidden="true" className="size-1.5 rounded-full bg-forest" />}
-          <span>{text.chapter.categories[card.category]}</span>
-          {card.writes.length > 1 && (
-            <span className="rounded-sketch-soft bg-forest-wash px-1.5 py-0.5 text-[11px] font-medium text-forest tabular-nums">
-              {text.chapter.foldedWrites(card.writes.length)}
-            </span>
+        <header className="mb-1 flex items-baseline justify-between gap-4 pr-6 text-xs text-ink-muted">
+          <span className="font-medium text-forest">
+            {category}
+            {caption ? ` · ${caption}` : ""}
+          </span>
+          <span className="tabular-nums">{clock}</span>
+        </header>
+
+        <h3 className="m-0 font-serif text-[19px] leading-snug font-semibold [overflow-wrap:anywhere] text-ink">
+          {place === null ? (
+            headline
+          ) : (
+            <Link
+              to={place}
+              className="text-ink no-underline decoration-forest-mist decoration-2 underline-offset-4 group-hover:underline after:absolute after:inset-0 focus-visible:outline-none"
+            >
+              {headline}
+            </Link>
           )}
-        </span>
-        <span className={`tabular-nums ${isPage ? "pr-4" : ""}`}>{text.clock(card.latest)}</span>
-      </header>
+        </h3>
 
-      <h3 className={`m-0 font-serif leading-snug font-semibold text-ink ${isRule ? "text-[16.5px]" : "text-[19px]"}`}>
-        {place === null ? (
-          headline
-        ) : (
+        {showBodyExcerpt && (
+          <p className="mt-1.5 mb-0 line-clamp-2 text-[14.5px] leading-relaxed [overflow-wrap:anywhere] text-ink-soft">
+            {excerpt}
+          </p>
+        )}
+
+        {card.target && card.title && card.title !== card.target && (
+          <footer className="mt-2 font-mono text-[11.5px] text-ink-muted/80">{card.target}</footer>
+        )}
+      </article>
+    );
+  }
+
+  // Confirmed persona rule written in session: a soft dashed highlight band directly on the paper, matching body size.
+  if (isRule) {
+    return (
+      <article className="group relative rounded-md border-y border-dashed border-forest-mist/80 bg-forest-wash/55 px-4 py-3 transition-colors duration-200 hover:bg-forest-wash/80 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-3 has-[a:focus-visible]:outline-forest motion-reduce:transition-none">
+        <header className="mb-1 flex items-baseline justify-between gap-4 text-xs text-ink-muted">
+          <span className="font-medium text-forest">
+            {category}
+            {caption ? ` · ${caption}` : ""}
+          </span>
+          <span className="tabular-nums">{clock}</span>
+        </header>
+        <h3 className="m-0 font-sans text-[15px] leading-relaxed font-normal [overflow-wrap:anywhere] text-ink">
           <Link
-            to={place}
+            to={memoryPaths.persona}
             className="text-ink no-underline decoration-forest-mist decoration-2 underline-offset-4 group-hover:underline after:absolute after:inset-0 focus-visible:outline-none"
           >
             {headline}
           </Link>
-        )}
-      </h3>
+        </h3>
+      </article>
+    );
+  }
+
+  // Workstream and general memory updates: frameless full-width editorial journal entries directly on the dotted paper.
+  const meta = [category, caption, clock].filter(Boolean).join(" · ");
+  return (
+    <article
+      className={`group relative -mx-3.5 rounded-lg px-3.5 py-3 transition-colors duration-200 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-3 has-[a:focus-visible]:outline-forest motion-reduce:transition-none ${
+        place ? "hover:bg-sheet/75" : ""
+      }`}
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h3 className="m-0 flex min-w-0 items-start gap-2.5 font-serif text-[20px] leading-snug font-semibold [overflow-wrap:anywhere] text-ink">
+          <span aria-hidden="true" className="mt-2.5 size-2 flex-none rounded-full bg-forest" />
+          {place === null ? (
+            <span className="min-w-0">{headline}</span>
+          ) : (
+            <Link
+              to={place}
+              className="min-w-0 text-ink no-underline decoration-forest-mist decoration-2 underline-offset-4 group-hover:underline after:absolute after:inset-0 focus-visible:outline-none"
+            >
+              {headline}
+            </Link>
+          )}
+        </h3>
+        <span className="text-[13px] text-ink-muted tabular-nums">{meta}</span>
+      </div>
 
       {showBodyExcerpt && (
-        <p className="mt-2 mb-0 line-clamp-2 text-[14.5px] leading-relaxed [overflow-wrap:anywhere] text-ink-soft">
+        <p className="mt-1.5 mb-0 line-clamp-2 pl-4.5 text-[15px] leading-[1.75] [overflow-wrap:anywhere] text-ink-soft">
           {excerpt}
         </p>
       )}
-
-      <footer className="mt-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pt-2.5 text-xs text-ink-muted">
-        <span>{caption}</span>
-        {isPage && card.target && card.title && card.title !== card.target && (
-          <span className="font-mono text-[11.5px] text-ink-muted/80">{card.target}</span>
-        )}
-      </footer>
     </article>
   );
 }
@@ -149,13 +197,13 @@ function ChatStrip({ group }: { readonly group: MachineChats }) {
   const rest = group.sessions.slice(PREVIEW_SESSIONS);
 
   return (
-    <div className="rounded-sketch-soft border border-dashed border-pencil/85 bg-sheet/60 px-4 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <div className="flex items-center gap-2 text-[14.5px] font-medium text-ink">
-          <BubblesDoodle size={16} />
+    <div className="pt-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[13.5px] text-ink-muted">
+        <div className="flex items-center gap-2 text-ink-soft">
+          <BubblesDoodle size={15} />
           <span>{text.chatTitle(group.machine, group.sessions.length)}</span>
         </div>
-        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[13px] text-ink-soft">
+        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[13px]">
           {group.clients.map(({ client, count }) => (
             <span key={client} className="flex items-center gap-1.5">
               <ClientIcon client={client} tone="mono" size={13} />
@@ -165,7 +213,7 @@ function ChatStrip({ group }: { readonly group: MachineChats }) {
         </div>
       </div>
 
-      <ul className="mt-2.5 mb-0 flex list-none flex-col gap-1 p-0">
+      <ul className="-mx-2 mt-2 mb-0 flex list-none flex-col gap-0.5 p-0">
         {preview.map((session) => (
           <SessionRow key={session.id} session={session} />
         ))}
@@ -173,18 +221,20 @@ function ChatStrip({ group }: { readonly group: MachineChats }) {
 
       {rest.length > 0 && (
         <>
-          <Unfold open={open}>
-            <ul className="mt-1 mb-0 flex list-none flex-col gap-1 p-0">
-              {rest.map((session) => (
-                <SessionRow key={session.id} session={session} />
-              ))}
-            </ul>
-          </Unfold>
+          <div className="-mx-3.5">
+            <Unfold open={open}>
+              <ul className="mt-0.5 mb-0 flex list-none flex-col gap-0.5 px-1.5 py-1.5">
+                {rest.map((session) => (
+                  <SessionRow key={session.id} session={session} />
+                ))}
+              </ul>
+            </Unfold>
+          </div>
           <button
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((was) => !was)}
-            className="mt-2 inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent px-1.5 py-0.5 text-[13px] font-medium text-forest hover:underline"
+            className="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent px-1 py-0.5 text-[13px] font-medium text-forest hover:underline"
           >
             <span>{open ? text.chapter.lessSessions : text.chapter.moreSessions(rest.length)}</span>
             <ChevronDoodle
@@ -203,13 +253,13 @@ function SessionRow({ session }: { readonly session: MachineChats["sessions"][nu
     <li>
       <Link
         to={rawPath(session.id)}
-        className="group flex items-baseline gap-x-3 rounded-sketch-soft px-2 py-1 text-[14px] text-ink no-underline transition-colors hover:bg-paper/85 motion-reduce:transition-none"
+        className="group flex items-baseline gap-x-3 rounded-lg px-2 py-1 text-[14.5px] text-ink no-underline transition-colors hover:bg-sheet/75 motion-reduce:transition-none"
       >
         <span className="w-10.5 flex-none text-[13px] text-ink-muted tabular-nums">
           {text.clock(new Date(session.started))}
         </span>
-        <span className="w-24 flex-none truncate text-[13px] text-ink-soft">{clientName(session.client)}</span>
-        <span className="line-clamp-1 min-w-0 flex-1 [overflow-wrap:anywhere] decoration-pencil group-hover:underline">
+        <span className="w-24 flex-none truncate text-[13.5px] text-ink-soft">{clientName(session.client)}</span>
+        <span className="line-clamp-1 min-w-0 flex-1 [overflow-wrap:anywhere] decoration-pencil underline-offset-4 group-hover:underline">
           {session.first}
         </span>
       </Link>
@@ -217,7 +267,7 @@ function SessionRow({ session }: { readonly session: MachineChats["sessions"][nu
   );
 }
 
-/** Natural working chapters of the day: note cards grouped by target, with the chapter's conversations below. */
+/** Natural working chapters of the day: frameless journal entries with archival page slips and light chat footnotes. */
 export function ChapterStream({ chapters }: { readonly chapters: readonly Chapter[] }) {
   const reduced = useReducedMotion();
   return (
@@ -233,7 +283,7 @@ export function ChapterStream({ chapters }: { readonly chapters: readonly Chapte
             transition={reduced ? { duration: 0 } : settle}
             aria-label={chapterRange(chapter)}
           >
-            <header className="mb-4 flex items-center gap-2.5 text-sm text-ink-soft">
+            <header className="mb-3 flex items-center gap-2.5 text-sm text-ink-soft">
               {chapter.period === "night" || chapter.period === "evening" ? (
                 <MoonDoodle size={16} />
               ) : (
@@ -245,11 +295,7 @@ export function ChapterStream({ chapters }: { readonly chapters: readonly Chapte
             </header>
 
             {chapter.notes.length > 0 && (
-              <div
-                className={
-                  chapter.notes.length === 1 ? "max-w-xl" : "grid grid-cols-1 items-stretch gap-3.5 desk:grid-cols-2"
-                }
-              >
+              <div className="flex flex-col gap-2.5">
                 {chapter.notes.map((card) => (
                   <NoteSlip key={card.id} card={card} />
                 ))}
@@ -257,7 +303,9 @@ export function ChapterStream({ chapters }: { readonly chapters: readonly Chapte
             )}
 
             {chapter.chats.length > 0 && (
-              <div className={`flex flex-col gap-2.5 ${chapter.notes.length > 0 ? "mt-3.5" : ""}`}>
+              <div
+                className={`flex flex-col gap-2.5 ${chapter.notes.length > 0 ? "mt-3 border-t border-dashed border-pencil-soft/75 pt-2.5" : ""}`}
+              >
                 {chapter.chats.map((group) => (
                   <ChatStrip key={group.machine} group={group} />
                 ))}

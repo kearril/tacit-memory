@@ -75,19 +75,19 @@ export function AppShell() {
       >
         {copy.skipToContent}
       </a>
-      <header className="flex items-center gap-6 py-5">
+      <header className="flex items-center gap-7 border-b border-pencil-soft/45 py-4.5">
         <NavLink to={paths.today} className="flex items-center gap-2.5 text-ink no-underline">
           <BrandDoodle />
-          <span className="font-serif text-xl font-semibold">{copy.brand}</span>
+          <span className="font-serif text-[22px] font-semibold tracking-[-0.015em]">{copy.brand}</span>
         </NavLink>
         <nav
           aria-label={copy.nav.label}
-          className="slide-mark hidden gap-1 [--mark:--tab-mark] before:rounded-sketch before:border-pen before:border-ink-muted before:bg-sheet desk:flex"
+          className="slide-mark hidden items-center gap-6 [--mark:--tab-mark] before:top-auto before:h-[2px] before:rounded-full before:bg-forest desk:flex forced-colors:before:bg-[CanvasText]"
         >
           {items.map((page) =>
             link(
               page,
-              "flex min-h-11 items-center gap-2 rounded-sketch border-pen border-transparent px-4 text-[15px] text-ink-soft no-underline transition-colors not-supports-[anchor-name:--a]:aria-[current=page]:border-ink-muted not-supports-[anchor-name:--a]:aria-[current=page]:bg-sheet aria-[current=page]:text-ink motion-reduce:transition-none",
+              "flex min-h-10 items-center gap-1.5 border-b-2 border-transparent px-1 text-[15px] text-ink-muted no-underline transition-colors hover:text-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink not-supports-[anchor-name:--a]:aria-[current=page]:border-forest motion-reduce:transition-none",
             ),
           )}
         </nav>
@@ -137,7 +137,7 @@ export function AppShell() {
         </search>
       </header>
       <ScrollRestoration />
-      <main id="content" tabIndex={-1} className="flex-1 pb-28 outline-none desk:pb-16">
+      <main id="content" tabIndex={-1} className="flex-1 pt-6 pb-28 outline-none desk:pt-8 desk:pb-16">
         <Outlet />
       </main>
       <nav

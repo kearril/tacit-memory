@@ -108,16 +108,23 @@ function ProblemDetail({ problem }: { readonly problem: Problem }) {
   );
 }
 
-/** The status card: "all is well" with its lines, or, amber, the problem first with how to fix it. */
+/** The status section: frameless on paper when all is well; pinned amber warning card only when something needs action. */
 export function StatusCard({ status, latest }: { readonly status: TacitStatus; readonly latest: string | null }) {
   const problem = problemOf(status);
-  const tone = problem ? "warn" : "plain";
+  if (problem) {
+    return (
+      <PaperCard tone="warn" fasten="pin">
+        <CardHeading tone="warn">{problemTitle(problem)}</CardHeading>
+        <ProblemDetail problem={problem} />
+        <StatusLines status={status} latest={latest} />
+      </PaperCard>
+    );
+  }
   return (
-    <PaperCard tone={tone} fasten={problem ? "pin" : "tape"}>
-      <CardHeading tone={tone}>{problem ? problemTitle(problem) : text.healthy}</CardHeading>
-      {problem && <ProblemDetail problem={problem} />}
+    <section>
+      <CardHeading>{text.healthy}</CardHeading>
       <StatusLines status={status} latest={latest} />
-    </PaperCard>
+    </section>
   );
 }
 
@@ -145,7 +152,7 @@ export function StatusLine({ status, latest }: { readonly status: TacitStatus; r
 
 export function ActiveCard({ workstreams }: { readonly workstreams: readonly WorkstreamItem[] }) {
   return (
-    <PaperCard fasten="tape-left">
+    <PaperCard fasten="clip">
       <CardHeading>{copy.active.heading}</CardHeading>
       {workstreams.length === 0 ? (
         <p className="m-0 text-[15px] text-ink-muted">{copy.active.none}</p>
@@ -209,7 +216,7 @@ export function ClientsCard({
   readonly now: Date;
 }) {
   return (
-    <PaperCard fasten="tape-right">
+    <section>
       <CardHeading>{copy.clients.heading}</CardHeading>
       {clients.length === 0 ? (
         <p className="m-0 text-[15px] text-ink-muted">{copy.clients.none}</p>
@@ -217,20 +224,32 @@ export function ClientsCard({
         <ul className="m-0 flex list-none flex-col gap-3.5 p-0">
           {clients.map((client) => {
             const seen = latest.find((item) => item.client === client);
+            const when = seen ? lastSeen(seen.started, now) : "";
             return (
-              <li key={client} className="flex items-center gap-3">
+              <li key={client} className="flex min-w-0 items-center gap-3">
                 <ClientSticker client={client} />
-                <span>
+                <span className="min-w-0 flex-1">
                   <span className="block text-[15px] font-medium">{clientName(client)}</span>
-                  <span className="block text-[13px] text-ink-muted">
-                    {seen ? copy.clients.lastSeen(seen.machine, lastSeen(seen.started, now)) : copy.clients.never}
-                  </span>
+                  {seen ? (
+                    <span
+                      title={copy.clients.lastSeen(seen.machine, when)}
+                      className="flex min-w-0 items-baseline text-[13px] text-ink-muted"
+                    >
+                      <span className="min-w-0 truncate">{seen.machine}</span>
+                      <span className="flex-none whitespace-pre">
+                        {copy.clients.seenSeparator}
+                        {when}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="block text-[13px] text-ink-muted">{copy.clients.never}</span>
+                  )}
                 </span>
               </li>
             );
           })}
         </ul>
       )}
-    </PaperCard>
+    </section>
   );
 }

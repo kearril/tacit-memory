@@ -2,7 +2,16 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api, call } from "../../api/client";
 import { useStatus } from "../../api/queries";
-import { CopyDoodle, LinkDoodle, SpinnerDoodle, TickDoodle, WarningDoodle, WaveDoodle } from "../../components/doodles";
+import {
+  BrandDoodle,
+  CopyDoodle,
+  GitHubDoodle,
+  SpinnerDoodle,
+  StarDoodle,
+  TickDoodle,
+  WarningDoodle,
+  WaveDoodle,
+} from "../../components/doodles";
 import { IconButton, PaperCard, PathText, SketchButton } from "../../components/pen";
 import { copy } from "../../copy";
 import { copyText } from "../../lib/clipboard";
@@ -88,22 +97,34 @@ export function AboutTab() {
   const status = useStatus().data;
   return (
     <div className="pen-enter mt-10 grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-7">
-      <PaperCard fasten="tape-left" stretch>
-        <h2 className="m-0 font-serif text-[22px] font-semibold">{copy.brand}</h2>
-        <p className="m-0 mt-2 mb-3 flex items-center gap-2 text-ink-soft">
-          {text.version}
-          <span className="font-mono text-[15px] text-ink">{status?.version ?? "…"}</span>
-        </p>
-        {status && <UpdateCheck version={status.version} />}
-        <a
-          href={PROJECT_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-auto inline-flex items-center gap-2 self-start pt-5 text-[15px]"
-        >
-          <LinkDoodle />
-          {text.project}
-        </a>
+      <PaperCard stretch>
+        <div className="flex items-center gap-3.5">
+          <BrandDoodle size={44} className="flex-none" />
+          <div>
+            <h2 className="m-0 font-serif text-2xl leading-tight font-semibold text-ink">{copy.brand}</h2>
+            <p className="mt-0.5 mb-0 text-sm text-ink-muted">{text.tagline}</p>
+          </div>
+        </div>
+        <div className="my-5 flex flex-wrap items-center justify-between gap-3">
+          <p className="m-0 flex items-center gap-2 text-ink-soft">
+            {text.version}
+            <span className="font-mono text-[15px] text-ink">{status?.version ?? "…"}</span>
+          </p>
+          {status && <UpdateCheck version={status.version} />}
+        </div>
+        <div className="mt-auto border-t border-dashed border-pencil-soft/80 pt-5">
+          <p className="mt-0 mb-3.5 text-[14.5px] leading-relaxed text-ink-soft">{text.starNote}</p>
+          <a
+            href={PROJECT_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-9 items-center gap-2 rounded-sketch border-pen border-ink-muted bg-paper/75 px-3.5 py-1.5 text-sm font-medium text-ink no-underline transition-[translate,box-shadow,background-color,border-color] duration-150 hover:-translate-y-px hover:border-forest hover:bg-forest-wash/60 hover:shadow-[2px_3px_0_var(--color-pencil)] motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+          >
+            <GitHubDoodle size={16} />
+            <span>{text.starAction}</span>
+            <StarDoodle size={14} />
+          </a>
+        </div>
       </PaperCard>
       {status && (
         <PaperCard fasten="clip" stretch>

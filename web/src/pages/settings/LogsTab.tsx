@@ -122,7 +122,7 @@ export function LogsTab({ warnings }: { readonly warnings: UseQueryResult<Warnin
               <h2 className="m-0 mb-3 text-[15px] font-medium text-ink-soft">
                 {dayTitle(day.date, warnings.data.today)}
               </h2>
-              <PaperCard fasten="clip" lined className="py-1.5! pl-9!">
+              <PaperCard fasten="clip" className="py-1.5!">
                 <ul className="m-0 list-none p-0">
                   {day.entries.map((entry, index) => (
                     <Entry key={`${entry.time ?? ""}-${index}`} entry={entry} index={index} />
