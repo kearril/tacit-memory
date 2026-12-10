@@ -456,10 +456,15 @@ test("links daylight slot, historical patina and semantic ink drops to Today int
     await userEvent.click(firstDrop);
     await waitFor(() => expect(events.some((event) => event.type === "ink" && event.kind === "erase")).toBe(true));
 
-    // Navigating to an earlier day raises paper age and triggers a developing sweep.
+    // Navigating to an earlier day raises paper age and triggers a developing sweep; returning to today clears age.
     await router.navigate("/day/2026-12-03");
     await waitFor(() => expect(getPaperScene().age).toBeGreaterThan(0));
     expect(events.some((event) => event.type === "scene" && event.sweep === true)).toBe(true);
+
+    const sweepsBeforeReturn = events.filter((event) => event.type === "scene" && event.sweep === true).length;
+    await router.navigate("/");
+    await waitFor(() => expect(getPaperScene().age).toBe(0));
+    expect(events.filter((event) => event.type === "scene" && event.sweep === true)).toHaveLength(sweepsBeforeReturn);
   } finally {
     off();
     resetPaperScene();

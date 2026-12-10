@@ -1,10 +1,10 @@
-import { type ReactNode, useSyncExternalStore } from "react";
+import { useReducedMotion } from "motion/react";
+import type { ReactNode } from "react";
 import { Segmented, Slider, Switch } from "../../components/controls";
 import { InfoDoodle } from "../../components/doodles";
 import { TextButton, Unfold } from "../../components/pen";
 import { copy } from "../../copy";
 import {
-  DEFAULT_PAPER_PREFS,
   type DotStyle,
   LIGHT_INTENSITY,
   PAPER_INTENSITY_MAX,
@@ -16,29 +16,13 @@ import {
   usePaperPrefs,
   writePaperPrefs,
 } from "../../lib/paper-prefs";
-import { elementPoint, emitDotRipple, emitInkDrop, supportsWebGL2 } from "../../lib/paper-world";
+import { elementPoint, emitInkDrop, supportsWebGL2 } from "../../lib/paper-world";
 import { SectionHeading } from "./SectionHeading";
 
 const text = copy.settings.appearance;
 
 const PRESETS = ["off", "light", "rich"] as const;
 const DOT_STYLES: readonly DotStyle[] = ["breath", "repel", "ripple"];
-
-function subscribeReducedMotion(onChange: () => void): () => void {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-    return () => {};
-  }
-  const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-
-function getReducedMotionSnapshot(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-    return false;
-  }
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
 
 function EffectRow({
   label,
@@ -77,18 +61,10 @@ function EffectRow({
 /** Browser-local paper shader settings: saved in localStorage and applied immediately without touching config.yaml. */
 export function AppearanceTab() {
   const prefs = usePaperPrefs();
-  const reducedMotion = useSyncExternalStore(subscribeReducedMotion, getReducedMotionSnapshot, () => false);
+  const reducedMotion = Boolean(useReducedMotion());
   const webglReady = supportsWebGL2();
   const currentPreset = presetOf(prefs);
-  const isDefault =
-    prefs.enabled === DEFAULT_PAPER_PREFS.enabled &&
-    Math.abs(prefs.intensity - DEFAULT_PAPER_PREFS.intensity) < 0.005 &&
-    prefs.dotStyle === DEFAULT_PAPER_PREFS.dotStyle &&
-    prefs.effects.dots === DEFAULT_PAPER_PREFS.effects.dots &&
-    prefs.effects.daylight === DEFAULT_PAPER_PREFS.effects.daylight &&
-    prefs.effects.ink === DEFAULT_PAPER_PREFS.effects.ink &&
-    prefs.effects.patina === DEFAULT_PAPER_PREFS.effects.patina &&
-    prefs.effects.rummage === DEFAULT_PAPER_PREFS.effects.rummage;
+  const isDefault = currentPreset === "light";
 
   const setEffect = (key: keyof PaperEffects, value: boolean) => {
     writePaperPrefs({
@@ -198,13 +174,7 @@ export function AppearanceTab() {
             action={
               prefs.enabled &&
               prefs.effects.ink && (
-                <TextButton
-                  onClick={(event) => {
-                    const pt = elementPoint(event.currentTarget);
-                    emitInkDrop("forest", pt);
-                    emitDotRipple(pt, 0.9);
-                  }}
-                >
+                <TextButton onClick={(event) => emitInkDrop("forest", elementPoint(event.currentTarget))}>
                   {text.tryInk}
                 </TextButton>
               )

@@ -123,6 +123,7 @@ export function parsePaperPrefs(raw: string | null): PaperPrefs {
 const listeners = new Set<() => void>();
 let cachedRaw: string | null | undefined;
 let cachedPrefs: PaperPrefs = DEFAULT_PAPER_PREFS;
+let memoryOnly = false;
 let storageBound = false;
 
 function readStorageRaw(): string | null {
@@ -134,6 +135,9 @@ function readStorageRaw(): string | null {
 }
 
 export function readPaperPrefs(): PaperPrefs {
+  if (memoryOnly) {
+    return cachedPrefs;
+  }
   const raw = readStorageRaw();
   if (raw !== cachedRaw) {
     cachedRaw = raw;
@@ -164,12 +168,14 @@ export function writePaperPrefs(next: PaperPrefs): void {
   const serialized = JSON.stringify(normalized);
   cachedRaw = serialized;
   cachedPrefs = normalized;
+  memoryOnly = false;
   try {
     if (typeof window !== "undefined") {
       window.localStorage.setItem(PAPER_STORAGE_KEY, serialized);
     }
   } catch {
-    // Ignore storage quota / privacy mode failures; in-memory preference still updates immediately.
+    // Keep the update alive in memory when storage is unavailable or full.
+    memoryOnly = true;
   }
   notify();
 }
@@ -177,12 +183,13 @@ export function writePaperPrefs(next: PaperPrefs): void {
 export function resetPaperPrefs(): void {
   cachedRaw = null;
   cachedPrefs = DEFAULT_PAPER_PREFS;
+  memoryOnly = false;
   try {
     if (typeof window !== "undefined") {
       window.localStorage.removeItem(PAPER_STORAGE_KEY);
     }
   } catch {
-    // Ignore storage errors.
+    memoryOnly = true;
   }
   notify();
 }
@@ -194,6 +201,7 @@ function ensureStorageListener(): void {
   storageBound = true;
   window.addEventListener("storage", (event) => {
     if (event.key === null || event.key === PAPER_STORAGE_KEY) {
+      memoryOnly = false;
       cachedRaw = undefined;
       notify();
     }

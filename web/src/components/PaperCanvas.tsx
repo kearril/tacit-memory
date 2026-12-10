@@ -34,7 +34,7 @@ uniform float u_mouseEnergy;
 uniform vec2 u_trail[8];
 uniform float u_trailAge[8];
 uniform vec4 u_ripples[4];     // (x, y, ageSec, strength)
-uniform vec4 u_drops[6];       // (x, y, ageSec, kind: 1=forest, 2=amber, 3=erase)
+uniform vec4 u_drops[6];       // (x, y, ageSec, kind: 1=forest, 2=erase)
 
 out vec4 outColor;
 
@@ -178,12 +178,12 @@ void main() {
       vec2 d = px - drop.xy;
       float dist = length(d);
 
-      float angle = atan(d.y, d.x);
+      float angle = dist > 0.001 ? atan(d.y, d.x) : 0.0;
       float warp1 = fbm(px * 0.018 + vec2(float(i) * 3.1, age * 0.06));
       float warp2 = vnoise(vec2(px.x * 0.03, px.y * 0.14) + float(i) * 2.0);
       float feather = (warp1 - 0.5) * 46.0 + (warp2 - 0.5) * 16.0 + sin(angle * 5.0 + float(i)) * 4.0;
 
-      float maxR = (drop.w > 2.5) ? 140.0 : 185.0;
+      float maxR = (drop.w > 1.5) ? 140.0 : 185.0;
       float radius = maxR * (1.0 - exp(-age * 2.4)) + 14.0;
       float effDist = dist + feather * clamp(age * 0.8, 0.2, 1.0);
 
@@ -191,7 +191,7 @@ void main() {
       float ring = exp(-pow((effDist - (radius - 5.0)) / 11.0, 2.0)) * smoothstep(0.15, 1.4, age);
       float fade = smoothstep(8.5, 2.0, age);
 
-      vec3 inkCol = (drop.w < 1.5) ? cForest : (drop.w < 2.5 ? cAmber : cPencil);
+      vec3 inkCol = (drop.w < 1.5) ? cForest : cPencil;
       float alpha = (body * 0.16 + ring * 0.14) * fade * clamp(w, 0.0, 1.35);
       float fiberHold = 0.82 + 0.36 * ph;
       col = mix(col, mix(col * (1.0 - 0.20 * fiberHold), inkCol, 0.56), clamp(alpha, 0.0, 0.42));
@@ -290,8 +290,7 @@ void main() {
 
 const INK_KIND_CODE: Record<InkDropKind, number> = {
   forest: 1,
-  amber: 2,
-  erase: 3,
+  erase: 2,
 };
 
 const DOT_STYLE_CODE = {
@@ -474,7 +473,7 @@ export function PaperCanvas() {
       reveal: 1,
       rummaging: initialScene.rummaging,
       rummagePhase: initialScene.rummaging ? 1 : 0,
-      mouse: { x: -500, y: -500, tx: -500, ty: -500, vx: 0, vy: 0, energy: 0 },
+      mouse: { x: -500, y: -500, tx: -500, ty: -500, vx: 0, vy: 0, energy: 0, snap: true },
       trail: Array.from({ length: 8 }, () => ({ x: -500, y: -500, age: 99 })),
       trailIdx: 0,
       lastTrail: { x: -500, y: -500 },
@@ -504,10 +503,27 @@ export function PaperCanvas() {
       }
     }
 
+    function syncSize(): number {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cssW = el.clientWidth || window.innerWidth;
+      const cssH = el.clientHeight || window.innerHeight;
+      const targetW = Math.max(1, Math.floor(cssW * dpr));
+      const targetH = Math.max(1, Math.floor(cssH * dpr));
+      if (el.width !== targetW || el.height !== targetH) {
+        el.width = targetW;
+        el.height = targetH;
+        if (pipeline && !state.contextLost) {
+          pipeline.gl.viewport(0, 0, targetW, targetH);
+        }
+      }
+      return dpr;
+    }
+
     function drawStaticOrStep(dt: number): boolean {
       if (!pipeline || state.contextLost) {
         return false;
       }
+      const dpr = syncSize();
       const p = prefsRef.current;
       const reduced = state.reduced;
       let moving = false;
@@ -526,8 +542,11 @@ export function PaperCanvas() {
         const dy = state.mouse.ty - state.mouse.y;
         state.mouse.x += dx * Math.min(1, dt * 16);
         state.mouse.y += dy * Math.min(1, dt * 16);
-        state.mouse.vx += (dx * 0.55 - state.mouse.vx) * Math.min(1, dt * 12);
-        state.mouse.vy += (dy * 0.55 - state.mouse.vy) * Math.min(1, dt * 12);
+        // Clamp velocity so fast sweeps stay within the 3x3 neighbor cell radius (no grid clipping).
+        const targetVx = Math.max(-40, Math.min(40, dx * 0.55));
+        const targetVy = Math.max(-40, Math.min(40, dy * 0.55));
+        state.mouse.vx += (targetVx - state.mouse.vx) * Math.min(1, dt * 12);
+        state.mouse.vy += (targetVy - state.mouse.vy) * Math.min(1, dt * 12);
         if (Math.hypot(dx, dy) > 0.2 || Math.hypot(state.mouse.vx, state.mouse.vy) > 0.15) {
           moving = true;
         }
@@ -594,7 +613,6 @@ export function PaperCanvas() {
         }
       }
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const { gl: ctx, uniforms: u } = pipeline;
       ctx.uniform2f(u.res, el.width, el.height);
       ctx.uniform1f(u.dpr, dpr);
@@ -651,7 +669,7 @@ export function PaperCanvas() {
       if (document.hidden || state.contextLost) {
         return;
       }
-      const dt = Math.min((now - state.lastTs) / 1000, 0.05);
+      const dt = Math.max(0, Math.min((now - state.lastTs) / 1000, 0.05));
       state.lastTs = now;
       if (drawStaticOrStep(dt)) {
         state.rafId = requestAnimationFrame(frame);
@@ -676,12 +694,11 @@ export function PaperCanvas() {
     wakeRef.current = wake;
 
     function resize(): void {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      el.width = Math.max(1, Math.floor(window.innerWidth * dpr));
-      el.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+      syncSize();
       if (pipeline && !state.contextLost) {
-        pipeline.gl.viewport(0, 0, el.width, el.height);
-        drawStaticOrStep(0);
+        if (drawStaticOrStep(0)) {
+          wake();
+        }
       }
     }
 
@@ -707,9 +724,12 @@ export function PaperCanvas() {
       if (state.reduced || !prefsRef.current.effects.dots || prefsRef.current.dotStyle === "ripple") {
         return;
       }
-      if (state.mouse.x < -100) {
+      if (state.mouse.snap || state.mouse.x < -100) {
         state.mouse.x = event.clientX;
         state.mouse.y = event.clientY;
+        state.mouse.vx = 0;
+        state.mouse.vy = 0;
+        state.mouse.snap = false;
       }
       state.mouse.tx = event.clientX;
       state.mouse.ty = event.clientY;
@@ -721,6 +741,12 @@ export function PaperCanvas() {
         state.lastTrail = { x: event.clientX, y: event.clientY };
       }
       wake();
+    };
+
+    const onPointerReset = () => {
+      state.mouse.snap = true;
+      state.mouse.vx = 0;
+      state.mouse.vy = 0;
     };
 
     const onPointerDown = (event: PointerEvent) => {
@@ -782,9 +808,6 @@ export function PaperCanvas() {
       } else if (event.type === "ink") {
         const pt = event.point ?? defaultPoint();
         spawnDrop(pt.x, pt.y, event.kind);
-      } else if (event.type === "ripple") {
-        const pt = event.point ?? defaultPoint();
-        spawnRipple(pt.x, pt.y, event.strength);
       }
     });
 
@@ -799,7 +822,12 @@ export function PaperCanvas() {
       }
     }, 5 * 60_000);
 
+    const resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(resize) : null;
+    resizeObserver?.observe(el);
+
     window.addEventListener("resize", resize);
+    window.addEventListener("blur", onPointerReset);
+    document.addEventListener("pointerleave", onPointerReset);
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     window.addEventListener("pointerdown", onPointerDown, { passive: true });
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -811,10 +839,13 @@ export function PaperCanvas() {
     return () => {
       wakeRef.current = null;
       stopLoop();
+      resizeObserver?.disconnect();
       window.clearInterval(clockTimer);
       unsubscribeWorld();
       mediaQuery?.removeEventListener("change", onMotionChange);
       window.removeEventListener("resize", resize);
+      window.removeEventListener("blur", onPointerReset);
+      document.removeEventListener("pointerleave", onPointerReset);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("visibilitychange", onVisibilityChange);

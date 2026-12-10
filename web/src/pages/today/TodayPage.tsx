@@ -76,7 +76,7 @@ function Day({
     const daysAgo = Math.max(0, daysBetween(date, today));
     const switched = lastDateRef.current !== null && lastDateRef.current !== date;
     lastDateRef.current = date;
-    setPaperAge(patinaForDaysAgo(daysAgo), switched);
+    setPaperAge(patinaForDaysAgo(daysAgo), switched && daysAgo > 0);
   }, [date, today]);
   useEffect(() => () => setPaperAge(0), []);
   const day = useDay(date);

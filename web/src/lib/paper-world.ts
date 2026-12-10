@@ -1,6 +1,6 @@
 import { type Period, periodOf } from "./today";
 
-export type InkDropKind = "forest" | "amber" | "erase";
+export type InkDropKind = "forest" | "erase";
 
 export interface ScreenPoint {
   readonly x: number;
@@ -18,8 +18,7 @@ export interface PaperScene {
 
 export type PaperEvent =
   | { readonly type: "scene"; readonly scene: PaperScene; readonly sweep?: boolean }
-  | { readonly type: "ink"; readonly kind: InkDropKind; readonly point: ScreenPoint | null }
-  | { readonly type: "ripple"; readonly point: ScreenPoint | null; readonly strength: number };
+  | { readonly type: "ink"; readonly kind: InkDropKind; readonly point: ScreenPoint | null };
 
 type Listener = (event: PaperEvent) => void;
 
@@ -109,10 +108,6 @@ export function setPaperRummaging(rummaging: boolean): void {
 
 export function emitInkDrop(kind: InkDropKind, point: ScreenPoint | null = null): void {
   dispatch({ type: "ink", kind, point });
-}
-
-export function emitDotRipple(point: ScreenPoint | null = null, strength = 0.85): void {
-  dispatch({ type: "ripple", point, strength });
 }
 
 /** Reset scene state (used by tests between runs). */

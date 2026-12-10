@@ -625,7 +625,19 @@ test("appearance settings save locally to localStorage immediately without dirty
 
   await userEvent.click(screen.getByRole("button", { name: text.appearance.reset }));
   expect(screen.getByRole("radio", { name: text.appearance.presets.light }).getAttribute("aria-checked")).toBe("true");
-  resetPaperPrefs();
+
+  // Even when localStorage rejects writes (private mode / quota), toggling keeps working in memory.
+  const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("Quota exceeded", "QuotaExceededError");
+  });
+  try {
+    const off = screen.getByRole("radio", { name: text.appearance.presets.off });
+    await userEvent.click(off);
+    expect(off.getAttribute("aria-checked")).toBe("true");
+  } finally {
+    setItem.mockRestore();
+    resetPaperPrefs();
+  }
 });
 
 test("saving config emits a forest ink drop event on the paper world", async () => {
