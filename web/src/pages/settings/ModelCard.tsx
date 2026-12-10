@@ -253,7 +253,7 @@ export function ModelCard({
   const protocol = role === "embedding" ? "embedding" : form.provider;
 
   return (
-    <PaperCard tone={configured ? "plain" : "warn"} fasten={role === "embedding" ? "tape-left" : "tape-right"} stretch>
+    <PaperCard tone={configured ? "plain" : "warn"} fasten="none" stretch>
       <div className="flex items-center gap-2.5">
         <Tip text={configured ? text.configured : text.notConfigured}>
           {configured ? <DoneDoodle /> : <MissingDoodle className="pen-sway text-amber" />}

@@ -470,7 +470,7 @@ function Detail({
               {item.deprecated && <Stamp tone="rust">{text.deprecated}</Stamp>}
               <VerifiedNote page={item} today={today} />
               {item.tags.map((tag) => (
-                <span key={tag} className="rounded-sketch-soft bg-forest-wash px-2 text-[13px] text-forest-deep">
+                <span key={tag} className="text-[13px] text-forest">
                   #{tag}
                 </span>
               ))}

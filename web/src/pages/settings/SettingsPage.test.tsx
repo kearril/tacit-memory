@@ -66,6 +66,13 @@ test("a model not configured says so, on its card and above both", async () => {
   expect(screen.getByText(text.models.missing)).toBeTruthy();
   expect(screen.getAllByRole("button", { name: text.models.notConfigured })).toHaveLength(1);
   expect(screen.getAllByRole("button", { name: text.models.configured })).toHaveLength(1);
+
+  // Models keep PaperCard containers without decorative tape; routine form sections sit directly on the paper.
+  const modelCard = screen.getByRole("heading", { level: 3, name: text.models.roles.embedding }).closest(".pen-card");
+  expect(modelCard).not.toBeNull();
+  expect(modelCard?.querySelector(".pen-card-fasten")).toBeNull();
+  expect(screen.getByRole("textbox", { name: text.host.description }).closest(".pen-card")).toBeNull();
+  expect(screen.getByRole("switch", { name: text.capture.pull }).closest(".pen-card")).toBeNull();
 });
 
 test("changes are counted in a note at the foot of the page, and dropped all at once", async () => {

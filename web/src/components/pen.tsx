@@ -15,9 +15,9 @@ const sheetLook: Record<Tone, string> = {
 
 /**
  * What holds a card to the page: a strip of washi tape (centred, or towards one side), a paper clip for a card that
- * holds things to look up, such as paths or logs, or a pin for news about the service itself.
+ * holds things to look up, such as paths or logs, a pin for news about the service itself, or "none" for a plain sheet.
  */
-type Fasten = "tape" | "tape-left" | "tape-right" | "clip" | "pin";
+type Fasten = "tape" | "tape-left" | "tape-right" | "clip" | "pin" | "none";
 
 const tapeAt: Partial<Record<Fasten, string>> = {
   "tape-left": "left-[30%] rotate-3",
@@ -33,6 +33,9 @@ const pinLook: Record<Tone, string> = {
 };
 
 function Fastener({ fasten, tone }: { readonly fasten: Fasten; readonly tone: Tone }) {
+  if (fasten === "none") {
+    return null;
+  }
   const tape = tapeAt[fasten];
   if (tape) {
     return (

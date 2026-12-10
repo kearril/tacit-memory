@@ -105,20 +105,27 @@ export function History({
           <span>{copy.memory.raw.monthShort(dayOf(today).getMonth() + 1)}</span>
         </div>
       </div>
-      <ul className="slide-mark m-0 flex list-none gap-1.5 overflow-x-auto p-0 pb-1 [--mark:--day-mark] before:rounded-sketch before:border-pen before:border-forest before:bg-sheet desk:flex-col desk:gap-0.5 desk:overflow-visible">
+      <ul className="slide-mark m-0 flex list-none gap-1.5 overflow-x-auto p-0 pb-1 [--mark:--day-mark] before:rounded-lg before:border before:border-forest/35 before:bg-sheet desk:flex-col desk:gap-0.5 desk:overflow-visible">
         {listed.map((key) => {
           const count = counts.get(key) ?? 0;
           const label = dayLabel(key, today);
+          const current = key === selected;
           return (
             <li key={key} className="flex-none">
               <Link
                 to={to(key)}
-                aria-current={key === selected ? "page" : undefined}
+                aria-current={current ? "page" : undefined}
                 aria-label={text.sessionsLabel(label, count)}
-                className="flex min-h-11 items-center justify-between gap-4 rounded-sketch border-pen border-transparent px-3.5 text-[15px] whitespace-nowrap text-ink no-underline transition-colors hover:bg-sheet/70 aria-[current=page]:font-medium not-supports-[anchor-name:--a]:aria-[current=page]:border-forest not-supports-[anchor-name:--a]:aria-[current=page]:bg-sheet motion-reduce:transition-none desk:min-h-0 desk:py-2"
+                className="flex min-h-11 items-center justify-between gap-4 rounded-lg border border-transparent px-3 text-[15px] whitespace-nowrap text-ink-soft no-underline transition-colors hover:bg-sheet/70 hover:text-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink not-supports-[anchor-name:--a]:aria-[current=page]:border-forest/35 not-supports-[anchor-name:--a]:aria-[current=page]:bg-sheet motion-reduce:transition-none desk:min-h-0 desk:py-1.5"
               >
-                <span>{label}</span>
-                <span className="text-ink-muted tabular-nums">{text.sessions(count)}</span>
+                <span className="flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className={`size-1.5 rounded-full ${current ? "bg-forest" : "bg-transparent"}`}
+                  />
+                  {label}
+                </span>
+                <span className="text-[14px] text-ink-muted tabular-nums">{text.sessions(count)}</span>
               </Link>
             </li>
           );

@@ -81,7 +81,6 @@ export const zh = {
     chapter: {
       writesCount: (count: number) => `${count} 笔记录`,
       sessionsCount: (count: number) => `${count} 次对话`,
-      foldedWrites: (count: number) => `${count} 笔`,
       categories: { workstream: "主线", page: "细节页", rule: "画像规则", other: "记忆" },
       opShort: {
         "page-new": "新建页面",
@@ -173,6 +172,7 @@ export const zh = {
       hermes: "Hermes",
     } as Record<string, string | undefined>,
     lastSeen: (machine: string, when: string) => `${machine}，${when}`,
+    seenSeparator: " · ",
     never: "还没有对话",
     none: "还没有接入客户端。",
     justNow: "刚刚",

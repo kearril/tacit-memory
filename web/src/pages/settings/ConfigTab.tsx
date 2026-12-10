@@ -14,7 +14,7 @@ import {
   ScreenDoodle,
   WaveDoodle,
 } from "../../components/doodles";
-import { IconButton, PaperCard, PathText, TextButton } from "../../components/pen";
+import { IconButton, PathText, TextButton } from "../../components/pen";
 import { Tip } from "../../components/popover";
 import { copy } from "../../copy";
 import { ClientsSection } from "./ClientsSection";
@@ -207,28 +207,26 @@ function HostSection({
   return (
     <section aria-labelledby="settings-host">
       <SectionHeading id="settings-host">{text.host.heading}</SectionHeading>
-      <PaperCard fasten="tape-left">
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-x-9 gap-y-5">
-          <Fixed label={text.host.machine} icon={<ScreenDoodle className="flex-none text-forest" />}>
-            {document.machineName.value}
-          </Fixed>
-          <TextField
-            label={text.host.description}
-            value={form.description}
-            placeholder={text.host.descriptionHint}
-            problem={problemAt(problems, "description")}
-            onChange={(event) => onChange({ ...form, description: event.currentTarget.value })}
-          />
-          <Fixed label={text.host.port}>
-            <span className="font-mono">{document.port.value}</span>
-          </Fixed>
-          <HostsField
-            hosts={form.allowedHosts}
-            problem={problemAt(problems, "allowedHosts")}
-            onChange={(allowedHosts) => onChange({ ...form, allowedHosts })}
-          />
-        </div>
-      </PaperCard>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-x-9 gap-y-5">
+        <Fixed label={text.host.machine} icon={<ScreenDoodle className="flex-none text-forest" />}>
+          {document.machineName.value}
+        </Fixed>
+        <TextField
+          label={text.host.description}
+          value={form.description}
+          placeholder={text.host.descriptionHint}
+          problem={problemAt(problems, "description")}
+          onChange={(event) => onChange({ ...form, description: event.currentTarget.value })}
+        />
+        <Fixed label={text.host.port}>
+          <span className="font-mono">{document.port.value}</span>
+        </Fixed>
+        <HostsField
+          hosts={form.allowedHosts}
+          problem={problemAt(problems, "allowedHosts")}
+          onChange={(allowedHosts) => onChange({ ...form, allowedHosts })}
+        />
+      </div>
     </section>
   );
 }
@@ -331,7 +329,7 @@ function CaptureSection(props: {
   return (
     <section aria-labelledby="settings-capture">
       <SectionHeading id="settings-capture">{t.heading}</SectionHeading>
-      <PaperCard fasten="tape-right" className="py-2!">
+      <div>
         <MinutesRow {...props} field="scanMinutes" switchable label={t.scan} icon={<ArchiveDoodle />} />
         <MinutesRow
           {...props}
@@ -349,7 +347,7 @@ function CaptureSection(props: {
           about={t.pullAbout}
           icon={<PullDoodle />}
         />
-      </PaperCard>
+      </div>
     </section>
   );
 }
@@ -393,55 +391,53 @@ function AdvancedSection({
             transition={{ duration: 0.28, ease: "easeOut" }}
             className="overflow-hidden px-1 pt-5 pb-2"
           >
-            <PaperCard>
-              <div className="flex flex-col gap-7">
-                <div className="flex flex-wrap items-center gap-4">
-                  <span className="text-base">{t.topK}</span>
+            <div className="flex flex-col gap-7 border-t border-dashed border-pencil-soft/80 pt-5">
+              <div className="flex flex-wrap items-center gap-4">
+                <span className="text-base">{t.topK}</span>
+                <span className="ml-auto flex items-center gap-3.5">
+                  <ResetLink
+                    shown={form.topK !== topKDefault}
+                    value={String(topKDefault)}
+                    onReset={() => onChange({ ...form, topK: topKDefault })}
+                  />
+                  <Stepper
+                    value={form.topK}
+                    min={TOP_K.min}
+                    max={TOP_K.max}
+                    label={t.topK}
+                    less={t.fewer}
+                    more={t.more}
+                    onChange={(topK) => onChange({ ...form, topK })}
+                  />
+                </span>
+              </div>
+              <div className="flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-base">{t.abstain}</span>
+                  <Tip text={t.abstainAbout} name={t.abstain} />
                   <span className="ml-auto flex items-center gap-3.5">
                     <ResetLink
-                      shown={form.topK !== topKDefault}
-                      value={String(topKDefault)}
-                      onReset={() => onChange({ ...form, topK: topKDefault })}
+                      shown={form.abstainThreshold !== abstainDefault}
+                      value={abstainDefault.toFixed(2)}
+                      onReset={() => onChange({ ...form, abstainThreshold: abstainDefault })}
                     />
-                    <Stepper
-                      value={form.topK}
-                      min={TOP_K.min}
-                      max={TOP_K.max}
-                      label={t.topK}
-                      less={t.fewer}
-                      more={t.more}
-                      onChange={(topK) => onChange({ ...form, topK })}
-                    />
+                    <span className="text-[17px] font-semibold tabular-nums">{form.abstainThreshold.toFixed(2)}</span>
                   </span>
                 </div>
-                <div className="flex flex-col gap-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-base">{t.abstain}</span>
-                    <Tip text={t.abstainAbout} name={t.abstain} />
-                    <span className="ml-auto flex items-center gap-3.5">
-                      <ResetLink
-                        shown={form.abstainThreshold !== abstainDefault}
-                        value={abstainDefault.toFixed(2)}
-                        onReset={() => onChange({ ...form, abstainThreshold: abstainDefault })}
-                      />
-                      <span className="text-[17px] font-semibold tabular-nums">{form.abstainThreshold.toFixed(2)}</span>
-                    </span>
-                  </div>
-                  <Slider
-                    value={form.abstainThreshold}
-                    label={t.abstain}
-                    low={t.abstainLow}
-                    high={t.abstainHigh}
-                    mark={{ value: abstainDefault, label: t.abstainDefault }}
-                    onChange={(abstainThreshold) => onChange({ ...form, abstainThreshold })}
-                  />
-                  <p className="m-0 flex items-start gap-2 text-[13px] text-ink-muted">
-                    <InfoDoodle size={16} className="mt-0.5 flex-none text-pencil" />
-                    {t.abstainCalibrated(abstainDefault.toFixed(2))}
-                  </p>
-                </div>
+                <Slider
+                  value={form.abstainThreshold}
+                  label={t.abstain}
+                  low={t.abstainLow}
+                  high={t.abstainHigh}
+                  mark={{ value: abstainDefault, label: t.abstainDefault }}
+                  onChange={(abstainThreshold) => onChange({ ...form, abstainThreshold })}
+                />
+                <p className="m-0 flex items-start gap-2 text-[13px] text-ink-muted">
+                  <InfoDoodle size={16} className="mt-0.5 flex-none text-pencil" />
+                  {t.abstainCalibrated(abstainDefault.toFixed(2))}
+                </p>
               </div>
-            </PaperCard>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
