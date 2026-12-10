@@ -48,10 +48,11 @@ internal sealed class OmpFormat : ITranscriptFormat
         if (role is not ("user" or "assistant"))
             return new RecordRead(RecordOutcome.Ignored);
 
+        var before = builder.Entries.Count;
         if (content.ValueKind == JsonValueKind.String)
         {
             AddText(builder, ts, role, content.GetString());
-            return new RecordRead(RecordOutcome.Matched);
+            return new RecordRead(builder.Entries.Count > before ? RecordOutcome.Matched : RecordOutcome.Filtered);
         }
 
         foreach (var block in TranscriptJson.Array(content))
@@ -68,7 +69,7 @@ internal sealed class OmpFormat : ITranscriptFormat
             }
         }
 
-        return new RecordRead(RecordOutcome.Matched);
+        return new RecordRead(builder.Entries.Count > before ? RecordOutcome.Matched : RecordOutcome.Filtered);
     }
 
     private static void AddText(TranscriptBuilder builder, string ts, string role, string? raw)
@@ -82,12 +83,7 @@ internal sealed class OmpFormat : ITranscriptFormat
         }
 
         var cleaned = TranscriptCleaning.ReplaceSlashCommands(TranscriptCleaning.StripSystemReminder(raw)).Trim();
-        if (cleaned.Length == 0 || TranscriptCleaning.IsContinuedSummary(cleaned))
-        {
-            builder.MarkFiltered();
-            return;
-        }
-
-        builder.Add(ts, role, cleaned);
+        if (cleaned.Length > 0 && !TranscriptCleaning.IsContinuedSummary(cleaned))
+            builder.Add(ts, role, cleaned);
     }
 }

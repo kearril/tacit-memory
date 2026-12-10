@@ -5,15 +5,14 @@ using System.Text.RegularExpressions;
 
 namespace TacitMemory.Core.Transcripts;
 
-internal sealed record TranscriptMetaLine(string? Ts, string? Title, string? Cwd);
+internal sealed record TranscriptMetaLine(string? Title, string? Cwd);
 
-internal sealed record TranscriptHeadTail(DateTimeOffset Started, DateTimeOffset Ended, string Title, string? Cwd);
+internal sealed record TranscriptHeadTail(DateTimeOffset Started, DateTimeOffset Ended, string Title);
 
 internal sealed record TranscriptFileSummary(string? Started, string? Ended, int Entries, string? Title);
 
 /// <summary>
-/// Reads metadata, titles and start/end timestamps from normalized raw/*.jsonl files without loading whole transcripts
-/// when only the head and tail are needed.
+/// Reads metadata, titles and start/end timestamps from normalized raw/*.jsonl files without parsing middle turns.
 /// </summary>
 internal static partial class TranscriptFiles
 {
@@ -34,10 +33,7 @@ internal static partial class TranscriptFiles
                 || !root.TryGetProperty("role", out var role)
                 || !role.ValueEquals("meta"))
                 return null;
-            var ts = StringOf(root, "ts");
-            var title = StringOf(root, "title");
-            var cwd = StringOf(root, "cwd");
-            return new TranscriptMetaLine(ts, title, cwd);
+            return new TranscriptMetaLine(NonBlank(StringOf(root, "title")), NonBlank(StringOf(root, "cwd")));
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
@@ -46,7 +42,7 @@ internal static partial class TranscriptFiles
     }
 
     /// <summary>
-    /// Reads start time, end time, display title (meta.title or first user turn) and cwd using O(1) head/tail IO on large
+    /// Reads start time, end time and display title (meta.title or first user turn) using O(1) head/tail IO on large
     /// files. Returns null when the file cannot be read or carries no usable timestamp and title.
     /// </summary>
     public static TranscriptHeadTail? ReadHeadTail(string path)
@@ -59,11 +55,11 @@ internal static partial class TranscriptFiles
             if (stream.Length <= SmallFileBytes)
                 return ReadSmallHeadTail(stream);
 
-            var (started, title, cwd) = ReadHead(stream);
+            var (started, title) = ReadHead(stream);
             if (started is null || title is null)
                 return null;
-            var ended = ReadTailTimestamp(stream) ?? started.Value;
-            return new TranscriptHeadTail(started.Value, ended, title, cwd);
+            var ended = ReadTailTimestamp(stream)?.At ?? started.Value;
+            return new TranscriptHeadTail(started.Value, ended, title);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -71,38 +67,54 @@ internal static partial class TranscriptFiles
         }
     }
 
-    /// <summary>Reads start time, end time, line count and display title in a single streaming pass.</summary>
+    /// <summary>
+    /// Reads start time, end time, line count and display title in one streaming pass without parsing JSON on middle lines
+    /// once the head fields are found.
+    /// </summary>
     public static TranscriptFileSummary? ReadSummary(string path)
     {
         try
         {
-            using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
             string? started = null;
             string? ended = null;
             string? metaTitle = null;
             string? firstUser = null;
+            string? lastNonEmpty = null;
             var count = 0;
+
             while (reader.ReadLine() is { } line)
             {
                 if (line.Length == 0)
                     continue;
                 count++;
+                lastNonEmpty = line;
+                if (started is not null && (metaTitle is not null || firstUser is not null))
+                    continue;
                 if (ParseLine(line) is not { } parsed)
                     continue;
-                started ??= parsed.Ts;
+                var validTs = TryParseTime(parsed.Ts) is not null ? parsed.Ts : null;
+                started ??= validTs;
                 if (parsed.Role == "meta")
                 {
-                    metaTitle ??= parsed.Title;
+                    metaTitle ??= NonBlank(parsed.Title);
                     continue;
                 }
 
-                if (parsed.Ts is not null)
-                    ended = parsed.Ts;
-                if (metaTitle is null && firstUser is null && parsed.Role == "user" && parsed.Text is { Length: > 0 } words)
+                if (validTs is not null)
+                    ended = validTs;
+                if (metaTitle is null && firstUser is null && parsed.Role == "user" && NonBlank(parsed.Text) is { } words)
                     firstUser = Cut(words);
             }
 
-            return new TranscriptFileSummary(started, ended ?? started, count, metaTitle is { Length: > 0 } ? Cut(metaTitle) : firstUser);
+            if (lastNonEmpty is not null && TryReadNonMetaTimestamp(lastNonEmpty) is { } tail)
+                ended = tail.Raw;
+            else if (stream.Length > 0)
+                ended = ReadTailTimestamp(stream)?.Raw ?? ended;
+
+            var title = metaTitle is not null ? Cut(metaTitle) : firstUser;
+            return new TranscriptFileSummary(started, ended ?? started, count, title);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -159,7 +171,6 @@ internal static partial class TranscriptFiles
         DateTimeOffset? ended = null;
         string? metaTitle = null;
         string? firstUser = null;
-        string? cwd = null;
         while (reader.ReadLine() is { } line)
         {
             if (line.Length == 0 || ParseLine(line) is not { } parsed)
@@ -168,31 +179,29 @@ internal static partial class TranscriptFiles
             started ??= at;
             if (parsed.Role == "meta")
             {
-                metaTitle ??= parsed.Title;
-                cwd ??= parsed.Cwd;
+                metaTitle ??= NonBlank(parsed.Title);
                 continue;
             }
 
             if (at is not null)
                 ended = at;
-            if (metaTitle is null && firstUser is null && parsed.Role == "user" && parsed.Text is { Length: > 0 } words)
+            if (metaTitle is null && firstUser is null && parsed.Role == "user" && NonBlank(parsed.Text) is { } words)
                 firstUser = Cut(words);
         }
 
-        var title = metaTitle is { Length: > 0 } ? Cut(metaTitle) : firstUser;
+        var title = metaTitle is not null ? Cut(metaTitle) : firstUser;
         if (started is null || title is null)
             return null;
-        return new TranscriptHeadTail(started.Value, ended ?? started.Value, title, cwd);
+        return new TranscriptHeadTail(started.Value, ended ?? started.Value, title);
     }
 
-    private static (DateTimeOffset? Started, string? Title, string? Cwd) ReadHead(FileStream stream)
+    private static (DateTimeOffset? Started, string? Title) ReadHead(FileStream stream)
     {
         stream.Seek(0, SeekOrigin.Begin);
         using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 2048, leaveOpen: true);
         DateTimeOffset? started = null;
         string? metaTitle = null;
         string? firstUser = null;
-        string? cwd = null;
         while (reader.ReadLine() is { } line)
         {
             if (line.Length == 0 || ParseLine(line) is not { } parsed)
@@ -200,23 +209,22 @@ internal static partial class TranscriptFiles
             started ??= TryParseTime(parsed.Ts);
             if (parsed.Role == "meta")
             {
-                metaTitle ??= parsed.Title;
-                cwd ??= parsed.Cwd;
-                if (started is not null && metaTitle is { Length: > 0 })
-                    return (started, Cut(metaTitle), cwd);
+                metaTitle ??= NonBlank(parsed.Title);
+                if (started is not null && metaTitle is not null)
+                    return (started, Cut(metaTitle));
                 continue;
             }
 
-            if (firstUser is null && parsed.Role == "user" && parsed.Text is { Length: > 0 } words)
+            if (metaTitle is null && firstUser is null && parsed.Role == "user" && NonBlank(parsed.Text) is { } words)
                 firstUser = Cut(words);
-            if (started is not null && (metaTitle is { Length: > 0 } || firstUser is not null))
-                return (started, metaTitle is { Length: > 0 } ? Cut(metaTitle) : firstUser, cwd);
+            if (started is not null && (metaTitle is not null || firstUser is not null))
+                return (started, metaTitle is not null ? Cut(metaTitle) : firstUser);
         }
 
-        return (started, metaTitle is { Length: > 0 } ? Cut(metaTitle) : firstUser, cwd);
+        return (started, metaTitle is not null ? Cut(metaTitle) : firstUser);
     }
 
-    private static DateTimeOffset? ReadTailTimestamp(FileStream stream)
+    private static (string Raw, DateTimeOffset At)? ReadTailTimestamp(FileStream stream)
     {
         var length = stream.Length;
         long window = TailChunkBytes;
@@ -248,14 +256,8 @@ internal static partial class TranscriptFiles
                 var text = Encoding.UTF8.GetString(buffer, start, read - start);
                 var lines = text.Split('\n');
                 for (var i = lines.Length - 1; i >= 0; i--)
-                {
-                    if (lines[i].Trim().Length == 0 || ParseLine(lines[i]) is not { } parsed)
-                        continue;
-                    if (parsed.Role == "meta")
-                        continue;
-                    if (TryParseTime(parsed.Ts) is { } at)
-                        return at;
-                }
+                    if (TryReadNonMetaTimestamp(lines[i]) is { } found)
+                        return found;
             }
 
             if (offset == 0)
@@ -264,7 +266,14 @@ internal static partial class TranscriptFiles
         }
     }
 
-    private readonly record struct ParsedLine(string? Ts, string? Role, string? Text, string? Title, string? Cwd);
+    private static (string Raw, DateTimeOffset At)? TryReadNonMetaTimestamp(string line)
+    {
+        if (line.Trim().Length == 0 || ParseLine(line) is not { } parsed || parsed.Role == "meta")
+            return null;
+        return parsed.Ts is { } raw && TryParseTime(raw) is { } at ? (raw, at) : null;
+    }
+
+    private readonly record struct ParsedLine(string? Ts, string? Role, string? Text, string? Title);
 
     private static ParsedLine? ParseLine(string line)
     {
@@ -278,14 +287,15 @@ internal static partial class TranscriptFiles
                 StringOf(root, "ts"),
                 StringOf(root, "role"),
                 StringOf(root, "text"),
-                StringOf(root, "title"),
-                StringOf(root, "cwd"));
+                StringOf(root, "title"));
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
             return null;
         }
     }
+
+    private static string? NonBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     private static string? StringOf(JsonElement root, string name)
     {

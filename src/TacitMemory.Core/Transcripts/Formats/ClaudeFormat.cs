@@ -47,19 +47,17 @@ internal sealed partial class ClaudeFormat : ITranscriptFormat
             || TranscriptJson.Bool(record, "isMeta")
             || TranscriptJson.Bool(record, "isCompactSummary")
             || TranscriptJson.Bool(record, "isApiErrorMessage"))
-        {
-            builder.MarkFiltered();
             return new RecordRead(RecordOutcome.Filtered);
-        }
 
         if (TranscriptJson.Property(record, "message") is not { } message
             || TranscriptJson.Property(message, "content") is not { } content)
             return new RecordRead(RecordOutcome.Filtered);
 
+        var before = builder.Entries.Count;
         if (content.ValueKind == JsonValueKind.String)
         {
             AddText(builder, ts, type, content.GetString());
-            return new RecordRead(RecordOutcome.Matched);
+            return new RecordRead(builder.Entries.Count > before ? RecordOutcome.Matched : RecordOutcome.Filtered);
         }
 
         foreach (var block in TranscriptJson.Array(content))
@@ -77,7 +75,7 @@ internal sealed partial class ClaudeFormat : ITranscriptFormat
             }
         }
 
-        return new RecordRead(RecordOutcome.Matched);
+        return new RecordRead(builder.Entries.Count > before ? RecordOutcome.Matched : RecordOutcome.Filtered);
     }
 
     private static void AddText(TranscriptBuilder builder, string ts, string role, string? raw)
@@ -91,13 +89,8 @@ internal sealed partial class ClaudeFormat : ITranscriptFormat
         }
 
         var cleaned = CleanUserText(raw);
-        if (string.IsNullOrWhiteSpace(cleaned))
-        {
-            builder.MarkFiltered();
-            return;
-        }
-
-        builder.Add(ts, role, cleaned);
+        if (!string.IsNullOrWhiteSpace(cleaned))
+            builder.Add(ts, role, cleaned);
     }
 
     private static string? CleanUserText(string text)

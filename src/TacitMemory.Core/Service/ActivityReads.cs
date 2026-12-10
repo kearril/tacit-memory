@@ -159,8 +159,6 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
         return latest.Values.OrderBy(item => item.Client, StringComparer.Ordinal).ToList();
     }
 
-    private static string Cut(string text) => TranscriptFiles.Cut(text);
-
     private static readonly HashSet<string> FrontMatterKeys = new(StringComparer.Ordinal)
     {
         "title", "type", "tags", "sources", "created", "updated", "verified", "corroborated",
@@ -415,7 +413,7 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
             WriteOp.WorkstreamSet => bodyLine ?? CleanScalar(addedSummary) ?? CleanExcerpt(headingLine, stripLogPrefix: false),
             _ => bodyLine ?? CleanExcerpt(headingLine, stripLogPrefix: false),
         };
-        return string.IsNullOrEmpty(chosen) ? null : Cut(chosen);
+        return string.IsNullOrEmpty(chosen) ? null : TranscriptFiles.Cut(chosen);
     }
 
     private static void RecordWorkstreamField(string key, string value, ref string? summary, ref string? status)

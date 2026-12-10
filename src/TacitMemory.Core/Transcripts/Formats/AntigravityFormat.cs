@@ -33,15 +33,15 @@ internal sealed partial class AntigravityFormat : ITranscriptFormat
             case "USER_INPUT":
                 var cleaned = UserRequest(TranscriptJson.String(record, "content"));
                 if (string.IsNullOrWhiteSpace(cleaned))
-                    builder.MarkFiltered();
-                else
-                    builder.Add(ts, "user", cleaned);
+                    return new RecordRead(RecordOutcome.Filtered);
+                builder.Add(ts, "user", cleaned);
                 return new RecordRead(RecordOutcome.Matched);
             case "PLANNER_RESPONSE":
                 builder.Add(ts, "assistant", TranscriptJson.String(record, "content"));
                 foreach (var call in TranscriptJson.Array(TranscriptJson.Property(record, "tool_calls")))
                 {
-                    var args = UnwrapArgs(TranscriptJson.Property(call, "args"));
+                    var rawArgs = TranscriptJson.Property(call, "args");
+                    var args = TranscriptJson.UnwrapObject(rawArgs) ?? rawArgs;
                     var summary = StripOuterQuotes(args is { ValueKind: JsonValueKind.Object }
                         ? TranscriptJson.String(args.Value, "toolSummary")
                         : null);
@@ -56,11 +56,6 @@ internal sealed partial class AntigravityFormat : ITranscriptFormat
                     : new RecordRead(RecordOutcome.SuspiciousUnknown, type);
         }
     }
-
-    private static JsonElement? UnwrapArgs(JsonElement? raw) =>
-        raw is { ValueKind: JsonValueKind.String } text && text.GetString() is { } s && TranscriptJson.ParsedObject(s) is { } parsed
-            ? parsed
-            : raw;
 
     private static string? StripOuterQuotes(string? text)
     {

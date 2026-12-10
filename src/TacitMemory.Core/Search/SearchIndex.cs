@@ -400,7 +400,7 @@ internal sealed class SearchIndex : IDisposable
             return [];
         lock (_gate)
             return _connection.Query<(string Id, string Title)>(
-                    "SELECT id, title FROM sources WHERE layer = @layer AND id IN @ids AND title <> ''",
+                    "SELECT id, title FROM sources WHERE layer = @layer AND id IN @ids AND title <> '' AND title <> id",
                     new { layer = Layers.Raw, ids = ids.ToArray() })
                 .ToDictionary(row => row.Id, row => row.Title, StringComparer.Ordinal);
     }
@@ -463,7 +463,11 @@ internal sealed class SearchIndex : IDisposable
             if (hasMeta
                 && existing.ExecuteScalar<string?>("SELECT value FROM meta WHERE key = 'schema'") == SchemaVersion
                 && existing.ExecuteScalar<string?>("PRAGMA quick_check") == "ok")
+            {
+                // Earlier builds stored raw transcript ids in sources.title; clear them in place without dropping vectors.
+                existing.Execute("UPDATE sources SET title = '' WHERE layer = @layer AND title = id", new { layer = Layers.Raw });
                 return existing;
+            }
         }
         catch (SqliteException)
         {

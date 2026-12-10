@@ -680,4 +680,25 @@ public sealed class TranscriptCaptureTests : IDisposable
         Assert.Equal("Final header polish", updatedHeadTail!.Title);
         Assert.Equal(new DateTimeOffset(2026, 10, 30, 9, 5, 0, TimeSpan.Zero), updatedHeadTail.Ended);
     }
+
+    [Fact]
+    public async Task Slash_commands_preserve_whitespace_nested_tag_text_and_multiple_commands_and_tool_only_file_has_zero_warnings()
+    {
+        WriteSession(Sessions("claude"), "proj/slash-edge.jsonl",
+            ClaudeLine("user", "\"Run:\\n  <command-name>/check</command-name><command-args>mention <command-name>foo</command-name> safely</command-args>\\n<command-name>/sync</command-name><command-message>sync</command-message>\""),
+            ClaudeLine("assistant", """[{"type":"tool_use","id":"1","name":"Read","input":{"file_path":"docs/line1\nline2.md","description":"Inspect spec"}},{"type":"text","text":"Handled both commands cleanly."}]"""));
+
+        var toolResultOnly = Enumerable.Range(0, 10)
+            .Select(i => ClaudeLine("user", $$$"""[{"type":"tool_result","tool_use_id":"t{{{i}}}","content":"ok"}]"""))
+            .Append("""{"type":"custom_telemetry","x":1}""")
+            .ToArray();
+        WriteSession(Sessions("claude"), "proj/tool-results-only.jsonl", toolResultOnly);
+
+        await ScanAsync();
+
+        var captured = Captured("workstation/claude/2026-10/slash-edge.jsonl");
+        Assert.Contains("Run:\\n  /check mention <command-name>foo</command-name> safely\\n/sync", captured, StringComparison.Ordinal);
+        Assert.Contains("\"summary\":\"Read: Inspect spec (docs/line1 line2.md)\"", captured, StringComparison.Ordinal);
+        Assert.DoesNotContain(_logs.Entries, entry => entry.Level == LogLevel.Warning);
+    }
 }

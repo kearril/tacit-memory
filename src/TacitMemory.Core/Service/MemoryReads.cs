@@ -183,7 +183,7 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
     }
 
     private bool IsClient(string tag) =>
-        SessionFormats.IsKnown(tag)
+        SessionFormats.Names.Contains(tag, StringComparer.OrdinalIgnoreCase)
         || tag.Equals("agy", StringComparison.OrdinalIgnoreCase)
         || clients.Contains(tag, StringComparer.OrdinalIgnoreCase);
 

@@ -557,6 +557,13 @@ test("a result leads to where it was found: a page, or the lines of a conversati
   memory.search = () => ({
     items: [
       hit("cache", 0.7, { title: "Cache uses Valkey" }),
+      hit("s1", 0.5, {
+        layer: "raw",
+        source: "box/omp/2026-12/s2",
+        lineFrom: 2,
+        lineTo: 4,
+        title: "Aurora shader calibration",
+      }),
       hit("s1", 0.4, { layer: "raw", source: "box/claude/2026-11/s1", lineFrom: 40, lineTo: 52, title: null }),
     ],
     notes: [],
@@ -567,6 +574,7 @@ test("a result leads to where it was found: a page, or the lines of a conversati
   expect(router.state.location.pathname).toBe("/memory/pages/cache");
 
   await router.navigate(-1);
+  expect(await screen.findByRole("link", { name: "Aurora shader calibration" })).toBeTruthy();
   await userEvent.click(await screen.findByRole("link", { name: text.search.rawTitle("Claude Code", "2026-11") }));
   expect(router.state.location.pathname + router.state.location.search).toBe(
     "/memory/raw/box/claude/2026-11/s1?line=40&to=52",

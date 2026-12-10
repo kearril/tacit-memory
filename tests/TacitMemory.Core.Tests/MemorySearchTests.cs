@@ -369,4 +369,29 @@ public sealed class MemorySearchTests : IDisposable
         Assert.Contains("[raw transcript, 2026-12] raw:workstation/omp/2026-12/s1#L2-3 — Aurora shader calibration", byTitle.Render(), StringComparison.Ordinal);
         Assert.Single(byProject.Items);
     }
+
+    [Fact]
+    public async Task Legacy_index_rows_storing_raw_id_as_title_do_not_leak_path_as_title()
+    {
+        const string id = "workstation/claude/2026-11/legacy";
+        Transcript(id, ("user", "Legacy indexed session about queue backpressure."));
+        await Index();
+
+        // Simulate an index.db created by an earlier build where sources.title held the raw id.
+        using (var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_home.PathFor("cache/index.db")};Pooling=false"))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "UPDATE sources SET title = id WHERE id = @id";
+            cmd.Parameters.AddWithValue("@id", id);
+            cmd.ExecuteNonQuery();
+        }
+
+        _answer = Answer(0.05, ("backpressure", 0.95));
+        var answer = await Ask("queue backpressure", SearchScope.Raw);
+
+        var hit = Assert.Single(answer.Items);
+        Assert.Null(hit.RawTitle);
+        Assert.DoesNotContain($" — {id}", answer.Render(), StringComparison.Ordinal);
+    }
 }

@@ -62,6 +62,7 @@ internal static partial class SessionFormats
         var warned = new HashSet<string>(StringComparer.Ordinal);
         var ignoredUnknowns = new HashSet<string>(StringComparer.Ordinal);
         var validJsonLines = 0;
+        var hitLegalFilter = false;
         var lastTs = fallbackTs;
         var number = 0;
 
@@ -84,10 +85,18 @@ internal static partial class SessionFormats
                 var ts = reader.Timestamp(record) ?? lastTs;
                 lastTs = ts;
                 var outcome = reader.ReadRecord(record, ts, builder);
-                if (outcome.Outcome == RecordOutcome.SuspiciousUnknown && outcome.UnknownType is { } suspicious && warned.Add(suspicious))
-                    logger.LogWarning("Skipped records of unknown type {Type} in {Source}, first at line {Line}.", suspicious, source, number);
-                else if (outcome.Outcome == RecordOutcome.Ignored && outcome.UnknownType is { Length: > 0 } ignored && ignoredUnknowns.Add(ignored))
-                    logger.LogDebug("Ignored non-conversation record type {Type} in {Source}, first at line {Line}.", ignored, source, number);
+                switch (outcome.Outcome)
+                {
+                    case RecordOutcome.Filtered:
+                        hitLegalFilter = true;
+                        break;
+                    case RecordOutcome.SuspiciousUnknown when outcome.UnknownType is { } suspicious && warned.Add(suspicious):
+                        logger.LogWarning("Skipped records of unknown type {Type} in {Source}, first at line {Line}.", suspicious, source, number);
+                        break;
+                    case RecordOutcome.Ignored when outcome.UnknownType is { Length: > 0 } ignored && ignoredUnknowns.Add(ignored):
+                        logger.LogDebug("Ignored non-conversation record type {Type} in {Source}, first at line {Line}.", ignored, source, number);
+                        break;
+                }
             }
             catch (Exception exception) when (exception is JsonException or InvalidOperationException)
             {
@@ -98,7 +107,7 @@ internal static partial class SessionFormats
 
         // Guarded zero-extraction sentinel: catch wholesale upstream format renames without warning on empty client headers.
         if (validJsonLines >= ZeroExtractWarningLines
-            && !builder.HitLegalFilter
+            && !hitLegalFilter
             && ignoredUnknowns.Count > 0
             && warned.Count == 0
             && !builder.Entries.Any(entry => entry.Role is "user" or "assistant"))
@@ -174,7 +183,7 @@ internal static partial class SessionFormats
 
     private static string? PathArgument(JsonElement? input)
     {
-        var fields = UnwrappedObject(input);
+        var fields = TranscriptJson.UnwrapObject(input);
         if (fields is null)
             return null;
         var strings = StringFields(fields.Value);
@@ -189,7 +198,8 @@ internal static partial class SessionFormats
     {
         if (string.IsNullOrWhiteSpace(path))
             return null;
-        var segments = path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)
+        var flat = Whitespace().Replace(path, " ").Trim();
+        var segments = flat.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)
             .Select(segment => segment.Trim())
             .Where(segment => segment.Length > 0 && !segment.EndsWith(':'))
             .ToArray();
@@ -203,26 +213,18 @@ internal static partial class SessionFormats
 
     private static string? Argument(JsonElement? input)
     {
-        if (input is { ValueKind: JsonValueKind.String } text && text.GetString() is { } value)
-            return TranscriptJson.ParsedObject(value) is { } parsed ? Argument(parsed) : value;
-        if (input is not { ValueKind: JsonValueKind.Object } fields)
-            return null;
-        var strings = StringFields(fields);
-        foreach (var key in SummaryKeys)
-            foreach (var (fieldName, fieldValue) in strings)
-                if (string.Equals(fieldName, key, StringComparison.OrdinalIgnoreCase))
-                    return fieldValue;
-        // Otherwise the first single-line argument: a multi-line one is file content, not what the call is about.
-        return strings.Select(field => field.Value).FirstOrDefault(field => !field.Contains('\n'));
-    }
+        if (TranscriptJson.UnwrapObject(input) is { } fields)
+        {
+            var strings = StringFields(fields);
+            foreach (var key in SummaryKeys)
+                foreach (var (fieldName, fieldValue) in strings)
+                    if (string.Equals(fieldName, key, StringComparison.OrdinalIgnoreCase))
+                        return fieldValue;
+            // Otherwise the first single-line argument: a multi-line one is file content, not what the call is about.
+            return strings.Select(field => field.Value).FirstOrDefault(field => !field.Contains('\n'));
+        }
 
-    private static JsonElement? UnwrappedObject(JsonElement? input)
-    {
-        if (input is { ValueKind: JsonValueKind.Object } obj)
-            return obj;
-        if (input is { ValueKind: JsonValueKind.String } text && text.GetString() is { } value)
-            return TranscriptJson.ParsedObject(value);
-        return null;
+        return input is { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
     }
 
     private static List<(string Name, string Value)> StringFields(JsonElement fields) =>

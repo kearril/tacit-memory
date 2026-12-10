@@ -76,7 +76,7 @@ internal static class AgentGuide
           tacit init [--memory <path>] [--raw <path>] [--memory-remote <url>] [--raw-remote <url>]
           tacit serve
           tacit sync [--repo memory|raw|all]
-          tacit raw scan [--dry-run] [--force]
+          tacit raw scan [--dry-run] [--force]   # pair with `tacit sync` when switching machines
           tacit reindex
 
         ## Input & exit codes

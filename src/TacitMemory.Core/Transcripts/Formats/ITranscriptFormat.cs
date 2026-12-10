@@ -17,9 +17,9 @@ internal enum RecordOutcome
     SuspiciousUnknown,
 }
 
-internal sealed record RecordRead(RecordOutcome Outcome, string? UnknownType = null);
+internal readonly record struct RecordRead(RecordOutcome Outcome, string? UnknownType = null);
 
-/// <summary>Accumulates entries, metadata and filter signals while reading one session file.</summary>
+/// <summary>Accumulates entries and metadata while reading one session file.</summary>
 internal sealed class TranscriptBuilder
 {
     private bool _hasCustomTitle;
@@ -29,8 +29,6 @@ internal sealed class TranscriptBuilder
     public string? Title { get; private set; }
 
     public string? Cwd { get; private set; }
-
-    public bool HitLegalFilter { get; private set; }
 
     public void SetTitle(string? title, bool priority = false)
     {
@@ -48,8 +46,6 @@ internal sealed class TranscriptBuilder
         if (!string.IsNullOrWhiteSpace(cwd))
             Cwd = cwd.Trim();
     }
-
-    public void MarkFiltered() => HitLegalFilter = true;
 
     public void Add(string ts, string role, string? text)
     {
@@ -95,14 +91,18 @@ internal static class TranscriptJson
             ? SessionFormats.Iso(time)
             : null;
 
-    // Antigravity may pass a call's arguments as a JSON string.
-    public static JsonElement? ParsedObject(string text)
+    /// <summary>Returns the element as a JSON object, unwrapping a JSON-encoded object string when needed (as Antigravity writes args).</summary>
+    public static JsonElement? UnwrapObject(JsonElement? input)
     {
-        if (!text.TrimStart().StartsWith('{'))
+        if (input is { ValueKind: JsonValueKind.Object } obj)
+            return obj;
+        if (input is not { ValueKind: JsonValueKind.String } text || text.GetString() is not { } raw)
+            return null;
+        if (!raw.TrimStart().StartsWith('{'))
             return null;
         try
         {
-            using var document = JsonDocument.Parse(text);
+            using var document = JsonDocument.Parse(raw);
             return document.RootElement.ValueKind == JsonValueKind.Object ? document.RootElement.Clone() : null;
         }
         catch (JsonException)
@@ -128,24 +128,71 @@ internal static partial class TranscriptCleaning
 {
     private const string ContinuedPrefix = "This session is being continued from a previous conversation";
 
-    /// <summary>Replaces slash-command XML blocks regardless of tag order, returning "/name args" or "/name".</summary>
+    /// <summary>
+    /// Replaces slash-command XML tag groups regardless of tag order, returning "/name args" or "/name" while preserving
+    /// surrounding whitespace, inner tag mentions inside command-args, and multiple commands in one turn.
+    /// </summary>
     public static string ReplaceSlashCommands(string text)
     {
         if (!text.Contains("<command-name>", StringComparison.Ordinal))
             return text;
-        return SlashCommandBlock().Replace(text, match =>
+
+        var matches = SlashCommandTag().Matches(text);
+        if (matches.Count == 0)
+            return text;
+
+        var result = new StringBuilder(text.Length);
+        var cursor = 0;
+        var index = 0;
+        while (index < matches.Count)
         {
-            var block = match.Value;
-            var nameMatch = CommandNameTag().Match(block);
-            if (!nameMatch.Success)
-                return block;
-            var name = nameMatch.Groups[1].Value.Trim().TrimStart('/');
-            if (name.Length == 0)
-                return "";
-            var argsMatch = CommandArgsTag().Match(block);
-            var args = argsMatch.Success ? argsMatch.Groups[1].Value.Trim() : "";
-            return args.Length == 0 ? "/" + name : "/" + name + " " + args;
-        });
+            var groupStart = matches[index].Index;
+            var groupEnd = groupStart + matches[index].Length;
+            string? name = null;
+            string? args = null;
+            var seenTags = new HashSet<string>(StringComparer.Ordinal);
+
+            while (index < matches.Count)
+            {
+                var current = matches[index];
+                var tag = current.Groups[1].Value;
+                if (seenTags.Count > 0)
+                {
+                    if (!IsOnlyWhitespace(text, groupEnd, current.Index) || seenTags.Contains(tag))
+                        break;
+                }
+
+                seenTags.Add(tag);
+                if (tag == "command-name")
+                    name = current.Groups[2].Value.Trim().TrimStart('/');
+                else if (tag == "command-args")
+                    args = current.Groups[2].Value.Trim();
+                groupEnd = current.Index + current.Length;
+                index++;
+            }
+
+            result.Append(text, cursor, groupStart - cursor);
+            if (name is not null)
+            {
+                if (name.Length > 0)
+                    result.Append('/').Append(name);
+                if (!string.IsNullOrEmpty(args))
+                {
+                    if (name.Length > 0)
+                        result.Append(' ');
+                    result.Append(args);
+                }
+            }
+            else
+            {
+                result.Append(text, groupStart, groupEnd - groupStart);
+            }
+
+            cursor = groupEnd;
+        }
+
+        result.Append(text, cursor, text.Length - cursor);
+        return result.ToString();
     }
 
     public static string StripSystemReminder(string text) => SystemReminderTag().Replace(text, "");
@@ -172,14 +219,16 @@ internal static partial class TranscriptCleaning
         return cleaned.Length == 0 ? null : cleaned;
     }
 
-    [GeneratedRegex(@"(?:[ \t\r\n]*<(?:command-name|command-message|command-args)>[\s\S]*?</(?:command-name|command-message|command-args)>)+")]
-    private static partial Regex SlashCommandBlock();
+    private static bool IsOnlyWhitespace(string text, int from, int to)
+    {
+        for (var i = from; i < to; i++)
+            if (!char.IsWhiteSpace(text[i]))
+                return false;
+        return true;
+    }
 
-    [GeneratedRegex(@"<command-name>([\s\S]*?)</command-name>")]
-    private static partial Regex CommandNameTag();
-
-    [GeneratedRegex(@"<command-args>([\s\S]*?)</command-args>")]
-    private static partial Regex CommandArgsTag();
+    [GeneratedRegex(@"<(command-name|command-message|command-args)>([\s\S]*?)</\1>")]
+    private static partial Regex SlashCommandTag();
 
     [GeneratedRegex(@"<system-reminder>[\s\S]*?</system-reminder>")]
     private static partial Regex SystemReminderTag();
