@@ -74,7 +74,7 @@ Web 首页按天回看活动（`GET /api/activity/days`、`GET /api/activity/{da
 2. **图扩展（仅 Pages）**：命中的已废弃页自动沿 `supersedes` 反向链递归找到现行替代页并置前；每个种子页按正文 `[[slug]]` 外链补充最多 2 篇符合过滤条件的相邻页。
 3. **配额合并**：取 **Top-8 Pages + Top-8 Transcripts** 组成至多 `16` 条的候选池；任一层不足 8 条时由另一层补满至 16 条，Pages 排在前面。候选池为空时直接返回 `No relevant memory.`，跳过决策模型调用。
 4. **单次 17 选 1 决策门控**：将候选池中最多 16 个**完整切块原文**与 `none` 选项拼成一道 `choice` 多选题发给决策模型（单次尝试超时 15 秒，可短重试）：
-   - `P(none) >= retrieval.abstainThreshold`（默认 `0.80`）：整体弃答，返回 `No relevant memory.`。
+   - `P(none) >= retrieval.abstainThreshold`（默认 `0.85`）：整体弃答，返回 `No relevant memory.`。
    - `P(none) < retrieval.abstainThreshold`：保留所有 `P(o_i) >= 0.01` 的候选，按概率降序取最多 `topK`（默认 `5`）条，直接输出完整切块原文（含来源标注、废弃替代提示、关联页提示或 `raw:<id>#L<from>-<to>`）。
 5. **可组合运行时降级**：
    - 嵌入模型临时不可用或向量维度不匹配：退回纯 FTS5 召回，附 `Note: full-text only (embedding model unavailable).`。

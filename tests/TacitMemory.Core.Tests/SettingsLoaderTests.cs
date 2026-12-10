@@ -44,7 +44,7 @@ public sealed class SettingsLoaderTests
         Assert.Equal(At(".tacit/memory"), settings.MemoryPath);
         Assert.Equal(At(".tacit/raw"), settings.RawPath);
         Assert.Equal((60, 5, 30), (settings.ScanMinutes, settings.IdleMinutes, settings.PullMinutes));
-        Assert.Equal((5, 0.80), (settings.TopK, settings.AbstainThreshold));
+        Assert.Equal((5, 0.85), (settings.TopK, settings.AbstainThreshold));
         Assert.Empty(settings.Clients);
         Assert.Equal(At(".tacit/cache/index.db"), settings.IndexPath);
         Assert.Null(settings.Embedding!.ApiKey);

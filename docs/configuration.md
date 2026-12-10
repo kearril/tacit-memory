@@ -52,7 +52,7 @@ models:
     apiKey: ...            # 可选，建议改用 TACIT_DECISION_API_KEY
 retrieval:
   topK: 5
-  abstainThreshold: 0.80
+  abstainThreshold: 0.85
 ```
 
 ### `server`
@@ -97,7 +97,7 @@ retrieval:
 ### `retrieval`
 
 - `retrieval.topK`：单次检索返回结果上限，默认 `5`（范围 `1–16`）。
-- `retrieval.abstainThreshold`：决策模型整体弃答阈值 `P(none)`，默认 `0.80`（范围 `0–1`）。
+- `retrieval.abstainThreshold`：决策模型整体弃答阈值 `P(none)`，默认 `0.85`（范围 `0–1`）。
 
 > 每层召回候选数（`30`）、融合池上限（`16`，Pages 与 Transcripts 各占 8 席互补）、单条最低概率（`0.01`）及写入守门员查重阈值（`0.50`）均为内置常量，不暴露为配置项。
 
