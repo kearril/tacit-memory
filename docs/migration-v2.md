@@ -7,7 +7,7 @@
 1. **向用户确认记忆库路径与迁移分支名**（默认建议 `v2-migration`），得到明确答复后再动手。
 2. 不改原分支，不停也不碰正在运行的 v1 服务（默认端口 18888）与它的配置文件，不推送迁移分支，除非用户要求。
 3. 在记忆库中确认工作区干净，然后 `git switch -c <迁移分支>`。
-4. 准备 v2 版 `tacit`（本仓库 v2 分支构建或发布包），只用它的离线命令 `tacit check --memory <记忆库路径>`；迁移期间不运行 v2 的 `tacit serve`。
+4. 准备 v2 版 `tacit`（v2 发行包或从源码构建），只用它的离线命令 `tacit check --memory <记忆库路径>`；迁移期间不运行 v2 的 `tacit serve`。
 5. 先运行一次 `tacit check`，保存输出作为待办清单。
 
 ## 1. 改写规则
@@ -84,8 +84,11 @@ summary: 一句话概述（可选）
 1. `tacit check --memory <记忆库路径>` 输出 `no problems`、退出码 `0`。它也会指出常见的 v1 残留：来源注释、`###` 下的 v1 节名、不合法的 `{...}` 前缀、含 `## Overturned` 却没有 `deprecated: true` 的页、缺 `verified` 的页。有问题就改到零为止，不要为了通过检查删除内容。
 2. 按文件类型分成几次提交（persona/candidates、workstreams、pages、删除 v1 文件），提交信息用 `migrate: …`。
 3. 停下来交给用户审查 `git diff <原分支>...<迁移分支>`，同时附上报告：每类文件的数量变化、重命名与消歧的页面、归属拿不准的条目、未迁移的内容（拒绝列表、过期活动）及原因。
-4. 合并时机与两台机器切换到 v2 由用户决定。
+4. 合并时机与各台设备切换到 v2 由用户决定。
 
-## 3. 配置文件
+## 3. 配置与环境切换收尾
 
-`config.yaml` 不在迁移范围内，切换到 v2 时由用户在 v2 网页设置页重新填写或手改。v2 校验严格，v1 留下的未知键会使服务无法启动，常见的有：`server.host`（v2 始终监听全部地址、只服务私网来源，删除此键即可）、嵌入模型的 `provider`（嵌入模型只支持 OpenAI Embeddings 协议）、`models.reranker`、`language`、`backup`。
+- **重写 `config.yaml`**：`config.yaml` 不在迁移范围内，切换到 v2 时在网页设置页重新填写或手改。v2 校验严格，v1 留下的未知键会使服务无法启动，常见的有：`server.host`（v2 始终监听全部地址、只服务私网来源，删除此键即可）、嵌入模型的 `provider`（嵌入模型只支持 OpenAI Embeddings 协议）、`models.reranker`、`language`、`backup`。
+- **初始化原始对话仓（`raw/`）**：v2 新增独立的 `raw/` Git 仓库；在各设备切换时运行 `tacit init`（或按需加 `--raw-remote <地址>`）初始化缺失目录，已存在的 `memory/` 不会被覆盖。
+- **清理客户端旧接线**：移除各客户端配置里的 v1 本地 HTTP MCP 条目（`http://127.0.0.1:18888/mcp`）以及旧版 `tacit-memory` / `tacit-remember` / `tacit-consolidate` Skill 链接。上下文文件中原有的 `<!-- tacit:begin ... -->` 托管区块会在 v2 服务启动后自动原位更新，区块外的手写内容保持不变。
+- **清理旧目录残留（可选）**：确认 v2 正常运行后，可安全删除 `~/.tacit/` 下 v1 遗留的 `backups/`、`prompts/`、`bindings.json`、`access.json` 与 `.cache/`。

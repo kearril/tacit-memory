@@ -57,7 +57,7 @@ retrieval:
 
 ### `server`
 
-- `server.port`：HTTP API 监听端口，默认 `18888`（范围 `1–65535`）。服务监听本机全部 IPv4 地址的该端口，但只服务本机与私网来源（见 [`design.md`](design.md) 第 7 节），**无登录鉴权**。若无法监听全部地址，服务退回仅监听 `127.0.0.1` 并在 `tacit status` 中报告原因。
+- `server.port`：HTTP API 监听端口，默认 `18888`（范围 `1–65535`）。服务监听本机全部 IPv4 地址的该端口，但只服务本机与私网来源（见 [`design.md`](design.md) 第 8 节），**无登录鉴权**。若无法监听全部地址，服务退回仅监听 `127.0.0.1` 并在 `tacit status` 中报告原因。
 - `server.allowedHosts`：可选，其他设备访问时额外允许的主机名（如自定义 DNS 名），每项须为不含协议、端口、通配符或首尾点号的纯 DNS 主机名（自动规范为小写并去重）。本机名、`<本机名>.local`、`<本机名>.<tailnet>.ts.net` 与请求所连的 IP 已自动放行，无需写入。
 
 ### `machine`
@@ -94,6 +94,12 @@ retrieval:
 - `provider`（仅决策模型，可选）：省略时按 System One 协议请求；填 `cloudflare` 时使用 Cloudflare Workers AI 响应适配。嵌入模型只走 OpenAI Embeddings 协议，写 `provider` 报未知键。
 - `apiKey`（可选）：配置时以 `Authorization: Bearer` 发送，未配置则不带认证头；对应环境变量非空时优先使用环境变量。设置接口只返回密钥来源、从不返回明文，来自环境变量的密钥在网页上不可修改；`tacit status` 同样只展示来源。
 
+常见接入参考（不限定具体提供方）：
+- **零本地部署（Cloudflare Workers AI）**：嵌入模型使用 OpenAI 兼容端点（`https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1/embeddings`，如 `@cf/baai/bge-m3`）；决策模型设 `provider: cloudflare`，指向 `@cf/cloudflare/clef` 或 `@cf/cloudflare/clef-flash` 的 `ai/run/<model>` 端点。
+- **本地嵌入 + 云端决策**：嵌入模型接本地 `llama.cpp` / Ollama / vLLM 的 `/v1/embeddings`（如 `Qwen3-Embedding-0.6B`）；决策模型接支持 System One 协议的云端服务（如 TypeSafe `jev-latest`，省略 `provider`）。
+
+> 默认 `retrieval.abstainThreshold = 0.85` 基于 TypeSafe `jev-latest` 标定；更换决策模型时建议结合 [`benchmarks.md`](benchmarks.md) 核对阈值。
+
 ### `retrieval`
 
 - `retrieval.topK`：单次检索返回结果上限，默认 `5`（范围 `1–16`）。
@@ -103,10 +109,10 @@ retrieval:
 
 ## 3. 网页设置页可改范围
 
-`GET /api/settings` 返回每一项的当前值、默认值、来源（默认 / 配置文件）与是否可在网页修改，以及客户端预设；`PUT /api/settings` 只提交改动项，并带上读取时的 `hash`，期间文件被改过则返回 409。
+`GET /api/settings` 返回每一项的当前值、默认值、来源（默认 / 配置文件）与是否可在网页修改，以及客户端预设；`PUT /api/settings` 只提交改动项，并带上读取时的 `hash`，期间文件被改过则返回 409。`POST /api/probe` 支持携带可选表单参数直测模型连通性，不读不写 `config.yaml`（无参或 CLI `tacit probe` 则测试已保存配置）。
 
 | 可在网页修改 | 只读（改 `config.yaml` 后重启） |
 | :--- | :--- |
 | `server.allowedHosts`、`machine.description`、`raw.scanMinutes`、`raw.idleMinutes`、`sync.pullMinutes`、`clients`（全部字段）、两个模型、`retrieval` | `server.port`、`memory.path`、`raw.path`、`machine.name` |
 
-提交中带有只读项时整体拒绝。客户端预设共 8 个（Claude Code、Codex、OpenCode、Pi、Oh My Pi、Antigravity、DeepSeek Harness、Hermes），路径中的 `~` 已按当前系统展开，选用后可再修改。
+提交中带有只读项时整体拒绝。设置页内置常见客户端预设（路径中的 `~` 已按当前系统展开），选用后可再修改。

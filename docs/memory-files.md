@@ -52,7 +52,7 @@ Trigger: When editing proxy rules or debugging routing latency.
 - **Domain 声明**：`## Domain: <slug>` 后紧跟 `Trigger: <单行触发条件>`。当某 Domain 按当前机器与客户端过滤后没有任何适用规则时，托管区块会自动隐藏该 Domain。
 - **适用标签前缀 `{expr}`**：紧贴列表项 `- ` 开头、形如 `^{<expr>}\s+` 的严格匹配前缀才会被识别为适用过滤条件（代码块或 JSON 字面量不会误判）：
   - 标签名仅限 `[a-z0-9-]+`，可同时写机器名与客户端名；
-  - `,` 表示 **AND**（所有项均须匹配），`|` 表示 **OR**（任一项匹配即可），`,` 优先级高于 `|`（如 `{workstation,claude|omp}` 表示在 `workstation` 上且客户端为 `claude` 或 `omp`）；
+  - `,` 表示 **AND**（所有项均须匹配），`|` 表示 **OR**（任一项匹配即可），`|` 优先级高于 `,`（如 `{workstation,claude|omp}` 表示在 `workstation` 上且客户端为 `claude` 或 `omp`）；
   - 省略前缀表示对所有机器与客户端生效；渲染到托管区块时自动剥离 `{...}` 前缀。
 
 ## 3. `candidates.md`
@@ -64,7 +64,7 @@ Trigger: When editing proxy rules or debugging routing latency.
 - [must @network-proxy] {dev-box} Verify TLS SAN entries after rotating certificates.
 ```
 
-- 语法：`- [<section>] <rule>` 或 `- [<section> @<domain>] <rule>`；新增未知 Domain 且携带触发器时可附带 `[trigger: ...]` 标记。
+- 语法：`- [<section>] <rule>` 或 `- [<section> @<domain>] <rule>`；新增未知 Domain 且携带触发器时写在同一方括号内：`- [<section> @<domain> trigger: <触发条件>] <rule>`。
 - 审批操作按文件当前从上到下的 **1-based 序号** 执行（`tacit review approve 1 3` / `tacit review reject 2`），不维护持久条目 ID。
 
 ## 4. `workstreams/<slug>.md`

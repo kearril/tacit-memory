@@ -39,7 +39,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | `TacitMemory.Core` | 全部记忆、解析、写入、检索、采集、同步与配置规则；类型全部保持 `internal`，经 `InternalsVisibleTo` 只对 `Host`、`Cli`（`tacit`）、`Benchmarks` 与测试开放 | 无 |
 | `TacitMemory.Host` | 薄 HTTP 入口（`TacitHost`、`TacitApi`、`ApiJson`、`WebInterface`），负责 Kestrel 监听、安全护栏、JSON 源生成契约、OpenAPI 文档与 `/ui` 网页托管，不含业务规则，同样只对 `Cli` 与测试开放 | `Core` |
-| `TacitMemory.Cli` | 命令行入口（`Program`、`CommandLine`、`CommandRunner`、`Commands`、`MemoryCommands`、`ServiceClient`、`CliHelp`、`TerminalStyle`、`AgentGuide`）。除离线命令 `init`、`check`、`guide`、`probe`、`help` 与启动服务的 `serve` 外，全部经 HTTP 调用 `/api/*` | `Core`、`Host` |
+| `TacitMemory.Cli` | 命令行入口、命令帮助、内置写入指南（`AgentGuide`）、服务日志配置与 HTTP 客户端封装。除离线命令 `init`、`check`、`guide`、`probe`、`help` 与启动服务的 `serve` 外，全部经 HTTP 调用 `/api/*` | `Core`、`Host` |
 
 ### Core 代码地图与不变量
 
@@ -49,6 +49,15 @@ flowchart LR
 - **索引与检索（`Search/`、`Index/`）**：`SearchIndex` 维护 `cache/index.db`（显式 `Pooling=False`、`PRAGMA quick_check` 损坏自愈、`Rebuild()` 删库清向量重来），`Chunker` 保证 ≤ 2000 字短页不拆分并按对话轮次切分原始会话；`MemorySearch` 执行双层 RRF 召回、Pages `supersedes`/wikilink 图扩展、Top-8+Top-8 合并与单次 17 选 1 决策门控（默认 `DefaultAbstain = 0.85`）。
 - **采集与注入（`Transcripts/`、`Injection/`）**：`SessionFormats` 经 `Formats/` 下的 `ITranscriptFormat` 注册表分发 `claude` / `omp` / `antigravity` 主会话解析（白名单提取 + 结构/零提取哨兵，提取原生标题、`cwd` 与工具意图摘要，并清洗 `user` 系统注入标签）；`Redaction` 脱敏后再截断工具摘要与 `meta`；`TranscriptCollector` 过滤无回复残局与极短单轮探活、维护静默窗口（可由 `--force` 单次跳过）与 `state/transcripts.json` 水位线；`TranscriptFiles` 提供 O(1) 头尾读取与单遍摘要读取。`ContextInjector` + `ManagedBlock` + `ContextFile` 按客户端独立渲染受管区块。
 - **同步与编排（`Sync/`、`Service/`、`Models/`）**：`RepoSync` + `WriteJournal` 持有每仓串行锁，服务提交携带 `Tacit-Op` trailer 防止 rebase 后重复重放，落盘后的本地 git 操作不受请求取消中断；`TacitService` 先完成冷索引与托管区块刷新再绑定 HTTP 监听，并通过串行去重的 `Background` 队列协调监听、定时拉取、定时采集与后台向量补算。`ModelClient` 对 429/5xx/网络故障做短重试（无冷却状态机）。
+
+### 新增客户端会话采集格式清单
+
+为新客户端接入原始会话采集时，按以下 5 步改动即可：
+1. 在 `src/TacitMemory.Core/Transcripts/Formats/` 下实现 `ITranscriptFormat`（发现主会话文件并跳过子代理目录、按行提取用户/助手/单行工具意图与可选 `meta`、清洗该客户端系统注入噪音）；
+2. 在 `SessionFormats.cs` 的格式注册表中注册名称与别名（`SettingsLoader`、`ApplyTags` 与客户端过滤均自动同步）；
+3. 若该客户端需要开箱预设，在 `Settings/ClientPresets.cs` 补充上下文文件与会话目录路径；
+4. 遵守隐私与稳健性约束：敏感字段统一交由 `Redaction` 脱敏后再截断，损坏行按行跳过，不把 thinking / 工具输出 / 图片写入 `raw/`；
+5. 在 `tests/TacitMemory.Core.Tests/TranscriptCaptureTests.cs` 补充脱敏样本与边界测试（含子代理跳过、噪音清洗与零提取哨兵）。
 
 ### 前端工程约定（`web/`）
 
@@ -72,30 +81,12 @@ flowchart LR
 
 > **macOS 运行 Host / CLI 测试**：macOS 默认仅有 `127.0.0.1` 回环地址，需先添加别名（重启后失效）：`sudo ifconfig lo0 alias 127.0.0.2 up`
 
-```bash
-# .NET 定向 / 全量测试与格式检查
-dotnet test tests/TacitMemory.Core.Tests
-dotnet test tests/TacitMemory.Host.Tests
-dotnet test tests/TacitMemory.Cli.Tests
-dotnet test TacitMemory.slnx
-dotnet format --verify-no-changes TacitMemory.slnx
-dotnet format TacitMemory.slnx
-
-# 修改 API 契约后更新并验证 OpenAPI 快照
-TACIT_UPDATE_OPENAPI=1 dotnet test tests/TacitMemory.Host.Tests --filter "FullyQualifiedName~OpenApiTests"
-dotnet test tests/TacitMemory.Host.Tests --filter "FullyQualifiedName~OpenApiTests"
-
-# 前端检查（类型、ESLint、Prettier、Vitest 与构建）
-cd web && bun run check
-
-# 裁剪发行包冒烟（发版前必验；需兼容 macOS 自带 bash 3.2）
-build/smoke.sh <发布目录> [<期望版本>]
-```
+日常测试、格式检查、OpenAPI 快照更新、前端 `bun run check` 与 `just web-dev` 命令清单见根目录 [`AGENTS.md`](../AGENTS.md) 第 2 节；全量测试运行 `dotnet test TacitMemory.slnx`，自动格式化运行 `dotnet format TacitMemory.slnx`，修改 `build/*.sh` 时需留意兼容 macOS 自带 bash 3.2。
 
 ## 3. 内置引导与决策措辞约定
 
 - **全英文内置文本**：托管区块引导、CLI 帮助与 `tacit guide`（`AgentGuide.cs`）、检索与守门员发给决策模型的指令均固定为英文，精炼客观，不重复文档。
-- **措辞与阈值绑定**：`MemorySearch.Instructions`（默认 `abstainThreshold = 0.85`）与 `Gatekeeper.Instructions`（内置 `NoneThreshold = 0.50`）均与真实 `jev` 标定结果绑定；修改指令措辞后须在本地重跑 `regress` 回归或 Gatekeeper 标定。
+- **措辞与阈值绑定**：`MemorySearch.Instructions`（默认 `abstainThreshold = 0.85`）与 `Gatekeeper.Instructions`（内置 `NoneThreshold = 0.50`）均与决策模型标定结果（基准采用 TypeSafe `jev-latest`）绑定；修改指令措辞后须在本地重跑 `regress` 回归或 Gatekeeper 标定。
 
 ## 4. 易混术语速查
 

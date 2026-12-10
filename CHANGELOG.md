@@ -4,13 +4,29 @@ All user-visible changes are recorded here starting from `1.0.0`. When a `v*` ta
 
 Format: each release has a `## <version> - <date>` heading (without the `v` prefix), with English above and Chinese below. Upcoming changes live under `## Unreleased`.
 
-## Unreleased
+## 2.0.0 - 2026-12-10
 
-- **Update checks no longer hit GitHub's API rate limit**: The service now finds the latest release from where GitHub's `releases/latest` page redirects and keeps it for five hours for every browser, instead of each browser calling the unauthenticated GitHub API (60 requests an hour per address). A manual check now says whether GitHub was unreachable, refused the request, or answered with no recognizable version.
+Major v2 release redesigned around a pure CLI workflow, dual Git repositories, two-layer hybrid retrieval with single-shot decision gating, automatic transcript capture, and a rebuilt paper-desk Web UI. Upgrading from v1 requires a one-time migration; see [`docs/migration-v2.md`](docs/migration-v2.md).
+
+- **Pure CLI + managed context blocks**: Replaced the local HTTP MCP server and client Skill symlinks with a noun-verb `tacit` CLI (`search`, `page`, `ws`, `rules`, `review`, `raw`, `guide`) and filtered `<!-- tacit:begin ... -->` context blocks supporting `{machine,client|client}` scoping.
+- **Dual-repo four-layer memory & automatic transcript capture**: Split storage into curated Markdown (`memory/`: Persona, Workstreams, flat Pages) and redacted session transcripts (`raw/`). Added background capture for Claude Code, Oh My Pi (`omp`), and Antigravity (`agy`) with native session titles, tool intent summaries, subagent/noise filtering, and on-demand `tacit raw scan --force`.
+- **Simpler, stronger two-layer retrieval & 1-step write gatekeeper**: Removed the reranker; searches now fuse Pages (with `supersedes` and `[[slug]]` graph expansion) and Transcripts into up to 16 full chunks scored in a single decision-model call (default `abstainThreshold = 0.85`). New pages and rules run a 1-step duplicate check (`P(none) < 0.50`) alongside mandatory credential blocking.
+- **Out-of-the-box private-network setup & visual settings**: Removed login passwords, built-in zip/WebDAV backups, and prompt overrides. The service listens on all interfaces for loopback and private-network peers only (LAN / Tailscale), starts cleanly before models are configured, and lets you configure models, clients, and retrieval settings in the Web UI with inline connection probing and in-process restart.
+- **Rebuilt paper-desk Web UI & tactile paper engine**: Redesigned the interface into Today (18-week heatmap, daylight activity ruler, one-click candidate approval), Memory (Persona, Workstreams, Pages, Transcript Reader, Dual-Layer Search), and Settings, featuring a new folded-paper app icon, self-hosted fonts, and a configurable WebGL2 paper-surface engine (`/ui/settings/appearance`).
+- **Rate-limit-free update checks**: Version checks now resolve the GitHub `releases/latest` redirect on the server and cache the result for 5 hours instead of querying the unauthenticated GitHub API from each browser.
+- **Multi-platform packaging**: Added native `linux-arm64` release builds alongside `osx-arm64`, `win-x64`, and `linux-x64`, with automated Homebrew and Scoop updates.
 
 ---
 
-- **更新检查不再触发 GitHub API 限流**：改由服务端读取 GitHub `releases/latest` 页面的跳转获得最新版本，并在内存中缓存 5 小时供所有浏览器共用，不再由各浏览器直连未鉴权的 GitHub API（每地址每小时 60 次）；手动检查失败时分别提示无法连接 GitHub、GitHub 拒绝请求或无法识别版本。
+v2 架构级大版本发布：转向纯 CLI 与托管上下文区块、双 Git 仓库四层记忆、单次决策门控的双层混合检索、多客户端原始对话自动采集，以及全新纸面书桌 Web 界面。从 v1 升级需执行一次性迁移，请见 [`docs/migration-v2.md`](docs/migration-v2.md)。
+
+- **纯 CLI + 上下文托管区块**：移除本地 HTTP MCP 服务端与客户端 Skill 链接，改为直觉化的 `tacit` CLI（`search`、`page`、`ws`、`rules`、`review`、`raw`、`guide`）与支持 `{machine,client|client}` 过滤的 `<!-- tacit:begin ... -->` 托管区块。
+- **双仓四层记忆与自动会话采集**：将长期提炼记忆（`memory/`：画像、主线、扁平细节页）与脱敏原始对话（`raw/`）拆分为两个独立私有 Git 仓库；新增 Claude Code、Oh My Pi（`omp`）与 Antigravity（`agy`）后台自动采集，提取原生会话标题与单行工具意图摘要、自动过滤子代理与噪音，并支持 `tacit raw scan --force` 即时采集。
+- **双层混合检索与 1 步写前查重**：移除重排模型（Reranker），改由细节页（含 `supersedes` 与 `[[slug]]` 图扩展）和原始对话双层融合后取至多 16 条完整切块一次性交给决策模型精排与弃答（默认 `abstainThreshold = 0.85`）；新建细节页与规则采用 1 步查重守门员（`0.50`）配合凭据硬拦截。
+- **开箱私网直连与网页可视化配置**：移除登录密码、内置 zip/WebDAV 备份与外部提示词目录；服务监听全地址并仅放行本机与私网来源（局域网 / Tailscale），支持模型留空启动以便在网页完成模型直测、客户端预设接入与进程内重启生效。
+- **全新纸面书桌 Web 界面与纸面质感引擎**：重构为「今天（18 周热力图、日光尺、待确认便利贴一键拍板）」「记忆（画像、主线、细节页、原始对话阅读器、双层检索）」「设置」三页，启用全新折角纸页产品图标、全站本地分片字体及可在外观页调节的原生 WebGL2 纸面质感引擎。
+- **更新检查不再触发 GitHub API 限流**：改由服务端读取 GitHub `releases/latest` 跳转获取最新版本并在内存中缓存 5 小时，不再由各浏览器直连未鉴权 GitHub API。
+- **四架构预编译发布**：新增原生 `linux-arm64` 发行包（覆盖 `osx-arm64`、`win-x64`、`linux-x64`、`linux-arm64`），正式发版自动更新 Homebrew tap 与 Scoop bucket。
 
 ## 1.1.0 - 2026-11-22
 

@@ -16,6 +16,7 @@ TacitMemory 是跨客户端、跨设备的本地个人记忆系统，面向日�
 - 不做“人格注入”或社交化人设拼装；Persona 仅记录可验证的约束、偏好、背景与工具能力。
 - 不做客户端私有协议（MCP / Skill 链接）适配，也不替客户端修改托管区块之外的上下文内容。
 - 不提供硬删除既有记忆文件的写入命令，也不在查重命中时静默覆盖或丢弃待写正文。
+- 不做按工作目录（`cwd`）自动映射 Workstream，也不在 Web 记忆浏览页提供正文编辑、新建或删除（白盒编辑交给本地编辑器或 CLI）。
 
 ## 2. 四层记忆
 
@@ -30,13 +31,9 @@ TacitMemory 是跨客户端、跨设备的本地个人记忆系统，面向日�
 
 ### 分层写入规则
 
-- **Persona**：`tacit rules add` 默认写入 `candidates.md` 待审阅；仅当用户当场同意后才传 `--confirmed` 直写 `persona.md`。待审条目通过 `tacit review approve|reject <n...>` 按 1-based 序号批复。修改或删除已有规则直接编辑 `persona.md`，服务通过文件监听自动提交并刷新托管区块。
-- **Workstreams**：目标文件不存在时自动生成 4 节模板（`status: active`）。`tacit ws set` 替换指定小节；`tacit ws log` 逐行追加交接记录，自动补齐 `YYYY-MM-DD (<machine>): ` 前缀并截断保留最近 **10 条**（旧记录留在 Git 历史）；`tacit ws status` 仅改状态。
-- **Pages（永不硬删除）**：
-  - `tacit page new <slug>`：新建页面；若 `<slug>` 已存在直接拒绝并提示改用 `update` / `corroborate` / `supersede`。
-  - `tacit page update <slug>`：默认替换整页（或 `--section` 指定小节），传 `--append` 显式追加；`--tags` 与 `--sources` 按并集追加，自动刷新 `verified` 为当天。
-  - `tacit page corroborate <slug>`：不读正文，仅去重追加 `--sources` 并刷新 `verified`。
-  - `tacit page supersede <new-slug> <old-slug>`：前置校验 `<old-slug>` 存在，在单次原子提交中创建/更新新页（写入 `supersedes: [<old-slug>]`）并将旧页标为 `deprecated: true`。
+- **Persona**：`tacit rules add` 默认写入 `candidates.md` 待审阅，仅当用户当场同意时传 `--confirmed` 直写 `persona.md`；待审条目通过 `tacit review approve|reject` 按 1-based 序号批复。修改或删除已有规则直接编辑 `persona.md`，服务通过文件监听自动提交并刷新托管区块。
+- **Workstreams**：目标文件不存在时自动生成 4 节模板（`status: active`）；新建主线与修改 `Conventions` 由 `tacit guide` 约定先征得用户同意（服务端不另建审批队列）。`tacit ws set` 替换指定小节，`tacit ws log` 追加交接记录（自动补齐 `YYYY-MM-DD (<machine>): ` 前缀并截断保留最近 **10 条**，旧记录留在 Git 历史），`tacit ws status` 仅改状态。
+- **Pages（永不硬删除）**：`page new` 拒绝已存在的 slug；`page update` 默认替换整页或指定小节、传 `--append` 显式追加，标签与来源按并集追加并自动刷新 `verified`；`page corroborate` 仅追加来源并刷新 `verified`；`page supersede` 在单次原子提交中写入新页（记录 `supersedes`）并将旧页标为 `deprecated: true`。具体参数见 `tacit <command> --help`。
 
 ### 凭据硬检测
 
@@ -59,23 +56,16 @@ TacitMemory 是跨客户端、跨设备的本地个人记忆系统，面向日�
 
 用户手工编辑 `memory/` 时，文件监听在静默 **5 秒**后自动刷新索引与托管区块，并按文件逐个提交为 `manual: <path>`，再触发后台推送；编辑器的临时/交换文件（如 `.swp`、`~`、`.DS_Store`）会被跳过。
 
-Web 首页按天回看活动（`GET /api/activity/days`、`GET /api/activity/{date}`，日期按请求给出的 IANA 时区划分，单次最多 126 天）：
-
-- **对话**：`raw/` 中当天最后活跃的会话，经轻量头尾读取获得起止时间与显示标题（优先首行 `meta.title`，无则回退首句用户发言截断），跨天或跨月续聊会随最新活跃时间归入当天；缺少有效时间戳或对话的会话不计入。
-- **记下了**：当天带 `Tacit-Op` 尾注的服务提交，即新建、更新或替代页面，改写主线章节、记录或状态，以及直接写入画像的规则；`manual:` 手工编辑、同步提交、互证（`corroborate`）、候选入列和审核提交不算。
-- **待确认**：`candidates.md` 中当前仍在等待的候选，按 `git blame` 得到的加入时间归到那一天。
-- **批准与驳回的防错位**：Web 界面按序号审核时一并提交它看到的候选原文，序号对应的条目已经变了或已不存在就拒绝（412），与其他拒绝（422）区分开，`candidates.md` 和 `persona.md` 都不变；CLI 不带原文，行为不变。
-
 ## 4. 检索与门控
 
 `tacit search`（`POST /api/search`）支持按 `scope`（`all | pages | raw`）、`tag` 与 `type` 过滤（指定 `tag` 或 `type` 时仅检索 Pages）：
 
 1. **分双层独立召回**：Pages 层与 Transcripts 层各自在本地 `cache/index.db` 上执行 FTS5 全文检索（BM25，经 `IndexText` 对英文与中文双字切分处理）与 SIMD 向量余弦召回，每层取前 `30` 条按 RRF 融合，每个来源保留最高分切块。
-2. **图扩展（仅 Pages）**：命中的已废弃页自动沿 `supersedes` 反向链递归找到现行替代页并置前；每个种子页按正文 `[[slug]]` 外链补充最多 2 篇符合过滤条件的相邻页。
+2. **图扩展（仅 Pages）**：命中的已废弃页自动沿 `supersedes` 反向链递归找到现行替代页并插在旧页之前（不受 `--tag` / `--type` 过滤阻断）；每个种子页按正文 `[[slug]]` 外链补充最多 2 篇符合过滤条件的相邻页并插在种子页之后，超出 8 席时从尾部截断。
 3. **配额合并**：取 **Top-8 Pages + Top-8 Transcripts** 组成至多 `16` 条的候选池；任一层不足 8 条时由另一层补满至 16 条，Pages 排在前面。候选池为空时直接返回 `No relevant memory.`，跳过决策模型调用。
 4. **单次 17 选 1 决策门控**：将候选池中最多 16 个**完整切块原文**与 `none` 选项拼成一道 `choice` 多选题发给决策模型（单次尝试超时 15 秒，可短重试）：
    - `P(none) >= retrieval.abstainThreshold`（默认 `0.85`）：整体弃答，返回 `No relevant memory.`。
-   - `P(none) < retrieval.abstainThreshold`：保留所有 `P(o_i) >= 0.01` 的候选，按概率降序取最多 `topK`（默认 `5`）条，直接输出完整切块原文（含来源标注、废弃替代提示、关联页提示或 `raw:<id>#L<from>-<to>`）。
+   - `P(none) < retrieval.abstainThreshold`：保留所有 `P(o_i) >= 0.01` 的候选，按概率降序取最多 `topK`（默认 `5`）条直接输出完整切块原文（含来源标注、废弃替代提示、关联页提示或 `raw:<id>#L<from>-<to>`）；若没有任何候选达到 `0.01`，同样返回 `No relevant memory.`。
 5. **可组合运行时降级**：
    - 嵌入模型临时不可用或向量维度不匹配：退回纯 FTS5 召回，附 `Note: full-text only (embedding model unavailable).`。
    - 决策模型临时不可用：按候选池融合顺序返回 Top-`topK`，附 `Note: unranked (decision model unavailable).`。
@@ -101,7 +91,18 @@ Web 首页按天回看活动（`GET /api/activity/days`、`GET /api/activity/{da
 - 仅提取用户文本、助手文本、单行工具调用摘要（优先原生意图摘要，脱敏后再截断至 160 字符）及可选首行元信息（标题与缩短的工作目录），清洗客户端系统注入标签，丢弃 thinking、工具输出、图片，以及无助手回复或极短单轮无工具探活会话。
 - 按文件修改时间应用 `raw.idleMinutes`（默认 5 分钟）静默窗口避免采到写入中的半成品；会话输出路径的 `<YYYY-MM>` 锚定首条消息时间并记录在 `state/transcripts.json` 中，跨月续聊稳定更新同一文件；内容经 SHA-256 哈希去重保证幂等。
 
-## 7. 访问与安全边界
+## 7. Web 界面与活动回看
+
+Web 界面定位为白盒浏览器与轻量运维控制台（今天、记忆、设置三页）：
+
+- **只读浏览与有限写操作**：记忆页不提供网页正文编辑、新建或删除，正文修改交给本地编辑器或 CLI；网页仅提供首页待审候选审批、主线状态切换、180 天未核验细节页的「仍然有效」印证（刷新 `verified`），以及设置保存与服务重启。顶栏搜索直接复用与 Agent 相同的 `/api/search` 检索管线。
+- **按天活动回看**（`GET /api/activity/days`、`GET /api/activity/{date}`，日期按请求给出的 IANA 时区划分，单次最多 126 天）：
+  - **对话**：`raw/` 中当天最后活跃的会话，经轻量头尾读取获得起止时间与显示标题（优先首行 `meta.title`，无则回退首句用户发言截断），跨天或跨月续聊会随最新活跃时间归入当天；缺少有效时间戳或对话的会话不计入。
+  - **记下了**：当天带 `Tacit-Op` 尾注的服务提交，即新建、更新或替代页面，改写主线章节、记录或状态，以及直接写入画像的规则；`manual:` 手工编辑、同步提交、互证（`corroborate`）、候选入列和审核提交不算。
+  - **待确认**：`candidates.md` 中当前仍在等待的候选，按 `git blame` 得到的加入时间归到那一天；今日接口同时返回往日遗留未确认的候选（`earlierCandidates`）。
+- **批准与驳回的防错位**：Web 界面按序号审核时一并提交它看到的候选原文，序号对应的条目已经变了或已不存在就拒绝（412），与其他拒绝（422）区分开，`candidates.md` 和 `persona.md` 都不变；CLI 不带原文，行为不变。
+
+## 8. 访问与安全边界
 
 TacitMemory 面向个人单用户本机或受信任私网（如 Tailscale）使用：
 
