@@ -6,27 +6,47 @@ Format: each release has a `## <version> - <date>` heading (without the `v` pref
 
 ## 2.0.0 - 2026-12-10
 
-Major v2 release redesigned around a pure CLI workflow, dual Git repositories, two-layer hybrid retrieval with single-shot decision gating, automatic transcript capture, and a rebuilt paper-desk Web UI. Upgrading from v1 requires a one-time migration; see [`docs/migration-v2.md`](docs/migration-v2.md).
+Major v2 release built around a person-centered, dual-repo white-box memory architecture, a pure CLI workflow, single-shot decision-gated retrieval, automatic transcript capture, and a rebuilt paper-desk Web UI.
 
+### Core Architecture
 - **Pure CLI + managed context blocks**: Replaced the local HTTP MCP server and client Skill symlinks with a noun-verb `tacit` CLI (`search`, `page`, `ws`, `rules`, `review`, `raw`, `guide`) and filtered `<!-- tacit:begin ... -->` context blocks supporting `{machine,client|client}` scoping.
-- **Dual-repo four-layer memory & automatic transcript capture**: Split storage into curated Markdown (`memory/`: Persona, Workstreams, flat Pages) and redacted session transcripts (`raw/`). Added background capture for Claude Code, Oh My Pi (`omp`), and Antigravity (`agy`) with native session titles, tool intent summaries, subagent/noise filtering, and on-demand `tacit raw scan --force`.
-- **Simpler, stronger two-layer retrieval & 1-step write gatekeeper**: Removed the reranker; searches now fuse Pages (with `supersedes` and `[[slug]]` graph expansion) and Transcripts into up to 16 full chunks scored in a single decision-model call (default `abstainThreshold = 0.85`). New pages and rules run a 1-step duplicate check (`P(none) < 0.50`) alongside mandatory credential blocking.
-- **Out-of-the-box private-network setup & visual settings**: Removed login passwords, built-in zip/WebDAV backups, and prompt overrides. The service listens on all interfaces for loopback and private-network peers only (LAN / Tailscale), starts cleanly before models are configured, and lets you configure models, clients, and retrieval settings in the Web UI with inline connection probing and in-process restart.
-- **Rebuilt paper-desk Web UI & tactile paper engine**: Redesigned the interface into Today (18-week heatmap, daylight activity ruler, one-click candidate approval), Memory (Persona, Workstreams, Pages, Transcript Reader, Dual-Layer Search), and Settings, featuring a new folded-paper app icon, self-hosted fonts, and a configurable WebGL2 paper-surface engine (`/ui/settings/appearance`).
-- **Rate-limit-free update checks**: Version checks now resolve the GitHub `releases/latest` redirect on the server and cache the result for 5 hours instead of querying the unauthenticated GitHub API from each browser.
-- **Multi-platform packaging**: Added native `linux-arm64` release builds alongside `osx-arm64`, `win-x64`, and `linux-x64`, with automated Homebrew and Scoop updates.
+- **Dual-repo four-layer memory**: Split storage into curated Markdown (`memory/`: Persona, Workstreams, flat Pages) and redacted primary session transcripts (`raw/`) across two independent private Git repositories, organizing memory around the user and ongoing efforts across general and developer agents.
+
+### Retrieval, Gatekeeper & Capture
+- **Two-layer hybrid retrieval without a reranker**: Removed `models.reranker`; searches fuse Pages (with `supersedes` and `[[slug]]` graph expansion) and Transcripts into up to 16 full chunks scored alongside `none` in one decision-model call (default `abstainThreshold = 0.85`).
+- **1-step write gatekeeper & secret blocking**: New pages and rules run a single duplicate check before writing while blocking suspected secrets; active sessions retain full control over updating, corroborating, or superseding existing entries.
+- **Automatic multi-client transcript capture**: Added background capture for Claude Code, Oh My Pi (`omp`), and Antigravity (`agy`), extracting native session titles and single-line tool intents while filtering subagent logs, noise, and redacting credentials.
+
+### Web UI & Experience
+- **Rebuilt paper-desk Web UI**: Redesigned into Today (18-week heatmap, daylight activity ruler, one-click candidate approval), Memory (Persona, Workstreams, Pages, Transcript Reader, Dual-Layer Search), and Settings, with a new folded-paper app icon, self-hosted fonts, and a configurable WebGL2 tactile paper engine (`/ui/settings/appearance`).
+- **Out-of-the-box private-network setup**: Removed login passwords, built-in zip/WebDAV backups, and external prompt overrides. The service listens on all interfaces for loopback and private-network peers only (LAN / Tailscale), starts cleanly before models are configured, and supports inline model probing and in-process restart from Web Settings.
+- **Rate-limit-free update checks**: Resolved the latest release on the server via GitHub's `releases/latest` redirect with a 5-hour cache instead of unauthenticated per-browser GitHub API requests.
+
+### Packaging & Migration
+- **Four-target prebuilt packages**: Added native `linux-arm64` releases alongside `osx-arm64`, `win-x64`, and `linux-x64`, with automated Homebrew and Scoop updates.
+- **Upgrading from v1**: v2 introduces breaking changes to repository layout, `config.yaml`, and client integration; follow [`docs/migration-v2.md`](docs/migration-v2.md) for the one-time migration and `tacit check` verification.
 
 ---
 
-v2 架构级大版本发布：转向纯 CLI 与托管上下文区块、双 Git 仓库四层记忆、单次决策门控的双层混合检索、多客户端原始对话自动采集，以及全新纸面书桌 Web 界面。从 v1 升级需执行一次性迁移，请见 [`docs/migration-v2.md`](docs/migration-v2.md)。
+v2 架构级大版本发布：围绕人本身重构为双 Git 仓白盒记忆、纯 CLI 与托管区块、单次决策门控的双层检索、多端原始对话自动采集，以及全新纸面书桌 Web 界面。
 
+### 核心架构
 - **纯 CLI + 上下文托管区块**：移除本地 HTTP MCP 服务端与客户端 Skill 链接，改为直觉化的 `tacit` CLI（`search`、`page`、`ws`、`rules`、`review`、`raw`、`guide`）与支持 `{machine,client|client}` 过滤的 `<!-- tacit:begin ... -->` 托管区块。
-- **双仓四层记忆与自动会话采集**：将长期提炼记忆（`memory/`：画像、主线、扁平细节页）与脱敏原始对话（`raw/`）拆分为两个独立私有 Git 仓库；新增 Claude Code、Oh My Pi（`omp`）与 Antigravity（`agy`）后台自动采集，提取原生会话标题与单行工具意图摘要、自动过滤子代理与噪音，并支持 `tacit raw scan --force` 即时采集。
-- **双层混合检索与 1 步写前查重**：移除重排模型（Reranker），改由细节页（含 `supersedes` 与 `[[slug]]` 图扩展）和原始对话双层融合后取至多 16 条完整切块一次性交给决策模型精排与弃答（默认 `abstainThreshold = 0.85`）；新建细节页与规则采用 1 步查重守门员（`0.50`）配合凭据硬拦截。
-- **开箱私网直连与网页可视化配置**：移除登录密码、内置 zip/WebDAV 备份与外部提示词目录；服务监听全地址并仅放行本机与私网来源（局域网 / Tailscale），支持模型留空启动以便在网页完成模型直测、客户端预设接入与进程内重启生效。
-- **全新纸面书桌 Web 界面与纸面质感引擎**：重构为「今天（18 周热力图、日光尺、待确认便利贴一键拍板）」「记忆（画像、主线、细节页、原始对话阅读器、双层检索）」「设置」三页，启用全新折角纸页产品图标、全站本地分片字体及可在外观页调节的原生 WebGL2 纸面质感引擎。
+- **双仓四层记忆**：将长期提炼记忆（`memory/`：画像、主线、扁平细节页）与脱敏原始对话（`raw/`）拆分为两个独立私有 Git 仓库，围绕人本身及各类持续事务组织记忆，兼容通用个人 Agent 与开发类客户端。
+
+### 检索、守门与会话采集
+- **移除 Reranker，改用双层混合检索与单次决策门控**：细节页（含 `supersedes` 与 `[[slug]]` 演进图扩展）与原始对话双层融合后，取至多 16 条完整切块一次性交给决策模型排序与弃答（默认 `abstainThreshold = 0.85`）。
+- **1 步写前查重与凭据硬拦截**：新建细节页与规则在落盘前执行 1 次查重拦截与凭据硬检测，合并、印证或替代的决定权交还当前会话。
+- **多端原始对话自动采集**：内置支持 Claude Code、Oh My Pi（`omp`）与 Antigravity（`agy`）后台自动采集，提取原生会话标题与单行工具意图摘要、过滤子代理与噪音并自动脱敏。
+
+### Web 界面与开箱体验
+- **全新纸面书桌 Web 界面**：重构为「今天（18 周热力图、日光尺、待确认便利贴一键拍板）」「记忆（画像、主线、细节页、原始对话阅读器、双层检索）」「设置」三页，启用全新折角纸页产品图标、全站本地分片字体与可在外观页调节的原生 WebGL2 纸面质感引擎。
+- **私网直连与网页可视化配置**：移除登录密码、内置 zip/WebDAV 备份与外部提示词目录；服务监听全地址并仅放行本机与私网来源（局域网 / Tailscale），支持模型留空启动以便在网页完成模型直测、客户端预设接入与进程内重启生效。
 - **更新检查不再触发 GitHub API 限流**：改由服务端读取 GitHub `releases/latest` 跳转获取最新版本并在内存中缓存 5 小时，不再由各浏览器直连未鉴权 GitHub API。
+
+### 发布与升级
 - **四架构预编译发布**：新增原生 `linux-arm64` 发行包（覆盖 `osx-arm64`、`win-x64`、`linux-x64`、`linux-arm64`），正式发版自动更新 Homebrew tap 与 Scoop bucket。
+- **从 v1 升级**：v2 对记忆仓库结构、`config.yaml` 与客户端接入方式有破坏性改动，请按 [`docs/migration-v2.md`](docs/migration-v2.md) 完成一次性迁移与 `tacit check` 验收。
 
 ## 1.1.0 - 2026-11-22
 

@@ -136,7 +136,7 @@ jobs:
           mkdir -p "$work/homebrew-tap/Formula"
           cat <<EOF > "$work/homebrew-tap/Formula/tacit.rb"
           class Tacit < Formula
-            desc "Local-first, plain-Markdown personal memory shared by AI coding agents across clients and machines"
+            desc "Local-first, plain-Markdown personal memory shared by AI agents across clients and machines"
             homepage "https://github.com/kearril/tacit-memory"
             version "${version}"
             license "Apache-2.0"
@@ -185,7 +185,7 @@ jobs:
           cat <<EOF > "$work/scoop-bucket/bucket/tacit.json"
           {
               "version": "${version}",
-              "description": "Local-first, plain-Markdown personal memory shared by AI coding agents across clients and machines.",
+              "description": "Local-first, plain-Markdown personal memory shared by AI agents across clients and machines.",
               "homepage": "https://github.com/kearril/tacit-memory",
               "license": "Apache-2.0",
               "architecture": {
