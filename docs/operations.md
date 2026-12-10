@@ -42,10 +42,12 @@
 
 ## 3. 原始对话采集
 
-- 服务启动后（当 `raw.scanMinutes > 0`）会立即触发一次后台采集，随后按 `raw.scanMinutes`（默认 60 分钟）定期扫描。
+- 服务启动后（当 `raw.scanMinutes > 0`）会立即触发一次后台采集，随后按 `raw.scanMinutes`（默认 15 分钟）定期扫描。
 - 手动验证与触发：
   - `tacit raw scan --dry-run`：仅统计新增/更新会话数、活跃等待数与脱敏命中数，不改写 `raw/` 与 `state/transcripts.json`。
   - `tacit raw scan`：立即执行采集、脱敏、单次 Git 提交、触发增量索引与后台推送。
+  - `tacit raw scan --force`：跳过本次 `raw.idleMinutes` 静置窗口立即采集仍在活跃期的会话（仍复用 `mtime` 缓存，不影响后台定时扫描）；切机前希望立刻同步到远端时，可紧接着运行 `tacit sync`。
+  - `tacit raw list [--month YYYY-MM] [--limit <n>]`：按最后活跃时间倒序列出已采集会话（含最后活跃时间、行数与标题；`--month` 按活跃月份过滤）。
 - `state/transcripts.json` 若损坏或被删除，下次扫描会自动全量重读，依托文件 SHA-256 校验保证内容未变的会话不会重复写盘或产生空提交。
 
 ## 4. 日志、索引与仓库校验

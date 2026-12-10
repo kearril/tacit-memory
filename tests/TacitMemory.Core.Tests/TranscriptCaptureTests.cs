@@ -27,8 +27,8 @@ public sealed class TranscriptCaptureTests : IDisposable
     private TranscriptCollector Collector() =>
         new(Raw, _home.PathFor("state"), "workstation", TimeSpan.FromMinutes(5), _clock, _logs.CreateLogger("capture"));
 
-    private Task<TranscriptScan> ScanAsync(bool dryRun = false, params TranscriptSource[] sources) =>
-        Collector().ScanAsync(sources.Length > 0 ? sources : [Claude], dryRun, CancellationToken.None);
+    private Task<TranscriptScan> ScanAsync(bool dryRun = false, bool force = false, params TranscriptSource[] sources) =>
+        Collector().ScanAsync(sources.Length > 0 ? sources : [Claude], dryRun, CancellationToken.None, force);
 
     private TranscriptSource Claude => new("claude", SessionFormats.Claude, Sessions("claude"));
     private TranscriptSource Omp => new("omp", SessionFormats.Omp, Sessions("omp"));
@@ -61,10 +61,10 @@ public sealed class TranscriptCaptureTests : IDisposable
     [
         """{"type":"file-history-snapshot","snapshot":{}}""",
         ClaudeLine("user", $"\"Why does the build fail? Commit {Hash} broke it.\"", ts),
-        ClaudeLine("assistant", $$$"""[{"type":"thinking","thinking":"secret plan"},{"type":"text","text":"Let me check with Authorization: Bearer {{{Bearer}}}"},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"OPENAI_KEY={{{ApiKey}}} make\n  build","description":"Build"}}]""", ts),
+        ClaudeLine("assistant", $$$"""[{"type":"thinking","thinking":"secret plan"},{"type":"text","text":"Let me check with Authorization: Bearer {{{Bearer}}}"},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"OPENAI_KEY={{{ApiKey}}} make\n  build"}}]""", ts),
         ClaudeLine("user", """[{"type":"tool_result","tool_use_id":"t1","content":"diff --git a/x b/x\n+++ huge stdout"}]""", ts),
         "{not json",
-        """{"type":"brand-new-event","timestamp":"2026-10-30T09:01:00Z"}""",
+        """{"type":"brand-new-event","timestamp":"2026-10-30T09:01:00Z","message":{"content":"unrecognized turn"}}""",
         ClaudeLine("assistant", """[{"type":"text","text":"Fixed."}]""", ts),
     ];
 
@@ -109,8 +109,11 @@ public sealed class TranscriptCaptureTests : IDisposable
             """{"type":"file-history-delta","trackingPath":"a.txt"}""",
             """{"type":"derived-from","sessions":[]}""",
             """{"type":"artifact-autoreact-ledger","artifacts":[]}""",
-            ClaudeLine("user", "\"Hello\""),
-            ClaudeLine("assistant", "\"Hi\""));
+            """{"type":"dev-mods","mods":[]}""",
+            """{"type":"artifact-comment-monitor","active":false}""",
+            """{"type":"frame-link","url":"https://example.com"}""",
+            ClaudeLine("user", "\"Can you inspect the deployment config for this service?\""),
+            ClaudeLine("assistant", "\"Sure, checking the deployment config now.\""));
 
         var scan = await ScanAsync();
 
@@ -236,15 +239,15 @@ public sealed class TranscriptCaptureTests : IDisposable
     {
         WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeSession());
         WriteSession(Sessions("omp"), "proj/s1.jsonl",
-            """{"type":"message","timestamp":"2026-10-30T09:00:01Z","message":{"role":"user","content":"token=abcd1234efgh"}}""");
+            """{"type":"message","timestamp":"2026-10-30T09:00:01Z","message":{"role":"user","content":"Check auth failure with token=abcd1234efgh in config"}}""",
+            """{"type":"message","timestamp":"2026-10-30T09:00:02Z","message":{"role":"assistant","content":"The token looks expired, please rotate it."}}""");
 
-        var scan = await ScanAsync(dryRun: true, Claude, Omp);
-
+        var scan = await ScanAsync(dryRun: true, sources: [Claude, Omp]);
         Assert.Equal(new TranscriptScan(2, 0, 0, 3), scan);
         Assert.Empty(RawFiles());
         Assert.Equal(0, Commits());
         Assert.False(File.Exists(Path.Combine(_home.PathFor("state"), "transcripts.json")));
-        Assert.Equal(scan, await ScanAsync(dryRun: true, Claude, Omp));
+        Assert.Equal(scan, await ScanAsync(dryRun: true, sources: [Claude, Omp]));
     }
 
     [Fact]
@@ -282,7 +285,8 @@ public sealed class TranscriptCaptureTests : IDisposable
     {
         WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl",
             ClaudeLine("user", "\"broken \\ud83d text\""),
-            ClaudeLine("user", "\"Still here\""));
+            ClaudeLine("user", "\"Still here and asking about the failing unit test\""),
+            ClaudeLine("assistant", "\"Investigating the unit test failure now.\""));
 
         Assert.Equal(new TranscriptScan(1, 0, 0, 0), await ScanAsync());
         Assert.Contains("Still here", Captured(RawFiles()[0]), StringComparison.Ordinal);
@@ -295,18 +299,25 @@ public sealed class TranscriptCaptureTests : IDisposable
         WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl",
             ClaudeLine("user", "\"<bash-input>ls</bash-input>\""),
             ClaudeLine("user", "\"<bash-stdout>secret.txt\\nnotes.md</bash-stdout><bash-stderr></bash-stderr>\""),
-            ClaudeLine("user", "\"Summarize\"").Replace("\"type\":\"user\"", "\"type\":\"user\",\"isCompactSummary\":true"));
+            ClaudeLine("user", "\"Summarize\"").Replace("\"type\":\"user\"", "\"type\":\"user\",\"isCompactSummary\":true"),
+            ClaudeLine("assistant", "\"Listed the project workspace files for you.\""));
 
         await ScanAsync();
 
-        Assert.Equal("""{"ts":"2026-10-30T09:00:00.000Z","role":"user","text":"<bash-input>ls</bash-input>"}""" + "\n", Captured(RawFiles()[0]));
+        Assert.Equal(
+            """
+            {"ts":"2026-10-30T09:00:00.000Z","role":"user","text":"<bash-input>ls</bash-input>"}
+            {"ts":"2026-10-30T09:00:00.000Z","role":"assistant","text":"Listed the project workspace files for you."}
+
+            """.ReplaceLineEndings("\n"),
+            Captured(RawFiles()[0]));
     }
 
     [Fact]
     public async Task Slash_commands_read_as_typed_and_a_session_of_local_commands_alone_is_skipped()
     {
         const string command = "\"<command-name>/kit-ship</command-name>\\n  <command-message>kit-ship</command-message>\\n  <command-args>spec.md</command-args>\"";
-        WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeLine("user", command), ClaudeLine("assistant", "\"Starting.\""));
+        WriteSession(Sessions("claude"), "my-app/0f3c2a.jsonl", ClaudeLine("user", command), ClaudeLine("assistant", "\"Starting implementation of spec.md on a new branch.\""));
         WriteSession(Sessions("claude"), "my-app/config-only.jsonl",
             ClaudeLine("user", "\"<command-name>/config</command-name>\\n  <command-message>config</command-message>\\n  <command-args></command-args>\""),
             ClaudeLine("user", "\"<local-command-stdout>Set theme to dark</local-command-stdout>\""));
@@ -321,11 +332,12 @@ public sealed class TranscriptCaptureTests : IDisposable
     public async Task Antigravity_session_stays_one_file_when_the_full_transcript_appears_later()
     {
         const string conversation = "6a1f0c3e-2b4d-4e8f-9a7b-1c2d3e4f5a6b";
-        const string user = """{"type":"USER_INPUT","source":"USER_EXPLICIT","created_at":"2026-10-30T09:00:00Z","content":"<USER_REQUEST>Subset the font</USER_REQUEST>"}""";
-        WriteSession(Sessions("agy"), $"{conversation}/.system_generated/logs/transcript.jsonl", user);
+        const string user = """{"type":"USER_INPUT","source":"USER_EXPLICIT","created_at":"2026-10-30T09:00:00Z","content":"<USER_REQUEST>Subset the web font files for faster loading</USER_REQUEST>"}""";
+        const string reply1 = """{"type":"PLANNER_RESPONSE","source":"MODEL","created_at":"2026-10-30T09:00:02Z","content":"Starting font subsetting now."}""";
+        WriteSession(Sessions("agy"), $"{conversation}/.system_generated/logs/transcript.jsonl", user, reply1);
         await ScanAsync(sources: Agy);
 
-        WriteSession(Sessions("agy"), $"{conversation}/.system_generated/logs/transcript_full.jsonl", user,
+        WriteSession(Sessions("agy"), $"{conversation}/.system_generated/logs/transcript_full.jsonl", user, reply1,
             """{"type":"PLANNER_RESPONSE","source":"MODEL","created_at":"2026-10-30T09:00:05Z","content":"Done."}""");
 
         Assert.Equal(new TranscriptScan(0, 1, 0, 0), await ScanAsync(sources: Agy));
@@ -365,12 +377,15 @@ public sealed class TranscriptCaptureTests : IDisposable
     {
         var path = Path.Combine(Sessions("claude"), "my-app", "0f3c2a.jsonl");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, ClaudeLine("user", "\"First\"") + "\n", new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        File.WriteAllText(path,
+            ClaudeLine("user", "\"First message with enough content to pass filtering\"") + "\n"
+            + ClaudeLine("assistant", "\"Acknowledged and ready to help.\"") + "\n",
+            new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         File.SetLastWriteTimeUtc(path, _clock.GetUtcNow().UtcDateTime.AddMinutes(-10));
 
         await ScanAsync();
 
-        Assert.Contains("First", Captured(RawFiles()[0]), StringComparison.Ordinal);
+        Assert.Contains("First message", Captured(RawFiles()[0]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -476,5 +491,193 @@ public sealed class TranscriptCaptureTests : IDisposable
 
         Assert.Equal(new TranscriptScan(0, 0, 0, 0), rescan);
         Assert.Equal(["workstation/claude/2026-10/0f3c2a.jsonl"], RawFiles());
+    }
+
+    [Fact]
+    public async Task Native_tool_intents_win_over_raw_commands_and_preserve_short_paths()
+    {
+        var longIntent = "Reviewing the full configuration migration strategy across every service module so nothing breaks during the final release rollout";
+        WriteSession(Sessions("omp"), "proj/intents.jsonl",
+            """{"type":"message","timestamp":"2026-10-30T09:00:00Z","message":{"role":"user","content":"Check the design doc and update the settings file"}}""",
+            $$$"""{"type":"message","timestamp":"2026-10-30T09:00:02Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"1","name":"read","intent":"Reading UI design doc","arguments":{"path":"C:\\Users\\dev\\repo\\docs\\design.md"}},{"type":"toolCall","id":"2","name":"write","intent":"Updating design.md header","arguments":{"path":"docs/design.md"}},{"type":"toolCall","id":"3","name":"edit","intent":"{{{longIntent}}}","arguments":{"path":"src/Core/SettingsLoader.cs"}},{"type":"text","text":"All checked."}]}}""");
+
+        WriteSession(Sessions("claude"), "proj/claude-desc.jsonl",
+            ClaudeLine("user", "\"Inspect git history and read the config loader\""),
+            ClaudeLine("assistant", """[{"type":"tool_use","id":"1","name":"Bash","input":{"command":"git log --stat -n 50","description":"Check recent commits"}},{"type":"tool_use","id":"2","name":"Read","input":{"file_path":"/workspace/src/Core/ConfigFile.cs","description":"Inspect config schema"}},{"type":"text","text":"Done checking."}]"""));
+
+        const string conv = "11111111-2222-3333-4444-555555555555";
+        WriteSession(Sessions("agy"), $"{conv}/.system_generated/logs/transcript_full.jsonl",
+            """{"type":"USER_INPUT","source":"USER_EXPLICIT","created_at":"2026-10-30T09:00:00Z","content":"<USER_REQUEST>Run the unit tests across the project</USER_REQUEST>"}""",
+            """{"type":"PLANNER_RESPONSE","source":"MODEL","created_at":"2026-10-30T09:00:05Z","content":"Running now.","tool_calls":[{"name":"run_command","args":"{\"CommandLine\":\"dotnet test TacitMemory.slnx\",\"toolSummary\":\"\\\"Run unit test suite\\\"\"}"}]}""");
+
+        await ScanAsync(sources: [Omp, Claude, Agy]);
+
+        var omp = Captured("workstation/omp/2026-10/intents.jsonl");
+        Assert.Contains("\"summary\":\"read: Reading UI design doc (docs/design.md)\"", omp, StringComparison.Ordinal);
+        Assert.Contains("\"summary\":\"write: Updating design.md header\"", omp, StringComparison.Ordinal);
+        Assert.DoesNotContain("(docs/design.md)\"\n{\"ts\":\"2026-10-30T09:00:02.000Z\",\"role\":\"tool\",\"summary\":\"write", omp, StringComparison.Ordinal);
+        Assert.Contains("… (Core/SettingsLoader.cs)\"", omp, StringComparison.Ordinal);
+
+        var claude = Captured("workstation/claude/2026-10/claude-desc.jsonl");
+        Assert.Contains("\"summary\":\"Bash: Check recent commits\"", claude, StringComparison.Ordinal);
+        Assert.Contains("\"summary\":\"Read: Inspect config schema (Core/ConfigFile.cs)\"", claude, StringComparison.Ordinal);
+
+        var agy = Captured($"workstation/agy/2026-10/{conv}.jsonl");
+        Assert.Contains("\"summary\":\"run_command: Run unit test suite\"", agy, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Unknown_record_sentinels_stay_quiet_on_telemetry_and_warn_on_message_like_or_large_zero_extract()
+    {
+        // New telemetry types on OMP and Claude produce zero warnings in normal sessions.
+        WriteSession(Sessions("omp"), "proj/telemetry.jsonl",
+            """{"type":"session","cwd":"/tmp/my-app","timestamp":"2026-10-30T09:00:00Z"}""",
+            """{"type":"service_tier_change","tier":"pro"}""",
+            """{"type":"call","id":"1"}""",
+            """{"type":"change","path":"a.cs"}""",
+            """{"type":"commit","sha":"abc"}""",
+            """{"type":"message","timestamp":"2026-10-30T09:00:01Z","message":{"role":"user","content":"Check whether the proxy splits DNS traffic properly"}}""",
+            """{"type":"message","timestamp":"2026-10-30T09:00:02Z","message":{"role":"assistant","content":"Verified the DNS split rules look right."}}""");
+
+        // Tiny open-and-close header session (< 10 lines) produces zero warnings.
+        WriteSession(Sessions("omp"), "proj/empty-open.jsonl",
+            """{"type":"session","timestamp":"2026-10-30T09:00:00Z"}""",
+            """{"type":"model_change","model":"x"}""",
+            """{"type":"session_exit","code":0}""");
+
+        // Large file (>= 10 JSON lines) with only unknown non-message types triggers one file-level warning.
+        var unknownLines = Enumerable.Range(0, 12).Select(i => $$$"""{"type":"v9_event","seq":{{{i}}}}""").ToArray();
+        WriteSession(Sessions("claude"), "proj/v9-only.jsonl", unknownLines);
+
+        // Large file where turns were legally filtered (isSidechain) triggers zero warnings.
+        var sidechainLines = Enumerable.Range(0, 10)
+            .Select(i => $$$"""{"type":"user","isSidechain":true,"timestamp":"2026-10-30T09:00:00Z","message":{"role":"user","content":"sub {{{i}}}"}}""")
+            .Append("""{"type":"custom_telemetry","x":1}""")
+            .ToArray();
+        WriteSession(Sessions("claude"), "proj/sidechain-only.jsonl", sidechainLines);
+
+        // Unknown type carrying top-level role: assistant triggers one deduplicated per-type warning.
+        WriteSession(Sessions("omp"), "proj/suspicious.jsonl",
+            """{"type":"agent_reply","role":"assistant","text":"future format 1"}""",
+            """{"type":"agent_reply","role":"assistant","text":"future format 2"}""",
+            """{"type":"message","timestamp":"2026-10-30T09:00:01Z","message":{"role":"user","content":"Check whether the new client format still works"}}""",
+            """{"type":"message","timestamp":"2026-10-30T09:00:02Z","message":{"role":"assistant","content":"Everything looks good here."}}""");
+
+        await ScanAsync(sources: [Omp, Claude]);
+
+        var warnings = _logs.Entries.Where(entry => entry.Level == LogLevel.Warning).Select(entry => entry.Message).ToList();
+        Assert.DoesNotContain(warnings, msg => msg.Contains("service_tier_change", StringComparison.Ordinal) || msg.Contains("empty-open", StringComparison.Ordinal));
+        Assert.DoesNotContain(warnings, msg => msg.Contains("sidechain-only", StringComparison.Ordinal));
+        Assert.Single(warnings, msg => msg.Contains("v9-only.jsonl", StringComparison.Ordinal) && msg.Contains("v9_event", StringComparison.Ordinal));
+        Assert.Single(warnings, msg => msg.Contains("agent_reply", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task User_noise_tags_reversed_slash_commands_and_omp_compaction_are_cleaned_without_touching_assistant_text()
+    {
+        WriteSession(Sessions("claude"), "proj/noise.jsonl",
+            ClaudeLine("user", "\"<task-notification><task-id>1</task-id><status>completed</status></task-notification>\""),
+            ClaudeLine("user", "\"<system-reminder>forked</system-reminder><local-command-caveat>x</local-command-caveat><ide_opened_file>a.cs</ide_opened_file><ide_selection>foo</ide_selection>Real question about deployment logs\""),
+            ClaudeLine("user", "\"[Request interrupted by user]\""),
+            ClaudeLine("user", "\"[Request interrupted by user for tool use]\""),
+            ClaudeLine("user", "\"<command-message>kit-review</command-message>\\n<command-name>/kit-review</command-name>\\n<command-args>branch</command-args>\""),
+            ClaudeLine("assistant", "\"Keep <task-notification> and <system-reminder> mentions in assistant prose intact.\""));
+
+        WriteSession(Sessions("omp"), "proj/omp-clean.jsonl",
+            """{"type":"message","timestamp":"2026-10-30T09:00:00Z","message":{"role":"user","content":"<system-reminder>note</system-reminder>\nThis session is being continued from a previous conversation that ran out of context."}}""",
+            """{"type":"message","timestamp":"2026-10-30T09:00:01Z","message":{"role":"user","content":"<command-message>skill</command-message><command-name>skill</command-name><command-args>check build</command-args>"}}""",
+            """{"type":"message","timestamp":"2026-10-30T09:00:02Z","message":{"role":"assistant","content":"Finished reviewing the build skill output."}}""");
+
+        await ScanAsync(sources: [Claude, Omp]);
+
+        var claude = Captured("workstation/claude/2026-10/noise.jsonl");
+        Assert.Contains("\"role\":\"user\",\"text\":\"Real question about deployment logs\"", claude, StringComparison.Ordinal);
+        Assert.Contains("\"role\":\"user\",\"text\":\"/kit-review branch\"", claude, StringComparison.Ordinal);
+        Assert.DoesNotContain("//kit-review", claude, StringComparison.Ordinal);
+        Assert.DoesNotContain("Request interrupted", claude, StringComparison.Ordinal);
+        Assert.DoesNotContain("ide_opened_file", claude, StringComparison.Ordinal);
+        Assert.Contains("Keep <task-notification> and <system-reminder> mentions in assistant prose intact.", claude, StringComparison.Ordinal);
+
+        var omp = Captured("workstation/omp/2026-10/omp-clean.jsonl");
+        Assert.DoesNotContain("continued from a previous conversation", omp, StringComparison.Ordinal);
+        Assert.Contains("\"role\":\"user\",\"text\":\"/skill check build\"", omp, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Quality_filter_drops_unanswered_and_tiny_probes_but_keeps_slash_commands_and_tool_sessions()
+    {
+        WriteSession(Sessions("claude"), "proj/unanswered.jsonl",
+            ClaudeLine("user", "\"Anyone there checking the server status today?\""));
+        WriteSession(Sessions("claude"), "proj/ping.jsonl",
+            ClaudeLine("user", "\"ping?\""),
+            ClaudeLine("assistant", "\"pong!\""));
+        WriteSession(Sessions("claude"), "proj/slash-work.jsonl",
+            ClaudeLine("user", "\"<command-name>/commit</command-name><command-message>commit</command-message>\""),
+            ClaudeLine("assistant", """[{"type":"tool_use","id":"1","name":"Bash","input":{"command":"git status","description":"Check git status"}},{"type":"text","text":"Committed."}]"""));
+        WriteSession(Sessions("claude"), "proj/short-with-tool.jsonl",
+            ClaudeLine("user", "\"status?\""),
+            ClaudeLine("assistant", """[{"type":"tool_use","id":"1","name":"Bash","input":{"command":"uptime"}},{"type":"text","text":"ok"}]"""));
+
+        var scan = await ScanAsync();
+
+        Assert.Equal(new TranscriptScan(2, 0, 0, 0), scan);
+        Assert.Equal(["workstation/claude/2026-10/short-with-tool.jsonl", "workstation/claude/2026-10/slash-work.jsonl"], RawFiles());
+    }
+
+    [Fact]
+    public async Task Force_scan_captures_active_sessions_while_honoring_mtime_cache_and_dry_run()
+    {
+        var path = WriteSession(Sessions("claude"), "my-app/active.jsonl", ClaudeSession());
+        File.SetLastWriteTimeUtc(path, _clock.GetUtcNow().UtcDateTime.AddMinutes(-1));
+
+        Assert.Equal(new TranscriptScan(0, 0, 1, 0), await ScanAsync());
+        Assert.Equal(new TranscriptScan(1, 0, 0, 2), await ScanAsync(dryRun: true, force: true));
+        Assert.Empty(RawFiles());
+
+        Assert.Equal(new TranscriptScan(1, 0, 0, 2), await ScanAsync(force: true));
+        Assert.Single(RawFiles());
+
+        // Same mtime on a subsequent forced scan does not re-read or write again.
+        Assert.Equal(new TranscriptScan(0, 0, 0, 0), await ScanAsync(force: true));
+        Assert.Equal(1, Commits());
+    }
+
+    [Fact]
+    public async Task Meta_line_records_sanitized_title_and_cwd_and_updates_when_resumed_without_shifting_ended()
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var projectDir = Path.Combine(home, "projects", "my-app").Replace('\\', '/');
+        var ompPath = WriteSession(Sessions("omp"), "proj/titled.jsonl",
+            $$$"""{"type":"session","cwd":"{{{projectDir}}}","timestamp":"2026-10-30T09:00:00Z"}""",
+            """{"type":"title","title":"\uE792 Initial auth setup"}""",
+            $$$"""{"type":"title_change","title":"\uDB80\uDFD8 UI: Polish web with {{{ApiKey}}}"}""",
+            """{"type":"message","timestamp":"2026-10-30T09:00:01Z","message":{"role":"user","content":"Please inspect the header spacing across desktop widths"}}""",
+            """{"type":"message","timestamp":"2026-10-30T09:05:00Z","message":{"role":"assistant","content":"Tightened the header spacing and verified both widths."}}""");
+
+        WriteSession(Sessions("claude"), "proj/claude-titled.jsonl",
+            $$$"""{"type":"user","cwd":"https://user:s3cr3t@git.example.com/repo","timestamp":"2026-10-30T10:00:00Z","message":{"role":"user","content":"Review the database connection pooling configuration"}}""",
+            """{"type":"assistant","timestamp":"2026-10-30T10:01:00Z","message":{"role":"assistant","content":"Pool limits look safe for the expected load."}}""",
+            """{"type":"ai-title","aiTitle":"Auto pooling review"}""",
+            """{"type":"custom-title","customTitle":"Custom DB pool audit"}""",
+            """{"type":"ai-title","aiTitle":"Later auto title ignored"}""");
+
+        var scan = await ScanAsync(sources: [Omp, Claude]);
+        Assert.Equal(new TranscriptScan(2, 0, 0, 2), scan);
+
+        var ompLines = Captured("workstation/omp/2026-10/titled.jsonl").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("""{"ts":"2026-10-30T09:00:01.000Z","role":"meta","title":"UI: Polish web with [REDACTED]","cwd":"~/projects/my-app"}""", ompLines[0]);
+
+        var claudeLines = Captured("workstation/claude/2026-10/claude-titled.jsonl").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("""{"ts":"2026-10-30T10:00:00.000Z","role":"meta","title":"Custom DB pool audit","cwd":"https://[REDACTED]@git.example.com/repo"}""", claudeLines[0]);
+
+        // Later title_change updates meta.title without advancing the session's ended timestamp.
+        File.AppendAllText(ompPath, """{"type":"title_change","timestamp":"2026-11-01T12:00:00Z","title":"Final header polish"}""" + "\n");
+        File.SetLastWriteTimeUtc(ompPath, _clock.GetUtcNow().UtcDateTime.AddMinutes(-6));
+        Assert.Equal(new TranscriptScan(0, 1, 0, 0), await ScanAsync(sources: Omp));
+
+        var updatedHeadTail = TranscriptFiles.ReadHeadTail(Path.Combine(Raw, "workstation/omp/2026-10/titled.jsonl"));
+        Assert.NotNull(updatedHeadTail);
+        Assert.Equal("Final header polish", updatedHeadTail!.Title);
+        Assert.Equal(new DateTimeOffset(2026, 10, 30, 9, 5, 0, TimeSpan.Zero), updatedHeadTail.Ended);
     }
 }

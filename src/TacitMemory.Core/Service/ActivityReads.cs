@@ -1,20 +1,20 @@
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using TacitMemory.Core.Documents;
 using TacitMemory.Core.Git;
 using TacitMemory.Core.Injection;
+using TacitMemory.Core.Transcripts;
 using TacitMemory.Core.Writing;
 
 namespace TacitMemory.Core.Service;
 
 internal sealed record DayCount(DateOnly Date, int Sessions);
 
-internal sealed record ClientLatest(string Client, string Machine, DateTimeOffset Started);
+internal sealed record ClientLatest(string Client, string Machine, DateTimeOffset Ended);
 
 internal sealed record ActivityDays(DateOnly From, DateOnly To, IReadOnlyList<DayCount> Days, IReadOnlyList<ClientLatest> Clients);
 
-internal sealed record DaySession(string Id, string Machine, string Client, DateTimeOffset Started, string First);
+internal sealed record DaySession(string Id, string Machine, string Client, DateTimeOffset Started, DateTimeOffset Ended, string Title);
 
 /// <summary>
 /// A service write of the day: <see cref="Kind"/> is the write's op name, <see cref="Target"/> the page slug or
@@ -32,18 +32,17 @@ internal sealed record ActivityDay(
     IReadOnlyList<DayCandidate> EarlierCandidates);
 
 /// <summary>
-/// What happened on a day, in a given time zone: the sessions that started (from raw/), the service writes to memory/
-/// (commits that carry a Tacit-Op trailer: not hand edits, not syncs), and the candidates still waiting that were added
-/// that day (by the commit that added each line). Read from the files and git, never from session text beyond each
-/// session's first user turn.
+/// What happened on a day, in a given time zone: the sessions active on that day by their last message time (from raw/),
+/// the service writes to memory/ (commits that carry a Tacit-Op trailer: not hand edits, not syncs), and the candidates
+/// still waiting that were added that day (by the commit that added each line).
 /// </summary>
 internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvider time)
 {
     /// <summary>The most days one request for counts covers: eighteen weeks.</summary>
     public const int MaxDays = 18 * 7;
 
-    /// <summary>A first user turn is cut to this length, as tool summaries are in raw/.</summary>
-    public const int FirstLength = 160;
+    /// <summary>A display title or excerpt is cut to this length, as tool summaries are in raw/.</summary>
+    public const int FirstLength = TranscriptFiles.TitleLength;
 
     // The writes the day lists, by the subject the write commits with; corroborations, candidates and reviews are not
     // something the agent wrote down.
@@ -58,7 +57,7 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
         ("persona: add rule", WriteOp.RuleAdd),
     ];
 
-    /// <summary>How many sessions started on each day from <paramref name="from"/> to <paramref name="to"/>; days without any are left out.</summary>
+    /// <summary>How many sessions were last active on each day from <paramref name="from"/> to <paramref name="to"/>; days without any are left out.</summary>
     public ActivityDays Days(DateOnly from, DateOnly to, TimeZoneInfo zone)
     {
         if (to < from || to.DayNumber - from.DayNumber + 1 > MaxDays)
@@ -66,7 +65,7 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
         var start = Midnight(from, zone);
         var end = Midnight(to.AddDays(1), zone);
         var days = Sessions(start, end)
-            .GroupBy(session => LocalDate(session.Started, zone))
+            .GroupBy(session => LocalDate(session.Ended, zone))
             .Select(group => new DayCount(group.Key, group.Count()))
             .OrderBy(day => day.Date)
             .ToList();
@@ -77,7 +76,7 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
     {
         var start = Midnight(date, zone);
         var end = Midnight(date.AddDays(1), zone);
-        var sessions = Sessions(start, end).OrderBy(session => session.Started).ToList();
+        var sessions = Sessions(start, end).OrderBy(session => session.Ended).ToList();
         var writes = await WritesAsync(start, end, cancellationToken);
         var allCandidates = await CandidatesAsync(cancellationToken);
         var candidates = allCandidates.Where(candidate => candidate.Added >= start && candidate.Added < end).ToList();
@@ -99,14 +98,13 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
 
     private static DateOnly LocalDate(DateTimeOffset at, TimeZoneInfo zone) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, zone).DateTime);
 
-    // A session's month folder is the month its first line was written, in UTC.
+    // A session's month folder is the month its first line was written (UTC), so a resumed session can live in an earlier
+    // month folder while ending in [start, end). Only folders after end's UTC month can be skipped.
     private IEnumerable<DaySession> Sessions(DateTimeOffset start, DateTimeOffset end)
     {
         if (!Directory.Exists(rawPath))
             yield break;
-        var months = new List<string>();
-        for (var month = new DateOnly(start.UtcDateTime.Year, start.UtcDateTime.Month, 1); month.ToDateTime(TimeOnly.MinValue) < end.UtcDateTime; month = month.AddMonths(1))
-            months.Add(month.ToString("yyyy-MM", CultureInfo.InvariantCulture));
+        var endMonth = end.UtcDateTime.ToString("yyyy-MM", CultureInfo.InvariantCulture);
         foreach (var machineFolder in Directory.EnumerateDirectories(rawPath))
         {
             var machine = Path.GetFileName(machineFolder);
@@ -115,24 +113,26 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
             foreach (var clientFolder in Directory.EnumerateDirectories(machineFolder))
             {
                 var client = Path.GetFileName(clientFolder);
-                foreach (var month in months)
+                foreach (var monthFolder in Directory.EnumerateDirectories(clientFolder))
                 {
-                    var folder = Path.Combine(clientFolder, month);
-                    if (!Directory.Exists(folder))
+                    var month = Path.GetFileName(monthFolder);
+                    if (!DateOnly.TryParseExact(month, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+                        || string.CompareOrdinal(month, endMonth) > 0)
                         continue;
-                    foreach (var file in Directory.EnumerateFiles(folder, "*.jsonl"))
+                    foreach (var file in Directory.EnumerateFiles(monthFolder, "*.jsonl"))
                     {
-                        if (Opening(file) is not { } opening || opening.Started < start || opening.Started >= end)
+                        if (TranscriptFiles.ReadHeadTail(file) is not { } info || info.Ended < start || info.Ended >= end)
                             continue;
                         var id = $"{machine}/{client}/{month}/{Path.GetFileNameWithoutExtension(file)}";
-                        yield return new DaySession(id, machine, client, opening.Started, opening.First);
+                        yield return new DaySession(id, machine, client, info.Started, info.Ended, info.Title);
                     }
                 }
             }
         }
     }
 
-    // The latest session of each client, on any machine: read from the newest month folder each machine has for it.
+    // The latest active session of each client, on any machine, scanning all month folders via O(1) head/tail reads so
+    // cross-month resumed sessions are never missed.
     private IReadOnlyList<ClientLatest> Latest()
     {
         if (!Directory.Exists(rawPath))
@@ -143,100 +143,23 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
             foreach (var clientFolder in Directory.EnumerateDirectories(machineFolder))
             {
                 var client = Path.GetFileName(clientFolder);
-                var newest = Directory.EnumerateDirectories(clientFolder).Select(Path.GetFileName).OfType<string>()
-                    .Where(name => DateOnly.TryParseExact(name, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
-                    .Order(StringComparer.Ordinal).LastOrDefault();
-                if (newest is null)
-                    continue;
-                foreach (var file in Directory.EnumerateFiles(Path.Combine(clientFolder, newest), "*.jsonl"))
+                foreach (var monthFolder in Directory.EnumerateDirectories(clientFolder))
                 {
-                    if (Opening(file) is { } opening && (!latest.TryGetValue(client, out var seen) || opening.Started > seen.Started))
-                        latest[client] = new ClientLatest(client, Path.GetFileName(machineFolder), opening.Started);
+                    var month = Path.GetFileName(monthFolder);
+                    if (!DateOnly.TryParseExact(month, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                        continue;
+                    foreach (var file in Directory.EnumerateFiles(monthFolder, "*.jsonl"))
+                    {
+                        if (TranscriptFiles.ReadHeadTail(file) is { } info && (!latest.TryGetValue(client, out var seen) || info.Ended > seen.Ended))
+                            latest[client] = new ClientLatest(client, Path.GetFileName(machineFolder), info.Ended);
+                    }
                 }
             }
         }
         return latest.Values.OrderBy(item => item.Client, StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>
-    /// When a session started (its first readable line) and its first user turn, cut to <see cref="FirstLength"/>; reads
-    /// only up to that turn. Null for a session without a user turn, or one that cannot be read.
-    /// </summary>
-    internal static (DateTimeOffset Started, string First)? Opening(string path)
-    {
-        try
-        {
-            using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-            DateTimeOffset? started = null;
-            while (reader.ReadLine() is { } line)
-            {
-                if (line.Length == 0)
-                    continue;
-                using var document = Parsed(line);
-                if (document is null)
-                    continue;
-                var root = document.RootElement;
-                if (started is null)
-                {
-                    if (!root.TryGetProperty("ts", out var ts) || ts.ValueKind != JsonValueKind.String
-                        || !DateTimeOffset.TryParse(StringOf(ts), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at))
-                        return null;
-                    started = at;
-                }
-                if (root.TryGetProperty("role", out var role) && role.ValueEquals("user")
-                    && root.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String
-                    && StringOf(text) is { } words)
-                    return (started.Value, Cut(words));
-            }
-            return null;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    // A string with half an emoji, left by a client cutting text, cannot be read; it counts as missing, not the session.
-    internal static string? StringOf(JsonElement value)
-    {
-        try
-        {
-            return value.GetString();
-        }
-        catch (InvalidOperationException)
-        {
-            return null;
-        }
-    }
-
-    // A line that is not a JSON object is passed over, as a reader of the transcript would.
-    private static JsonDocument? Parsed(string line)
-    {
-        try
-        {
-            var document = JsonDocument.Parse(line);
-            if (document.RootElement.ValueKind == JsonValueKind.Object)
-                return document;
-            document.Dispose();
-            return null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static string Cut(string text)
-    {
-        var line = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        if (line.Length <= FirstLength)
-            return line;
-        var length = FirstLength - 1;
-        // Never split a surrogate pair, which would leave half an emoji.
-        if (char.IsHighSurrogate(line[length - 1]))
-            length--;
-        return line[..length] + "…";
-    }
+    private static string Cut(string text) => TranscriptFiles.Cut(text);
 
     private static readonly HashSet<string> FrontMatterKeys = new(StringComparer.Ordinal)
     {

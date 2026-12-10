@@ -390,7 +390,7 @@ test("a timer switched off saves as 0, and switched back on runs as often as bef
   await userEvent.click(screen.getByRole("switch", { name: text.capture.scan }));
   expect(
     (screen.getByRole("textbox", { name: text.capture.minutesOf(text.capture.scan) }) as HTMLInputElement).value,
-  ).toBe("60");
+  ).toBe("15");
 });
 
 test("the log shows only warnings and errors, newest first by day, and counts today's on its tab", async () => {

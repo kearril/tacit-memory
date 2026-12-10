@@ -93,7 +93,7 @@ public sealed class ActivityReadsTests : IDisposable
 
         var day = await Reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None);
 
-        Assert.Equal(["Still counted."], day.Sessions.Select(session => session.First));
+        Assert.Equal(["Still counted."], day.Sessions.Select(session => session.Title));
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class ActivityReadsTests : IDisposable
 
         var day = await Reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None);
 
-        Assert.Equal(["try again"], day.Sessions.Select(session => session.First));
+        Assert.Equal(["try again"], day.Sessions.Select(session => session.Title));
     }
 
     [Fact]
@@ -180,9 +180,9 @@ public sealed class ActivityReadsTests : IDisposable
         var day = await Reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None);
 
         var session = Assert.Single(day.Sessions);
-        Assert.Equal(("workstation", "claude", Utc(11, 2, 8)), (session.Machine, session.Client, session.Started.ToUniversalTime()));
-        Assert.StartsWith("Fix the flaky test xxx", session.First, StringComparison.Ordinal);
-        Assert.Equal(ActivityReads.FirstLength, session.First.Length);
+        Assert.Equal(("workstation", "claude", Utc(11, 2, 8), Utc(11, 2, 8, 2)), (session.Machine, session.Client, session.Started.ToUniversalTime(), session.Ended.ToUniversalTime()));
+        Assert.StartsWith("Fix the flaky test xxx", session.Title, StringComparison.Ordinal);
+        Assert.Equal(ActivityReads.FirstLength, session.Title.Length);
         Assert.Equal([new DayCount(new DateOnly(2026, 11, 2), 1)], Reads.Days(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 2), TimeZoneInfo.Utc).Days);
     }
 
@@ -191,9 +191,9 @@ public sealed class ActivityReadsTests : IDisposable
     {
         Session("workstation", "claude", Utc(11, 2, 10), new string('a', ActivityReads.FirstLength - 2) + "\ud83d\ude00 and more");
 
-        var first = (await Reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None)).Sessions.Single().First;
+        var title = (await Reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None)).Sessions.Single().Title;
 
-        Assert.Equal(new string('a', ActivityReads.FirstLength - 2) + "…", first);
+        Assert.Equal(new string('a', ActivityReads.FirstLength - 2) + "…", title);
     }
 
     [Fact]
@@ -219,7 +219,7 @@ public sealed class ActivityReadsTests : IDisposable
 
         Assert.Equal(
             [("claude", "dev-box", Utc(11, 1, 8)), ("omp", "workstation", Utc(11, 2, 7))],
-            clients.Select(client => (client.Client, client.Machine, client.Started.ToUniversalTime())));
+            clients.Select(client => (client.Client, client.Machine, client.Ended.ToUniversalTime())));
     }
 
     [Fact]
@@ -293,5 +293,46 @@ public sealed class ActivityReadsTests : IDisposable
                 (WriteOp.WorkstreamLog, new string('a', ActivityReads.FirstLength - 2) + "…"),
             ],
             day.Writes.Select(write => (write.Kind, write.Excerpt)));
+    }
+
+    [Fact]
+    public async Task Cross_month_large_resumed_session_groups_by_ended_time_and_surfaces_meta_title()
+    {
+        var started = Utc(10, 29, 9);
+        var ended = Utc(11, 5, 14, 30);
+        var lines = new List<string>
+        {
+            $$$"""{"ts":"{{{started:O}}}","role":"meta","title":"Migrate storage engine","cwd":"~/projects/my-app"}""",
+            $$$"""{"ts":"{{{started:O}}}","role":"user","text":"Start planning the migration."}""",
+        };
+        // Exceed the 8 KB small-file shortcut so the O(1) tail seek path is exercised.
+        var pad = new string('p', 400);
+        for (var i = 0; i < 30; i++)
+            lines.Add($$$"""{"ts":"{{{started.AddMinutes(i + 1):O}}}","role":"assistant","text":"Step {{{i}}}: {{{pad}}}"}""");
+        lines.Add($$$"""{"ts":"{{{ended:O}}}","role":"assistant","text":"Finished in November."}""");
+
+        SessionLines("workstation", "omp", started, [.. lines]);
+        Session("workstation", "claude", Utc(11, 4, 8), "Earlier November chat.");
+        var noTimePath = Path.Combine(Raw, "workstation", "claude", "2026-11", "no-time.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(noTimePath)!);
+        File.WriteAllText(noTimePath, """{"role":"user","text":"Missing timestamp"}""" + "\n");
+
+        var novDay = await Reads.DayAsync(new DateOnly(2026, 11, 5), TimeZoneInfo.Utc, CancellationToken.None);
+        var octDay = await Reads.DayAsync(new DateOnly(2026, 10, 29), TimeZoneInfo.Utc, CancellationToken.None);
+        var summary = Reads.Days(new DateOnly(2026, 10, 25), new DateOnly(2026, 11, 6), TimeZoneInfo.Utc);
+
+        Assert.Empty(octDay.Sessions);
+        var active = Assert.Single(novDay.Sessions);
+        Assert.Equal(("Migrate storage engine", started, ended), (active.Title, active.Started.ToUniversalTime(), active.Ended.ToUniversalTime()));
+        Assert.Contains(summary.Days, d => d == new DayCount(new DateOnly(2026, 11, 5), 1));
+        Assert.Contains(summary.Clients, c => c.Client == "omp" && c.Ended.ToUniversalTime() == ended);
+
+        var memReads = new MemoryReads(Memory, Raw, "workstation", ["omp", "claude"]);
+        var novRaw = memReads.RawSessions(null, null, "2026-11");
+        Assert.Equal(3, novRaw.Count);
+        Assert.Equal("Migrate storage engine", novRaw[0].Title);
+        Assert.Equal("Earlier November chat.", novRaw[1].Title);
+        Assert.Null(novRaw[2].Ended);
+        Assert.Equal(["Migrate storage engine"], memReads.RawSessions(null, null, "2026-11", limit: 1).Select(item => item.Title));
     }
 }

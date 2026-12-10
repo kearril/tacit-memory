@@ -266,11 +266,11 @@ function SessionRow({ session }: { readonly session: MachineChats["sessions"][nu
         className="group flex items-baseline gap-x-3 rounded-lg px-2 py-1 text-[14.5px] text-ink no-underline transition-colors hover:bg-sheet/75 motion-reduce:transition-none"
       >
         <span className="w-10.5 flex-none text-[13px] text-ink-muted tabular-nums">
-          {text.clock(new Date(session.started))}
+          {text.clock(new Date(session.ended))}
         </span>
         <span className="w-24 flex-none truncate text-[13.5px] text-ink-soft">{clientName(session.client)}</span>
         <span className="line-clamp-1 min-w-0 flex-1 [overflow-wrap:anywhere] decoration-pencil underline-offset-4 group-hover:underline">
-          {session.first}
+          {session.title}
         </span>
       </Link>
     </li>

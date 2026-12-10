@@ -232,4 +232,46 @@ public sealed class CliTests : IAsyncLifetime
         Assert.StartsWith("memory (", sync.Stdout, StringComparison.Ordinal);
         Assert.Contains(": local", sync.Stdout, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task Raw_scan_force_and_raw_list_limit_show_ended_time_and_title()
+    {
+        var sessionsDir = Path.Combine(_cli.Home.TacitHome, "sessions-omp");
+        Directory.CreateDirectory(sessionsDir);
+        var configPath = Path.Combine(_cli.Home.TacitHome, "config.yaml");
+        var yaml = File.ReadAllText(configPath).Replace(
+            "  - name: claude\n    contextFile: ~/CLAUDE.md",
+            $"  - name: claude\n    contextFile: ~/CLAUDE.md\n  - name: omp\n    contextFile: ~/OMP.md\n    sessionsDir: '{sessionsDir}'\n    format: omp",
+            StringComparison.Ordinal);
+        File.WriteAllText(configPath, yaml);
+
+        await _cli.StartServiceAsync();
+
+        var fresh = Path.Combine(sessionsDir, "recent.jsonl");
+        File.WriteAllText(fresh, """
+            {"type":"session","cwd":"/tmp/my-app","timestamp":"2026-12-01T09:00:00Z"}
+            {"type":"title_change","title":"Fresh active session"}
+            {"type":"message","timestamp":"2026-12-01T09:00:00Z","message":{"role":"user","content":"Check whether the forced scan captures active chats."}}
+            {"type":"message","timestamp":"2026-12-01T09:05:00Z","message":{"role":"assistant","content":"Forced scan captured it right away."}}
+            """ + "\n");
+        File.SetLastWriteTimeUtc(fresh, _cli.Home.Clock.GetUtcNow().UtcDateTime.AddMinutes(-1));
+
+        var normalScan = await _cli.RunAsync("raw", "scan");
+        Assert.Equal(0, normalScan.ExitCode);
+        Assert.Contains("1 sessions still active", normalScan.Stdout, StringComparison.Ordinal);
+
+        var forcedScan = await _cli.RunAsync("raw", "scan", "--force");
+        Assert.Equal(0, forcedScan.ExitCode);
+        Assert.Contains("Added 1", forcedScan.Stdout, StringComparison.Ordinal);
+
+        var listed = await _cli.RunAsync("raw", "list", "--limit", "1");
+        Assert.Equal(0, listed.ExitCode);
+        Assert.Contains("2026-12-01T09:05:00.000Z", listed.Stdout, StringComparison.Ordinal);
+        Assert.Contains("Fresh active session", listed.Stdout, StringComparison.Ordinal);
+
+        var scanHelp = await _cli.RunAsync("raw", "scan", "--help");
+        Assert.Contains("--force", scanHelp.Stdout, StringComparison.Ordinal);
+        var guide = await _cli.RunAsync("guide");
+        Assert.Contains("--force", guide.Stdout, StringComparison.Ordinal);
+    }
 }

@@ -26,10 +26,10 @@ memory:
   path: ~/.tacit/memory
 raw:
   path: ~/.tacit/raw
-  scanMinutes: 60
+  scanMinutes: 15
   idleMinutes: 5
 sync:
-  pullMinutes: 30
+  pullMinutes: 5
 clients:
   - name: claude
     contextFile: ~/.claude/CLAUDE.md
@@ -69,9 +69,9 @@ retrieval:
 
 - `memory.path`：长期记忆仓库路径，默认 `TACIT_HOME/memory`（支持 `~` 展开）。
 - `raw.path`：原始对话仓库路径，默认 `TACIT_HOME/raw`（支持 `~` 展开）。
-- `raw.scanMinutes`：定时采集原始对话间隔分钟数，默认 `60`（范围 `0–1440`，`0` 关闭定时采集）。
+- `raw.scanMinutes`：定时采集原始对话间隔分钟数，默认 `15`（范围 `0–1440`，`0` 关闭定时采集）。
 - `raw.idleMinutes`：活跃会话静默窗口分钟数，默认 `5`（范围 `1–1440`）；距离最后修改不足该时间的会话留待下次扫描。
-- `sync.pullMinutes`：双仓库共用的定时拉取间隔分钟数，默认 `30`（范围 `0–1440`，`0` 关闭定时拉取）。
+- `sync.pullMinutes`：双仓库共用的定时拉取间隔分钟数，默认 `5`（范围 `0–1440`，`0` 关闭定时拉取）。
 
 > 仓库远端的唯一来源是各自仓库的 Git `origin`（可通过 `tacit init --memory-remote/--raw-remote` 或原生 `git remote` 设置），`config.yaml` 不提供 `remote` 配置项。无 `origin` 的仓库仅做本地提交，不报错。
 

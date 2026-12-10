@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
+using TacitMemory.Core.Transcripts.Formats;
 
 namespace TacitMemory.Core.Transcripts;
 
@@ -15,8 +16,8 @@ internal sealed record TranscriptEntry(string Ts, string Role, string Text);
 internal sealed record SessionFile(string Key, string Path, string Session);
 
 /// <summary>
-/// Reads the session files of Claude Code, omp and Antigravity into normalized entries. Thinking, tool output and images
-/// are never read. A broken line or an unknown record type is skipped with a warning; the rest of the file still counts.
+/// Registry and shared reader for client transcript formats. Each client format lives in its own
+/// <see cref="ITranscriptFormat"/> implementation; thinking, tool output and images are never read.
 /// </summary>
 internal static partial class SessionFormats
 {
@@ -25,49 +26,45 @@ internal static partial class SessionFormats
     public const string Antigravity = "antigravity";
 
     private const int SummaryLength = 160;
+    private const int MaxShortPathSuffix = 60;
+    private const int ZeroExtractWarningLines = 10;
+
+    private static readonly ITranscriptFormat[] Registered =
+    [
+        new ClaudeFormat(),
+        new OmpFormat(),
+        new AntigravityFormat(),
+    ];
+
+    private static readonly Dictionary<string, ITranscriptFormat> ByName =
+        Registered.ToDictionary(format => format.Name, StringComparer.Ordinal);
+
+    public static IReadOnlyList<string> Names { get; } = Registered.Select(format => format.Name).ToList();
+
+    public static bool IsKnown(string format) => ByName.ContainsKey(format);
+
+    public static ITranscriptFormat Get(string format) =>
+        ByName.TryGetValue(format, out var found)
+            ? found
+            : throw new ArgumentOutOfRangeException(nameof(format), format, $"Unknown transcript format \"{format}\".");
 
     public static IEnumerable<SessionFile> Discover(string format, string sessionsDir)
     {
         if (!Directory.Exists(sessionsDir))
-            yield break;
-
-        if (format == Antigravity)
-        {
-            foreach (var conversation in Directory.EnumerateDirectories(sessionsDir))
-            {
-                var logs = Path.Combine(conversation, ".system_generated", "logs");
-                // transcript.jsonl cuts long fields short; transcript_full.jsonl, when the client writes it, does not.
-                var full = Path.Combine(logs, "transcript_full.jsonl");
-                var path = File.Exists(full) ? full : Path.Combine(logs, "transcript.jsonl");
-                if (File.Exists(path))
-                    yield return new SessionFile(conversation, path, Path.GetFileName(conversation));
-            }
-
-            yield break;
-        }
-
-        foreach (var path in Directory.EnumerateFiles(sessionsDir, "*.jsonl", SearchOption.AllDirectories))
-        {
-            if (!IsSubagentLog(format, sessionsDir, path))
-                yield return new SessionFile(path, path, Path.GetFileNameWithoutExtension(path));
-        }
+            return [];
+        return Get(format).Discover(sessionsDir);
     }
 
-    // Claude Code keeps subagent logs under <session>/subagents/; omp keeps them in a folder named after the session file.
-    private static bool IsSubagentLog(string format, string sessionsDir, string path)
+    public static ParsedTranscript Read(string format, IEnumerable<string> lines, string fallbackTs, ILogger logger, string source)
     {
-        var parent = Path.GetDirectoryName(path)!;
-        return format == Claude
-            ? Path.GetRelativePath(sessionsDir, parent).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Contains("subagents")
-            : File.Exists(parent + ".jsonl");
-    }
-
-    public static List<TranscriptEntry> Read(string format, IEnumerable<string> lines, string fallbackTs, ILogger logger, string source)
-    {
-        var entries = new List<TranscriptEntry>();
+        var reader = Get(format);
+        var builder = new TranscriptBuilder();
         var warned = new HashSet<string>(StringComparer.Ordinal);
+        var ignoredUnknowns = new HashSet<string>(StringComparer.Ordinal);
+        var validJsonLines = 0;
         var lastTs = fallbackTs;
         var number = 0;
+
         foreach (var line in lines)
         {
             number++;
@@ -83,18 +80,14 @@ internal static partial class SessionFormats
                     continue;
                 }
 
-                var ts = Ts(record, format) ?? lastTs;
+                validJsonLines++;
+                var ts = reader.Timestamp(record) ?? lastTs;
                 lastTs = ts;
-                var read = new List<TranscriptEntry>();
-                var unknown = format switch
-                {
-                    Claude => ReadClaude(record, ts, read),
-                    Omp => ReadOmp(record, ts, read),
-                    _ => ReadAntigravity(record, ts, read),
-                };
-                entries.AddRange(read);
-                if (unknown is not null && warned.Add(unknown))
-                    logger.LogWarning("Skipped records of unknown type {Type} in {Source}, first at line {Line}.", unknown, source, number);
+                var outcome = reader.ReadRecord(record, ts, builder);
+                if (outcome.Outcome == RecordOutcome.SuspiciousUnknown && outcome.UnknownType is { } suspicious && warned.Add(suspicious))
+                    logger.LogWarning("Skipped records of unknown type {Type} in {Source}, first at line {Line}.", suspicious, source, number);
+                else if (outcome.Outcome == RecordOutcome.Ignored && outcome.UnknownType is { Length: > 0 } ignored && ignoredUnknowns.Add(ignored))
+                    logger.LogDebug("Ignored non-conversation record type {Type} in {Source}, first at line {Line}.", ignored, source, number);
             }
             catch (Exception exception) when (exception is JsonException or InvalidOperationException)
             {
@@ -103,133 +96,27 @@ internal static partial class SessionFormats
             }
         }
 
-        return entries;
+        // Guarded zero-extraction sentinel: catch wholesale upstream format renames without warning on empty client headers.
+        if (validJsonLines >= ZeroExtractWarningLines
+            && !builder.HitLegalFilter
+            && ignoredUnknowns.Count > 0
+            && warned.Count == 0
+            && !builder.Entries.Any(entry => entry.Role is "user" or "assistant"))
+        {
+            logger.LogWarning("Extracted no conversation turns from {Source} ({Lines} JSON records; ignored types: {Types}).",
+                source, validJsonLines, string.Join(", ", ignoredUnknowns.Order(StringComparer.Ordinal)));
+        }
+
+        return new ParsedTranscript(builder.Entries, builder.Meta);
     }
 
     public static string Iso(DateTimeOffset time) =>
         time.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
-    private static string? Ts(JsonElement record, string format) =>
-        String(record, format == Antigravity ? "created_at" : "timestamp") is { } text && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, out var time)
-            ? Iso(time)
-            : null;
-
-    private static readonly HashSet<string> ClaudeSkipped =
+    private static readonly string[] PathKeys =
     [
-        "summary", "system", "file-history-snapshot", "file-history-delta", "attachment", "progress", "queue-operation",
-        "custom-title", "agent-name", "tag", "last-prompt", "ai-title", "mode", "permission-mode", "session-owner",
-        "relocated", "derived-from", "cost-state", "data-flow-records", "artifact-autoreact-ledger",
-        "api-request", "api-request-blob", "api-request-route", "api-request-shape", "atis-latch", "pr-link", "tools-used",
+        "file_path", "filepath", "path", "absolutepath", "targetfile", "notebook_path",
     ];
-
-    // Returns the record type when it is unknown, so the caller can warn once per type.
-    private static string? ReadClaude(JsonElement record, string ts, List<TranscriptEntry> entries)
-    {
-        var type = String(record, "type") ?? "";
-        if (type is not ("user" or "assistant"))
-            return ClaudeSkipped.Contains(type) ? null : type;
-        // Sidechains are subagent turns; meta, compaction summaries and API errors are not what anyone said.
-        if (Bool(record, "isSidechain") || Bool(record, "isMeta") || Bool(record, "isCompactSummary") || Bool(record, "isApiErrorMessage")
-            || Property(record, "message") is not { } message || Property(message, "content") is not { } content)
-            return null;
-
-        if (content.ValueKind == JsonValueKind.String)
-        {
-            Add(entries, ts, type, type == "user" ? WithoutCommandOutput(content.GetString()) : content.GetString());
-            return null;
-        }
-
-        foreach (var block in Array(content))
-        {
-            switch (String(block, "type"))
-            {
-                case "text":
-                    Add(entries, ts, type, type == "user" ? WithoutCommandOutput(String(block, "text")) : String(block, "text"));
-                    break;
-                case "tool_use" when type == "assistant":
-                    entries.Add(new TranscriptEntry(ts, "tool", ToolSummary(String(block, "name"), Property(block, "input"))));
-                    break;
-            }
-        }
-
-        return null;
-    }
-
-    // Output of "!" shell commands and local slash commands reaches the log as user text, and a slash command itself as
-    // tags around its name and arguments: kept as the user typed it, "/name args".
-    private static string? WithoutCommandOutput(string? text) =>
-        text is null ? null : SlashCommandTag().Replace(CommandOutputTag().Replace(text, ""), match => (match.Groups[1].Value + " " + match.Groups[2].Value).Trim());
-
-    private static readonly HashSet<string> OmpSkipped =
-    [
-        "session", "title", "title_change", "model_change", "model_usage", "thinking_level_change", "compaction",
-        "branch_summary", "custom", "custom_message", "label", "session_exit", "session_info", "credential_pin",
-        "ttsr_injection",
-    ];
-
-    private static string? ReadOmp(JsonElement record, string ts, List<TranscriptEntry> entries)
-    {
-        var type = String(record, "type") ?? "";
-        if (type != "message")
-            return OmpSkipped.Contains(type) ? null : type;
-        if (Property(record, "message") is not { } message || Property(message, "content") is not { } content)
-            return null;
-        var role = String(message, "role");
-        if (role is not ("user" or "assistant"))
-            return null;
-
-        if (content.ValueKind == JsonValueKind.String)
-        {
-            Add(entries, ts, role, content.GetString());
-            return null;
-        }
-
-        foreach (var block in Array(content))
-        {
-            switch (String(block, "type"))
-            {
-                case "text":
-                    Add(entries, ts, role, String(block, "text"));
-                    break;
-                case "toolCall" when role == "assistant":
-                    entries.Add(new TranscriptEntry(ts, "tool", ToolSummary(String(block, "name"), Property(block, "arguments"))));
-                    break;
-            }
-        }
-
-        return null;
-    }
-
-    // Tool results are steps of their own (RUN_COMMAND, VIEW_FILE, ...) whose types grow with the client; they come from
-    // SYSTEM, except GENERIC tool output steps which carry source MODEL. Only unknown user or model steps warrant a warning.
-    private static string? ReadAntigravity(JsonElement record, string ts, List<TranscriptEntry> entries)
-    {
-        var type = String(record, "type") ?? "";
-        switch (type)
-        {
-            case "USER_INPUT":
-                Add(entries, ts, "user", UserRequest(String(record, "content")));
-                return null;
-            case "PLANNER_RESPONSE":
-                Add(entries, ts, "assistant", String(record, "content"));
-                foreach (var call in Array(Property(record, "tool_calls")))
-                    entries.Add(new TranscriptEntry(ts, "tool", ToolSummary(String(call, "name"), Property(call, "args"))));
-                return null;
-            case "GENERIC":
-                return null;
-            default:
-                return String(record, "source") == "SYSTEM" ? null : type;
-        }
-    }
-
-    // The prompt sits in <USER_REQUEST>; metadata and settings blocks around it are not the user's words.
-    private static string? UserRequest(string? content)
-    {
-        if (content is null)
-            return null;
-        var request = UserRequestTag().Match(content);
-        return request.Success ? request.Groups[1].Value : MetadataTag().Replace(content, "");
-    }
 
     private static readonly string[] SummaryKeys =
     [
@@ -237,27 +124,90 @@ internal static partial class SessionFormats
         "pattern", "query", "url", "toolname", "title", "description", "prompt",
     ];
 
-    /// <summary>"name: argument" on one line, where the argument is the command, path or query the call is about.</summary>
-    public static string ToolSummary(string? name, JsonElement? input)
+    /// <summary>
+    /// "name: summary" on one line, preferring a client-provided intent or description (with short file path when helpful)
+    /// and falling back to the primary argument.
+    /// </summary>
+    public static string ToolSummary(string? name, JsonElement? input, string? intent = null)
     {
         var head = string.IsNullOrWhiteSpace(name) ? "tool" : name.Trim();
+        var cleanIntent = string.IsNullOrWhiteSpace(intent) ? "" : Whitespace().Replace(intent, " ").Trim();
+        if (cleanIntent.Length > 0)
+        {
+            var shortPath = ShortPath(PathArgument(input), cleanIntent);
+            return shortPath is null ? $"{head}: {cleanIntent}" : $"{head}: {cleanIntent} ({shortPath})";
+        }
+
         var line = Whitespace().Replace(Argument(input) ?? "", " ").Trim();
         return line.Length == 0 ? head : head + ": " + line;
     }
 
-    /// <summary>Cuts a tool summary to its short form; run after redaction, so a cut never leaves a key fragment unmasked.</summary>
-    public static string Shorten(string summary) => summary.Length <= SummaryLength ? summary : summary[..SummaryLength] + "…";
+    /// <summary>
+    /// Cuts a tool summary to its short form; run after redaction so a cut never leaves a key fragment unmasked, while
+    /// preserving a trailing short-path suffix when present.
+    /// </summary>
+    public static string Shorten(string summary)
+    {
+        if (summary.Length <= SummaryLength)
+            return summary;
+        if (summary.EndsWith(')'))
+        {
+            var open = summary.LastIndexOf(" (", StringComparison.Ordinal);
+            if (open > 0)
+            {
+                var suffix = summary[open..];
+                if (suffix.Length <= MaxShortPathSuffix && SummaryLength - suffix.Length >= 16)
+                {
+                    var keep = SummaryLength - suffix.Length;
+                    if (char.IsHighSurrogate(summary[keep - 1]))
+                        keep--;
+                    return summary[..keep].TrimEnd() + "…" + suffix;
+                }
+            }
+        }
+
+        var cut = SummaryLength;
+        if (char.IsHighSurrogate(summary[cut - 1]))
+            cut--;
+        return summary[..cut] + "…";
+    }
+
+    private static string? PathArgument(JsonElement? input)
+    {
+        var fields = UnwrappedObject(input);
+        if (fields is null)
+            return null;
+        var strings = StringFields(fields.Value);
+        foreach (var key in PathKeys)
+            foreach (var (fieldName, fieldValue) in strings)
+                if (string.Equals(fieldName, key, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(fieldValue))
+                    return fieldValue;
+        return null;
+    }
+
+    private static string? ShortPath(string? path, string intent)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return null;
+        var segments = path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(segment => segment.Trim())
+            .Where(segment => segment.Length > 0 && !segment.EndsWith(':'))
+            .ToArray();
+        if (segments.Length == 0)
+            return null;
+        var fileName = segments[^1];
+        if (intent.Contains(fileName, StringComparison.OrdinalIgnoreCase))
+            return null;
+        return segments.Length >= 2 ? $"{segments[^2]}/{fileName}" : fileName;
+    }
 
     private static string? Argument(JsonElement? input)
     {
         if (input is { ValueKind: JsonValueKind.String } text && text.GetString() is { } value)
-            return ParsedObject(value) is { } parsed ? Argument(parsed) : value;
+            return TranscriptJson.ParsedObject(value) is { } parsed ? Argument(parsed) : value;
         if (input is not { ValueKind: JsonValueKind.Object } fields)
             return null;
-        var strings = fields.EnumerateObject()
-            .Where(field => field.Value.ValueKind == JsonValueKind.String)
-            .Select(field => (field.Name, Value: field.Value.GetString()!))
-            .ToList();
+        var strings = StringFields(fields);
         foreach (var key in SummaryKeys)
             foreach (var (fieldName, fieldValue) in strings)
                 if (string.Equals(fieldName, key, StringComparison.OrdinalIgnoreCase))
@@ -266,50 +216,20 @@ internal static partial class SessionFormats
         return strings.Select(field => field.Value).FirstOrDefault(field => !field.Contains('\n'));
     }
 
-    // Antigravity may pass a call's arguments as a JSON string.
-    private static JsonElement? ParsedObject(string text)
+    private static JsonElement? UnwrappedObject(JsonElement? input)
     {
-        if (!text.TrimStart().StartsWith('{'))
-            return null;
-        try
-        {
-            using var document = JsonDocument.Parse(text);
-            return document.RootElement.Clone();
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
+        if (input is { ValueKind: JsonValueKind.Object } obj)
+            return obj;
+        if (input is { ValueKind: JsonValueKind.String } text && text.GetString() is { } value)
+            return TranscriptJson.ParsedObject(value);
+        return null;
     }
 
-    private static void Add(List<TranscriptEntry> entries, string ts, string role, string? text)
-    {
-        if (!string.IsNullOrWhiteSpace(text))
-            entries.Add(new TranscriptEntry(ts, role, text.Trim()));
-    }
-
-    private static JsonElement? Property(JsonElement element, string name) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) ? value : null;
-
-    private static string? String(JsonElement element, string name) =>
-        Property(element, name) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
-
-    private static bool Bool(JsonElement element, string name) => Property(element, name) is { ValueKind: JsonValueKind.True };
-
-    private static IEnumerable<JsonElement> Array(JsonElement? element) =>
-        element is { ValueKind: JsonValueKind.Array } array ? array.EnumerateArray() : [];
-
-    [GeneratedRegex(@"<(bash-stdout|bash-stderr|local-command-stdout|local-command-stderr)>[\s\S]*?</\1>")]
-    private static partial Regex CommandOutputTag();
-
-    [GeneratedRegex(@"<command-name>([^<]*)</command-name>\s*<command-message>[^<]*</command-message>\s*(?:<command-args>([\s\S]*?)</command-args>)?")]
-    private static partial Regex SlashCommandTag();
-
-    [GeneratedRegex(@"<USER_REQUEST>\s*([\s\S]*?)\s*</USER_REQUEST>")]
-    private static partial Regex UserRequestTag();
-
-    [GeneratedRegex(@"<(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>[\s\S]*?</\1>")]
-    private static partial Regex MetadataTag();
+    private static List<(string Name, string Value)> StringFields(JsonElement fields) =>
+        fields.EnumerateObject()
+            .Where(field => field.Value.ValueKind == JsonValueKind.String)
+            .Select(field => (field.Name, Value: field.Value.GetString()!))
+            .ToList();
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();

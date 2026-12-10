@@ -25,7 +25,8 @@ internal sealed record MemoryQuery(string Query, SearchScope Scope = SearchScope
 /// A returned chunk with what the answer shows about its source: the page facts, the active pages that replace a
 /// deprecated page, the pages it links to, and the decision model's probability when it ranked the chunk.
 /// </summary>
-internal sealed record SearchItem(ChunkHit Chunk, PageSummary? Page, IReadOnlyList<string> ReplacedBy, IReadOnlyList<string> Links, double? Probability)
+internal sealed record SearchItem(
+    ChunkHit Chunk, PageSummary? Page, IReadOnlyList<string> ReplacedBy, IReadOnlyList<string> Links, double? Probability, string? RawTitle = null)
 {
     public string Label => Page is null ? $"[raw {Chunk.Source}]" : Page.Deprecated ? $"[page {Page.Slug} (deprecated)]" : $"[page {Page.Slug}]";
 }
@@ -54,7 +55,8 @@ internal sealed record SearchAnswer(IReadOnlyList<SearchItem> Items, IReadOnlyLi
             else
             {
                 var month = item.Chunk.Source.Split('/')[2];
-                text.Append(CultureInfo.InvariantCulture, $"[raw transcript, {month}] raw:{item.Chunk.Source}#L{item.Chunk.LineFrom}-{item.Chunk.LineTo}\n");
+                var suffix = item.RawTitle is { Length: > 0 } title ? $" — {title}" : "";
+                text.Append(CultureInfo.InvariantCulture, $"[raw transcript, {month}] raw:{item.Chunk.Source}#L{item.Chunk.LineFrom}-{item.Chunk.LineTo}{suffix}\n");
             }
 
             text.Append(item.Chunk.Text.TrimEnd()).Append('\n');
@@ -137,7 +139,9 @@ internal sealed class MemorySearch(SearchIndex index, Embed embed, Decide decide
     private static string Key(int i) => "o" + (i + 1).ToString(CultureInfo.InvariantCulture);
 
     private static string Option(SearchItem item) =>
-        item.Page is { } page ? $"{item.Label} {page.Title}\n{item.Chunk.Text}" : $"{item.Label}\n{item.Chunk.Text}";
+        item.Page is { } page ? $"{item.Label} {page.Title}\n{item.Chunk.Text}"
+        : item.RawTitle is { Length: > 0 } title ? $"{item.Label} {title}\n{item.Chunk.Text}"
+        : $"{item.Label}\n{item.Chunk.Text}";
 
     // Hits come best first; a source keeps its best chunk.
     private static List<ChunkHit> BestPerSource(IReadOnlyList<ChunkHit> hits)
@@ -230,12 +234,13 @@ internal sealed class MemorySearch(SearchIndex index, Embed embed, Decide decide
     private List<SearchItem> Describe(List<ChunkHit> pool)
     {
         var pages = index.Pages(pool.Select(hit => hit.Source).ToList()).ToDictionary(page => page.Slug, StringComparer.Ordinal);
+        var rawTitles = index.RawTitles(pool.Where(hit => !pages.ContainsKey(hit.Source)).Select(hit => hit.Source).Distinct(StringComparer.Ordinal).ToList());
         var links = index.Links(pages.Keys).Where(link => link.Kind == LinkKinds.Wikilink && link.To != link.From).ToList();
         var existing = index.Pages(links.Select(link => link.To).Distinct().ToList()).Select(page => page.Slug).ToHashSet(StringComparer.Ordinal);
         return pool.Select(hit =>
         {
             if (!pages.TryGetValue(hit.Source, out var page))
-                return new SearchItem(hit, null, [], [], null);
+                return new SearchItem(hit, null, [], [], null, rawTitles.GetValueOrDefault(hit.Source));
             var linked = links.Where(link => link.From == page.Slug && existing.Contains(link.To)).Select(link => link.To).Distinct().ToList();
             return new SearchItem(hit, page, page.Deprecated ? Replacements(page.Slug) : [], linked, null);
         }).ToList();

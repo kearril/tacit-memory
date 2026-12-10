@@ -16,9 +16,9 @@ export function testDocument(overrides: Partial<SettingsDocument> = {}): Setting
     description: setting<string | null>(null),
     memoryPath: setting("/home/me/.tacit/memory", "/home/me/.tacit/memory", false),
     rawPath: setting("/home/me/.tacit/raw", "/home/me/.tacit/raw", false),
-    scanMinutes: setting(60),
+    scanMinutes: setting(15),
     idleMinutes: setting(5),
-    pullMinutes: setting(30),
+    pullMinutes: setting(5),
     clients: {
       value: [
         { name: "claude", contextFile: "~/.claude/CLAUDE.md", sessionsDir: "~/.claude/projects", format: null },

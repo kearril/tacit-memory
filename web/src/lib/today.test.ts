@@ -21,8 +21,8 @@ import {
 // Local times, so the tests hold in any time zone they run in.
 const at = (hour: number, minute = 0, day = 7) => new Date(2026, 11, day, hour, minute).toISOString();
 
-function session(started: string, machine = "workstation", client = "claude", first = "Hello."): DaySession {
-  return { id: `${machine}/${client}/2026-12/${started}`, machine, client, started, first };
+function session(ended: string, machine = "workstation", client = "claude", title = "Hello."): DaySession {
+  return { id: `${machine}/${client}/2026-12/${ended}`, machine, client, started: ended, ended, title };
 }
 
 const empty: ActivityDay = {
@@ -178,7 +178,7 @@ describe("buildChapters", () => {
     const machine = night?.chats[0];
 
     expect(machine?.machine).toBe("workstation");
-    expect(machine?.sessions.map((item) => item.first)).toEqual(["Second late-night chat", "First late-night chat"]);
+    expect(machine?.sessions.map((item) => item.title)).toEqual(["Second late-night chat", "First late-night chat"]);
     expect(machine?.clients).toHaveLength(2);
   });
 

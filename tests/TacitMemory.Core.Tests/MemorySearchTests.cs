@@ -344,4 +344,29 @@ public sealed class MemorySearchTests : IDisposable
         await Assert.ThrowsAsync<ArgumentException>(() => Search.SearchAsync(request, CancellationToken.None));
         Assert.Empty(_asked);
     }
+
+    [Fact]
+    public async Task Transcript_meta_title_and_project_name_are_searchable_and_lines_start_past_meta()
+    {
+        var path = Path.Combine(Raw, "workstation", "omp", "2026-12", "s1.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, """
+            {"ts":"2026-12-01T09:00:00.000Z","role":"meta","title":"Aurora shader calibration","cwd":"~/projects/helios-engine"}
+            {"ts":"2026-12-01T09:00:00.000Z","role":"user","text":"The lighting curve looks flat on high-DPI displays."}
+            {"ts":"2026-12-01T09:01:00.000Z","role":"assistant","text":"Switched the tone curve to sRGB."}
+            """ + "\n");
+        await Index();
+        _answer = Answer(0.05, ("lighting curve", 0.95));
+
+        var byTitle = await Ask("Aurora shader", SearchScope.Raw);
+        var byProject = await Ask("helios-engine", SearchScope.Raw);
+
+        var hit = Assert.Single(byTitle.Items);
+        Assert.Equal("Aurora shader calibration", hit.RawTitle);
+        Assert.Equal(2, hit.Chunk.LineFrom);
+        Assert.Equal(3, hit.Chunk.LineTo);
+        Assert.StartsWith("[raw workstation/omp/2026-12/s1] Aurora shader calibration\n", _asked[0]["o1"], StringComparison.Ordinal);
+        Assert.Contains("[raw transcript, 2026-12] raw:workstation/omp/2026-12/s1#L2-3 — Aurora shader calibration", byTitle.Render(), StringComparison.Ordinal);
+        Assert.Single(byProject.Items);
+    }
 }

@@ -475,6 +475,36 @@ test("a conversation that is not there says so", async () => {
   expect(await screen.findByText(text.reader.notFound)).toBeTruthy();
 });
 
+test("the reader skips meta header lines without reporting unreadable, scrolls #L1 to the first turn, and queries sessions without month", async () => {
+  const memory = fakeMemory();
+  memory.raw.push({
+    id: "box/omp/2026-11/resumed",
+    machine: "box",
+    client: "omp",
+    started: "2026-11-30T23:00:00",
+    ended: "2026-12-02T10:00:00",
+    entries: 3,
+    title: "Refactor capture pipeline",
+  });
+  memory.transcripts.set("box/omp/2026-11/resumed", [
+    JSON.stringify({
+      ts: "2026-11-30T23:00:00Z",
+      role: "meta",
+      title: "Refactor capture pipeline",
+      cwd: "~/projects/my-app",
+    }),
+    JSON.stringify({ ts: "2026-11-30T23:00:00Z", role: "user", text: "Let us split the format readers." }),
+    JSON.stringify({ ts: "2026-12-02T10:00:00Z", role: "assistant", text: "Split into three files." }),
+  ]);
+
+  open("/memory/raw/box/omp/2026-11/resumed?line=1");
+  expect(await screen.findByRole("heading", { name: "Refactor capture pipeline" })).toBeTruthy();
+  expect(screen.getByText("Let us split the format readers.")).toBeTruthy();
+  expect(screen.queryByText(text.reader.unreadable(1))).toBeNull();
+  await waitFor(() => expect(scrolledTo).toEqual(["line-2"]));
+  expect(memory.sentTo("GET", "/api/raw").every((sent) => !sent.query.has("month"))).toBe(true);
+});
+
 type Hit = components["schemas"]["SearchHit"];
 
 function hit(label: string, probability: number, fields: Partial<Hit> = {}): Hit {

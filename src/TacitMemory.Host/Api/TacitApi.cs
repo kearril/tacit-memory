@@ -51,7 +51,7 @@ internal sealed record NumbersBody(IReadOnlyList<int> Numbers, IReadOnlyList<str
 
 internal sealed record SyncBody(SyncTarget Repo = SyncTarget.All);
 
-internal sealed record ScanBody(bool DryRun = false);
+internal sealed record ScanBody(bool DryRun = false, bool Force = false);
 
 internal sealed record SettingsBody(string Hash, SettingsChanges Changes);
 
@@ -198,7 +198,7 @@ internal static class TacitApi
         api.MapPost("/raw/scan", async Task<IResult> (HttpContext context) =>
         {
             var body = await Body<ScanBody>(context);
-            return Reply(await service.ScanAsync(body.DryRun, context.RequestAborted));
+            return Reply(await service.ScanAsync(body.DryRun, context.RequestAborted, body.Force));
         }).Accepts<ScanBody>("application/json").Produces<TranscriptScan>().Errors(StatusCodes.Status400BadRequest, StatusCodes.Status415UnsupportedMediaType);
         api.MapGet("/update-check", async (bool? refresh, HttpContext context) =>
             Reply(await releases.LatestAsync(refresh ?? false, context.RequestAborted)))
@@ -328,8 +328,12 @@ internal static class TacitApi
             return Written(await writes.SupersedePageAsync(Input(body.Slug ?? "", body), slug, context.RequestAborted));
         }).Accepts<PageBody>("application/json").Writes(service);
 
-        api.MapGet("/raw", (string? machine, string? client, string? month) => Reply(new RawSessionsReply(reads.RawSessions(machine, client, month))))
-            .Produces<RawSessionsReply>().Errors();
+        api.MapGet("/raw", (string? machine, string? client, string? month, int? limit) =>
+        {
+            if (limit is <= 0)
+                throw new TacitException(TacitError.RequestInvalid, "The limit must be at least 1.");
+            return Reply(new RawSessionsReply(reads.RawSessions(machine, client, month, limit)));
+        }).Produces<RawSessionsReply>().Errors(StatusCodes.Status400BadRequest);
         api.MapGet("/raw/lines", (string id, int? from, int? limit) => Reply(reads.Raw(id, from, limit) ?? throw NotFound($"There is no transcript {id}.")))
             .Produces<RawLines>().Errors(StatusCodes.Status404NotFound);
 
@@ -356,7 +360,7 @@ internal static class TacitApi
 
     private static SearchHit Hit(SearchItem item) => new(
         item.Label, item.Chunk.Source, item.Page is null ? Layers.Raw : Layers.Page, item.Chunk.LineFrom, item.Chunk.LineTo, item.Chunk.Text,
-        item.Page?.Title, item.Page?.Type, item.Page?.Verified, item.Page?.Deprecated ?? false, item.ReplacedBy, item.Links, item.Probability);
+        item.Page?.Title ?? item.RawTitle, item.Page?.Type, item.Page?.Verified, item.Page?.Deprecated ?? false, item.ReplacedBy, item.Links, item.Probability);
 
     private static DateOnly Date(string text) =>
         // The first and last years are left out: reading a day needs days on both sides of it, in any time zone.

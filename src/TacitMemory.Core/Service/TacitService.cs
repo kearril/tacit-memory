@@ -225,15 +225,15 @@ internal sealed class TacitService : IAsyncDisposable
     }
 
     /// <summary>Captures client sessions into raw/ and indexes them; a dry run only counts.</summary>
-    public async Task<TranscriptScan> ScanAsync(bool dryRun, CancellationToken cancellationToken)
+    public async Task<TranscriptScan> ScanAsync(bool dryRun, CancellationToken cancellationToken, bool force = false)
     {
         var sources = _settings.Clients
             .Select(client => client is { SessionsDir: { } sessions, Format: { } format } ? new TranscriptSource(client.Name, format, sessions) : null)
             .OfType<TranscriptSource>()
             .ToList();
         if (dryRun)
-            return await _collector.ScanAsync(sources, dryRun: true, cancellationToken);
-        var scan = await Raw.WriteAsync(() => _collector.ScanAsync(sources, dryRun: false, cancellationToken), cancellationToken);
+            return await _collector.ScanAsync(sources, dryRun: true, cancellationToken, force);
+        var scan = await Raw.WriteAsync(() => _collector.ScanAsync(sources, dryRun: false, cancellationToken, force), cancellationToken);
         if (scan.Added + scan.Updated > 0)
         {
             _rawChanged.Request();

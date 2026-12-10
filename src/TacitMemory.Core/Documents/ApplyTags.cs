@@ -42,7 +42,7 @@ internal sealed partial record ApplyTags(IReadOnlyList<IReadOnlyList<string>> Cl
         return machines.Any(machine => clients.Any(client => left.Matches(machine, client) && right.Matches(machine, client)));
     }
 
-    private static readonly string[] Clients = [SessionFormats.Claude, SessionFormats.Omp, SessionFormats.Antigravity];
+    private static IReadOnlyList<string> Clients => SessionFormats.Names;
 
     public override string ToString() => "{" + string.Join(',', Clauses.Select(clause => string.Join('|', clause))) + "}";
 

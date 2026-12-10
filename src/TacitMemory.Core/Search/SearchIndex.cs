@@ -6,6 +6,7 @@ using TacitMemory.Core.Configuration;
 using TacitMemory.Core.Documents;
 using TacitMemory.Core.Index;
 using TacitMemory.Core.Injection;
+using TacitMemory.Core.Transcripts;
 
 namespace TacitMemory.Core.Search;
 
@@ -155,13 +156,28 @@ internal sealed class SearchIndex : IDisposable
         if (!relative.EndsWith(".jsonl", StringComparison.Ordinal) || relative.Count(c => c == '/') != 3)
             return null;
         var id = relative[..^".jsonl".Length];
-        return Sync(id, Layers.Raw, text => (new SourceFields(id, null, "", 0, null), Chunker.Transcript(text.Split('\n')), []));
+        return Sync(id, Layers.Raw, text =>
+        {
+            var lines = text.Split('\n');
+            var meta = lines.Length > 0 ? TranscriptFiles.TryReadMeta(lines[0]) : null;
+            var title = meta?.Title ?? "";
+            var project = TranscriptFiles.ProjectName(meta?.Cwd);
+            var embedPrefix = RawEmbedPrefix(title, project);
+            return (new SourceFields(title, null, "", 0, null, embedPrefix), Chunker.Transcript(lines), []);
+        });
+    }
+
+    private static string? RawEmbedPrefix(string title, string? project)
+    {
+        if (title.Length > 0 && project is { Length: > 0 } && !title.Contains(project, StringComparison.OrdinalIgnoreCase))
+            return $"{title} ({project})";
+        return title.Length > 0 ? title : project;
     }
 
     private string PathOf(string id, string layer) =>
         layer == Layers.Page ? Path.Combine(_memoryPath, "pages", id + ".md") : Path.Combine(_rawPath, id + ".jsonl");
 
-    private sealed record SourceFields(string Title, string? Type, string Tags, int Deprecated, string? Verified);
+    private sealed record SourceFields(string Title, string? Type, string Tags, int Deprecated, string? Verified, string? EmbedPrefix = null);
 
     private string? Sync(string id, string layer, Func<string, (SourceFields Source, List<Chunk> Chunks, List<PageLink> Links)> read)
     {
@@ -194,7 +210,8 @@ internal sealed class SearchIndex : IDisposable
             for (var i = 0; i < chunks.Count; i++)
             {
                 var chunk = chunks[i];
-                var embed = layer == Layers.Page ? source.Title + "\n" + chunk.Text : chunk.Text;
+                var prefix = layer == Layers.Page ? source.Title : source.EmbedPrefix;
+                var embed = prefix is { Length: > 0 } ? prefix + "\n" + chunk.Text : chunk.Text;
                 var chunkId = _connection.ExecuteScalar<long>(
                     "INSERT INTO chunks (source, ordinal, text, embed, embed_hash, line_from, line_to) VALUES (@id, @i, @text, @embed, @embedHash, @from, @to) RETURNING id",
                     new { id, i, text = chunk.Text, embed, embedHash = ContentHash.Of(embed), from = chunk.LineFrom, to = chunk.LineTo },
@@ -374,6 +391,18 @@ internal sealed class SearchIndex : IDisposable
     {
         lock (_gate)
             return _connection.ExecuteScalar<string?>("SELECT title FROM sources WHERE id = @source", new { source });
+    }
+
+    /// <summary>Native titles stored for the given raw transcript ids; transcripts without a title are left out.</summary>
+    public Dictionary<string, string> RawTitles(IReadOnlyCollection<string> ids)
+    {
+        if (ids.Count == 0)
+            return [];
+        lock (_gate)
+            return _connection.Query<(string Id, string Title)>(
+                    "SELECT id, title FROM sources WHERE layer = @layer AND id IN @ids AND title <> ''",
+                    new { layer = Layers.Raw, ids = ids.ToArray() })
+                .ToDictionary(row => row.Id, row => row.Title, StringComparer.Ordinal);
     }
 
     /// <summary>The indexed pages among <paramref name="slugs"/>, in no particular order.</summary>
