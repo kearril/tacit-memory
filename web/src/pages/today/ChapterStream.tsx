@@ -76,60 +76,70 @@ function NoteSlip({ card }: { readonly card: NoteCard }) {
   const clock = text.clock(card.latest);
   const category = text.chapter.categories[card.category];
 
-  // Distilled detail page: the one tactile paper slip in the stream, with an amber dog-ear echoing the product icon.
+  // Distilled detail page: the one tactile paper slip in the stream, with a true clipped amber dog-ear.
   if (isPage) {
     return (
       <article
-        className={`group relative rounded-sketch-soft border-pen border-pencil/85 bg-sheet px-5 py-4 shadow-[0_2px_10px_color-mix(in_srgb,var(--color-forest-deep)_6%,transparent)] transition-[transform,border-color,box-shadow] duration-200 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-3 has-[a:focus-visible]:outline-forest motion-reduce:transition-none ${
-          place ? "hover:-translate-y-0.5 hover:border-forest-mist motion-reduce:hover:translate-y-0" : ""
+        className={`group relative rounded-tl-lg rounded-br-lg rounded-bl-lg drop-shadow-[0_2px_6px_color-mix(in_srgb,var(--color-forest-deep)_6%,transparent)] transition-[transform,filter] duration-200 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-3 has-[a:focus-visible]:outline-forest motion-reduce:transition-none ${
+          place
+            ? "hover:-translate-y-0.5 hover:drop-shadow-[0_4px_12px_color-mix(in_srgb,var(--color-forest-deep)_9%,transparent)] motion-reduce:hover:translate-y-0"
+            : ""
         }`}
       >
-        <svg
-          aria-hidden="true"
-          width="22"
-          height="22"
-          viewBox="0 0 22 22"
-          className="pointer-events-none absolute -top-px -right-px"
+        <div
+          className={`relative rounded-tl-lg rounded-br-lg rounded-bl-lg border-pen border-pencil/80 bg-sheet/95 px-5 py-3.5 transition-colors duration-200 [clip-path:polygon(0_0,calc(100%-20px)_0,100%_20px,100%_100%,0_100%)] motion-reduce:transition-none ${
+            place ? "group-hover:border-forest-mist" : ""
+          }`}
         >
-          <path d="M0 0h22v22z" className="fill-paper" />
-          <path
-            d="M1 1l20 20H4a3 3 0 0 1-3-3z"
-            className="fill-amber-fill stroke-amber-line"
-            strokeWidth={1.2}
-            strokeLinejoin="round"
-          />
-        </svg>
+          <svg
+            aria-hidden="true"
+            width="21"
+            height="21"
+            viewBox="0 0 21 21"
+            className="pointer-events-none absolute -top-[1.5px] -right-[1.5px] drop-shadow-[-1px_2px_2px_color-mix(in_srgb,var(--color-forest-deep)_10%,transparent)]"
+          >
+            <path
+              d="M0.75 0.75 L20.25 20.25 L3.75 20.25 A3 3 0 0 1 0.75 17.25 Z"
+              className="fill-amber-wash stroke-amber-line/90 transition-colors duration-200 group-hover:fill-amber-fill/85"
+              strokeWidth={1.3}
+              strokeLinejoin="round"
+            />
+          </svg>
 
-        <header className="mb-1 flex items-baseline justify-between gap-4 pr-6 text-xs text-ink-muted">
-          <span className="font-medium text-forest">
-            {category}
-            {caption ? ` · ${caption}` : ""}
-          </span>
-          <span className="tabular-nums">{clock}</span>
-        </header>
+          <header className="mb-1 flex items-center justify-between gap-4 pr-6 text-xs text-ink-muted">
+            <span className="inline-flex items-center gap-1.5 font-medium text-forest">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-amber" />
+              {category}
+              {caption ? ` · ${caption}` : ""}
+            </span>
+            <span className="tabular-nums">{clock}</span>
+          </header>
 
-        <h3 className="m-0 font-serif text-[19px] leading-snug font-semibold [overflow-wrap:anywhere] text-ink">
-          {place === null ? (
-            headline
-          ) : (
-            <Link
-              to={place}
-              className="text-ink no-underline decoration-forest-mist decoration-2 underline-offset-4 group-hover:underline after:absolute after:inset-0 focus-visible:outline-none"
-            >
-              {headline}
-            </Link>
+          <h3 className="m-0 font-serif text-[17.5px] leading-snug font-semibold [overflow-wrap:anywhere] text-ink">
+            {place === null ? (
+              headline
+            ) : (
+              <Link
+                to={place}
+                className="text-ink no-underline transition-colors duration-150 group-hover:text-forest-deep after:absolute after:inset-0 focus-visible:outline-none motion-reduce:transition-none"
+              >
+                {headline}
+              </Link>
+            )}
+          </h3>
+
+          {showBodyExcerpt && (
+            <p className="mt-1 mb-0 line-clamp-2 text-[14px] leading-[1.65] [overflow-wrap:anywhere] text-ink-soft">
+              {excerpt}
+            </p>
           )}
-        </h3>
 
-        {showBodyExcerpt && (
-          <p className="mt-1.5 mb-0 line-clamp-2 text-[14.5px] leading-relaxed [overflow-wrap:anywhere] text-ink-soft">
-            {excerpt}
-          </p>
-        )}
-
-        {card.target && card.title && card.title !== card.target && (
-          <footer className="mt-2 font-mono text-[11.5px] text-ink-muted/80">{card.target}</footer>
-        )}
+          {card.target && card.title && card.title !== card.target && (
+            <footer className="mt-2 border-t border-dashed border-pencil-soft/60 pt-1.5 font-mono text-[11.5px] text-ink-muted/75">
+              {card.target}
+            </footer>
+          )}
+        </div>
       </article>
     );
   }
