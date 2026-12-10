@@ -94,6 +94,31 @@ public sealed class TranscriptCaptureTests : IDisposable
     }
 
     [Fact]
+    public async Task Claude_session_silently_skips_known_metadata_records()
+    {
+        WriteSession(Sessions("claude"), "my-app/meta-only.jsonl",
+            """{"type":"mode","mode":"default"}""",
+            """{"type":"permission-mode","permissionMode":"default"}""",
+            """{"type":"session-owner","sessionId":"s1"}""",
+            """{"type":"data-flow-records","records":[]}""",
+            """{"type":"cost-state","totalCostUSD":0}""",
+            """{"type":"api-request","id":"r1"}""",
+            """{"type":"api-request-blob","hash":"h1"}""",
+            """{"type":"api-request-shape","shapeHash":"s1"}""",
+            """{"type":"relocated","relocatedCwd":"/tmp/my-app"}""",
+            """{"type":"file-history-delta","trackingPath":"a.txt"}""",
+            """{"type":"derived-from","sessions":[]}""",
+            """{"type":"artifact-autoreact-ledger","artifacts":[]}""",
+            ClaudeLine("user", "\"Hello\""),
+            ClaudeLine("assistant", "\"Hi\""));
+
+        var scan = await ScanAsync();
+
+        Assert.Equal(new TranscriptScan(1, 0, 0, 0), scan);
+        Assert.DoesNotContain(_logs.Entries, entry => entry.Level == LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task Omp_session_reads_text_and_tool_calls_but_not_thinking_or_results()
     {
         WriteSession(Sessions("omp"), "--home-dev-my-app--/2026-10-30T09-00-00_1f9d2a6b9c0d1234.jsonl",

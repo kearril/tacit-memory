@@ -116,8 +116,10 @@ internal static partial class SessionFormats
 
     private static readonly HashSet<string> ClaudeSkipped =
     [
-        "summary", "system", "file-history-snapshot", "attachment", "progress", "queue-operation", "custom-title", "agent-name",
-        "tag", "last-prompt", "ai-title", "api-request-route", "atis-latch", "pr-link", "tools-used",
+        "summary", "system", "file-history-snapshot", "file-history-delta", "attachment", "progress", "queue-operation",
+        "custom-title", "agent-name", "tag", "last-prompt", "ai-title", "mode", "permission-mode", "session-owner",
+        "relocated", "derived-from", "cost-state", "data-flow-records", "artifact-autoreact-ledger",
+        "api-request", "api-request-blob", "api-request-route", "api-request-shape", "atis-latch", "pr-link", "tools-used",
     ];
 
     // Returns the record type when it is unknown, so the caller can warn once per type.
