@@ -17,25 +17,17 @@ internal sealed partial class TestHome : IDisposable
 
     public string TacitHome => Path.Combine(UserHome, ".tacit");
 
-    /// <summary>Where <c>init</c> puts the memory repository unless told otherwise.</summary>
-    public string DefaultMemory => Path.Combine(TacitHome, "memory");
-
-    public string PathFor(string name) => Path.Combine(Root, name);
+    // In the platform's own form, as the code under test makes every path it is given ("a/b" is a\b on Windows).
+    public string PathFor(string name) => Path.GetFullPath(Path.Combine(Root, name));
 
     /// <summary>The date the test clock shows.</summary>
     public static readonly DateOnly Today = new(2026, 11, 2);
 
-    /// <summary>The clock of every <see cref="Tacit"/> made here; tests may move it forward.</summary>
+    /// <summary>The clock of the options made here; tests may move it forward.</summary>
     public FixedTime Clock { get; } = new(new DateTimeOffset(Today.ToDateTime(new TimeOnly(10, 0)), TimeSpan.Zero));
 
     /// <summary>
-    /// The clock of the auxiliary model requests; null gives them <see cref="Clock"/>. A test that moves the consolidation
-    /// budget sets its own, so the move does not end a model request's timeout or retry pause as well.
-    /// </summary>
-    public FixedTime? ModelClock { get; set; }
-
-    /// <summary>
-    /// The secret environment variables every <see cref="Tacit"/> made here sees. It starts empty, so the machine's own
+    /// The secret environment variables the options made here carry. It starts empty, so the machine's own
     /// variables are never read; a test sets the ones it needs, e.g. <c>TACIT_DECISION_API_KEY</c>.
     /// </summary>
     public Dictionary<string, string> EnvironmentVariables { get; } = [];
@@ -43,7 +35,7 @@ internal sealed partial class TestHome : IDisposable
     /// <summary>The host name supplied through <see cref="TacitOptions.HostName"/>; deterministic by default in tests.</summary>
     public string HostName { get; set; } = "test-machine";
 
-    /// <summary>The options of every <see cref="Tacit"/> made here: this home, this clock and the secrets above.</summary>
+    /// <summary>Options for this home, this clock and the secrets above.</summary>
     public TacitOptions Options()
     {
         var options = new TacitOptions
@@ -52,97 +44,14 @@ internal sealed partial class TestHome : IDisposable
             UserHome = UserHome,
             HostName = HostName,
             Time = Clock,
-            ModelTime = ModelClock,
             Secrets = EnvironmentVariables,
         };
-        WithSources(ref options);
         WithReleaseAddress(ref options);
         return options;
     }
 
-    /// <summary>Gives the options the changes a Core test tells the service of; the hosts' tests watch the files.</summary>
-    partial void WithSources(ref TacitOptions options);
-
     /// <summary>Points the release check away from GitHub (see TestHomeReleases.cs).</summary>
     partial void WithReleaseAddress(ref TacitOptions options);
-
-    public Tacit Tacit() => new(Options());
-
-    /// <summary>
-    /// Binds the client <paramref name="client"/> to the omp paths under the user home, creating its folders first as a user
-    /// would have. The paths are test data; the product takes any paths the user gives.
-    /// </summary>
-    public BindingResult Bind(string client = "omp")
-    {
-        Directory.CreateDirectory(Path.Combine(UserHome, ".omp", "agent", "skills"));
-        return Tacit().Connect(new ConnectRequest(client, Path.Combine(UserHome, ".omp", "agent", "AGENTS.md"), Path.Combine(UserHome, ".omp", "agent", "skills")));
-    }
-
-    /// <summary>Unbinds <paramref name="client"/>, as <c>tacit disconnect --client</c> does.</summary>
-    public BindingResult Unbind(string client = "omp") => Tacit().Disconnect(client);
-
-    /// <summary>A <c>models</c> section that passes validation; nothing is listening at these addresses in tests.</summary>
-    public const string Models = """
-        models:
-          embedding: { url: 'http://127.0.0.1:38417/v1/embeddings', model: qwen3-embedding-0.6b }
-          reranker: { url: 'http://127.0.0.1:38417/v1/rerank', model: qwen3-reranker-0.6b }
-          decision: { url: 'https://api.typesafe.ai/v1/systemone', model: jev-latest, apiKey: test-key }
-
-        """;
-
-    /// <summary>
-    /// Initializes the home in <paramref name="language"/>, Chinese by default, and replaces the config with one that loads,
-    /// with every model at <paramref name="models"/>, or at <see cref="ModelDouble.Quiet"/> when none is given; the
-    /// decision model has a key. A fresh home gets a copy of what <c>init</c> makes; a home that already has a
-    /// <c>TACIT_HOME</c> runs <c>init</c> itself, which then reads what is there.
-    /// </summary>
-    public void InitReady(string extraConfig = "", ModelDouble? models = null, MemoryLanguage language = MemoryLanguage.Zh)
-    {
-        if (Directory.Exists(TacitHome))
-            Tacit().InitAsync(new InitRequest { Language = language }).GetAwaiter().GetResult();
-        else
-            CopyDirectory(InitializedTemplate(language), TacitHome);
-        var config = $"language: {language.ToString().ToLowerInvariant()}\n" + (models ?? ModelDouble.Quiet).ModelsYaml(decisionKey: "test-key") + extraConfig;
-        File.WriteAllText(Path.Combine(TacitHome, "config.yaml"), config.ReplaceLineEndings("\n"));
-    }
-
-    private static readonly Dictionary<MemoryLanguage, TestHome> InitTemplates = [];
-
-    /// <summary>
-    /// A <c>TACIT_HOME</c> that <c>init</c> has made in <paramref name="language"/>, made once per test process and copied
-    /// by <see cref="InitReady"/>. Most of a test's time otherwise goes on the three git processes <c>init</c> starts.
-    /// Nothing <c>init</c> writes names the home it was made in, except the config, which <see cref="InitReady"/> replaces.
-    /// </summary>
-    private static string InitializedTemplate(MemoryLanguage language)
-    {
-        lock (InitTemplates)
-        {
-            if (!InitTemplates.TryGetValue(language, out var template))
-            {
-                template = new TestHome();
-                template.Tacit().InitAsync(new InitRequest { Language = language }).GetAwaiter().GetResult();
-                InitTemplates.Add(language, template);
-                if (InitTemplates.Count == 1)
-                {
-                    AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-                    {
-                        foreach (var made in InitTemplates.Values)
-                            made.Dispose();
-                    };
-                }
-            }
-            return template.TacitHome;
-        }
-    }
-
-    private static void CopyDirectory(string source, string target)
-    {
-        Directory.CreateDirectory(target);
-        foreach (var directory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
-            Directory.CreateDirectory(Path.Combine(target, Path.GetRelativePath(source, directory)));
-        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-            File.Copy(file, Path.Combine(target, Path.GetRelativePath(source, file)));
-    }
 
     /// <summary>
     /// Runs <c>git</c> in <paramref name="directory"/> and returns its standard output. A commit gets the same author the

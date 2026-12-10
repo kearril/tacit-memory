@@ -3,13 +3,11 @@ using System.Text.Json.Serialization;
 
 namespace TacitMemory.Core.Models;
 
-internal sealed class EmbeddingModel(ModelClient client, ModelConfig? config, ModelHealth health)
+internal sealed class EmbeddingModel(ModelClient client, ModelConfig config)
 {
     public const int BatchSize = 32;
 
-    public bool Configured => config is not null;
-
-    public ModelHealth Health => health;
+    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(10);
 
     public static Task<ProbeResult> ProbeAsync(ModelProbe probe, ModelConfig settings, CancellationToken cancellationToken) =>
         probe.SendAsync(
@@ -22,15 +20,13 @@ internal sealed class EmbeddingModel(ModelClient client, ModelConfig? config, Mo
     {
         if (texts.Count == 0)
             return [];
-        if (config is not { } settings)
-            return null;
-
         var vectors = new List<float[]>(texts.Count);
         foreach (var batch in texts.Chunk(BatchSize))
         {
             var answer = await client.SendAsync(
-                health,
-                () => ModelRequest.Post(settings, new Request(settings.Model, batch)),
+                ModelRole.Embedding,
+                AttemptTimeout,
+                () => ModelRequest.Post(config, new Request(config.Model, batch)),
                 (response, token) => ReadVectorsAsync(response, batch.Length, token),
                 cancellationToken);
             if (answer is null)
@@ -38,9 +34,10 @@ internal sealed class EmbeddingModel(ModelClient client, ModelConfig? config, Mo
             vectors.AddRange(answer);
         }
 
+        // Vectors of different lengths cannot be compared with each other.
         if (vectors.Any(vector => vector.Length != vectors[0].Length))
         {
-            health.Failed();
+            client.Unusable(ModelRole.Embedding, "answered vectors of different lengths");
             return null;
         }
         return [.. vectors];

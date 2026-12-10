@@ -1,5 +1,6 @@
 using System.Globalization;
 using TacitMemory.Core;
+using TacitMemory.Core.Settings;
 
 namespace TacitMemory.Benchmarks;
 
@@ -28,8 +29,8 @@ public static class BenchmarkApp
         var options = ParseFlags(args[1..]);
         return command switch
         {
-            "recall" => await RunRecallAsync(options, output, error, cancellationToken),
             "perf" => await RunPerfAsync(options, output, error, cancellationToken),
+            "regress" => await RunRegressionAsync(options, output, error, cancellationToken),
             _ => Fail(error, $"Unknown command: {command}"),
         };
     }
@@ -58,52 +59,61 @@ public static class BenchmarkApp
         return await PerfRunner.RunAsync(runOptions, output, error, cancellationToken);
     }
 
-    private static async Task<int> RunRecallAsync(
+    private static async Task<int> RunRegressionAsync(
         Dictionary<string, string?> flags,
         TextWriter output,
         TextWriter error,
         CancellationToken cancellationToken)
     {
-        var corpusDir = flags.GetValueOrDefault("--corpus") ?? BenchmarkPaths.DefaultCorpusDir();
         var cacheDir = flags.GetValueOrDefault("--cache-dir") ?? BenchmarkPaths.DefaultCacheDir();
-        var noCache = flags.ContainsKey("--no-cache");
-        var savePath = flags.GetValueOrDefault("--save");
-        var baselinePath = flags.GetValueOrDefault("--baseline");
-        if (baselinePath is null)
+        var thresholds = new List<double>();
+        foreach (var part in (flags.GetValueOrDefault("--abstain") ?? "0.8,0.85").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            var defaultBaseline = Path.Combine(BenchmarkPaths.DefaultResultsDir(), "baseline.json");
-            if (File.Exists(defaultBaseline) && !string.Equals(Path.GetFullPath(defaultBaseline), savePath is null ? null : Path.GetFullPath(savePath), StringComparison.OrdinalIgnoreCase))
-                baselinePath = defaultBaseline;
+            if (!double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out var threshold) || threshold is <= 0 or > 1)
+                return Fail(error, $"Invalid abstain threshold: {part}");
+            if (!thresholds.Contains(threshold))
+                thresholds.Add(threshold);
         }
+        if (thresholds.Count == 0)
+            return Fail(error, "Give at least one abstain threshold.");
 
         ModelEndpoint? embedding = null;
-        ModelEndpoint? reranker = null;
+        ModelEndpoint? decision = null;
         if (flags.GetValueOrDefault("--from-config") is { Length: > 0 } fromConfig)
         {
             var loaded = TryLoadModelsFromConfig(fromConfig, error);
             if (loaded is null)
                 return 1;
-            (embedding, reranker) = loaded.Value;
+            (embedding, decision) = loaded.Value;
         }
 
         embedding = ApplyExplicitOverrides(embedding, flags, "embedding");
-        reranker = ApplyExplicitOverrides(reranker, flags, "reranker");
+        decision = ApplyExplicitOverrides(decision, flags, "decision");
+        if (embedding is null || decision is null)
+            return Fail(error, "regress needs the embedding and decision endpoints (--from-config and/or explicit flags).");
 
-        var topK = ParseInt(flags.GetValueOrDefault("--top-k"));
-        var candidates = ParseInt(flags.GetValueOrDefault("--candidates"));
-        var minRerankScore = ParseDouble(flags.GetValueOrDefault("--min-rerank-score"));
-        var strictCorpus = flags.ContainsKey("--strict-corpus");
-
-        var runOptions = new RecallRunOptions(
-            corpusDir, embedding, reranker, cacheDir, noCache, savePath, baselinePath, topK, candidates, minRerankScore, strictCorpus);
-        return await RecallRunner.RunAsync(runOptions, output, error, cancellationToken);
+        var runOptions = new RegressionOptions(
+            CorpusDir: flags.GetValueOrDefault("--corpus") ?? BenchmarkPaths.DefaultCorpusDir(),
+            DatasetsDir: flags.GetValueOrDefault("--datasets-dir") ?? Path.Combine(cacheDir, "datasets"),
+            LongMemEvalFile: flags.GetValueOrDefault("--longmemeval-file") ?? RegressionRunner.DefaultLongMemEvalFile,
+            Embedding: embedding,
+            Decision: decision,
+            CacheDir: cacheDir,
+            NoCache: flags.ContainsKey("--no-cache"),
+            AbstainThresholds: thresholds,
+            Datasets: (flags.GetValueOrDefault("--datasets") ?? $"{RegressionRunner.Own},{RegressionRunner.LongMemEval},{RegressionRunner.Locomo}")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase),
+            SavePath: flags.GetValueOrDefault("--save"),
+            BaselinePath: flags.GetValueOrDefault("--baseline"));
+        return await RegressionRunner.RunAsync(runOptions, output, error, cancellationToken);
     }
 
     /// <summary>
-    /// Reads only the embedding and reranker model endpoints from an existing <c>config.yaml</c> without modifying the
+    /// Reads only the model endpoints from an existing <c>config.yaml</c> without modifying the
     /// source directory or opening the memory repository configured in it.
     /// </summary>
-    private static (ModelEndpoint? Embedding, ModelEndpoint? Reranker)? TryLoadModelsFromConfig(string path, TextWriter error)
+    private static (ModelEndpoint Embedding, ModelEndpoint Decision)? TryLoadModelsFromConfig(string path, TextWriter error)
     {
         var expanded = ExpandHome(path);
         var configFile = Directory.Exists(expanded) ? Path.Combine(expanded, "config.yaml") : expanded;
@@ -113,30 +123,26 @@ public static class BenchmarkApp
             return null;
         }
 
-        var tempHome = Path.Combine(Path.GetTempPath(), "tacit-bench-cfg-" + Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(tempHome);
         try
         {
-            File.Copy(configFile, Path.Combine(tempHome, "config.yaml"));
-            var env = TacitOptions.FromEnvironment();
-            var options = env with { TacitHome = tempHome };
-            var config = new Tacit(options).LoadConfigFile();
-            return (ToEndpoint(config.Models.Embedding), ToEndpoint(config.Models.Reranker));
+            // The models only: the memory and raw paths the config names are never opened.
+            var options = TacitOptions.FromEnvironment() with { TacitHome = Path.GetDirectoryName(Path.GetFullPath(configFile))! };
+            var settings = SettingsLoader.Read(options, configFile, File.ReadAllText(configFile));
+            if (settings.Embedding is not { } embedding || settings.Decision is not { } decision)
+            {
+                error.WriteLine($"{configFile} must configure both models.embedding and models.decision.");
+                return null;
+            }
+            return (ToEndpoint(embedding), ToEndpoint(decision));
         }
         catch (Exception ex) when (ex is TacitException or IOException or UnauthorizedAccessException)
         {
             error.WriteLine($"Failed to read models from {configFile}: {ex.Message}");
             return null;
         }
-        finally
-        {
-            if (Directory.Exists(tempHome))
-                Directory.Delete(tempHome, recursive: true);
-        }
     }
 
-    private static ModelEndpoint? ToEndpoint(ModelConfig? model) =>
-        model is null ? null : new ModelEndpoint(model.Url, model.Model, model.ApiKey?.Value, model.Provider);
+    private static ModelEndpoint ToEndpoint(ModelConfig model) => new(model.Url, model.Model, model.ApiKey?.Value, model.Provider);
 
     private static string ExpandHome(string path)
     {
@@ -193,9 +199,6 @@ public static class BenchmarkApp
     private static int? ParseInt(string? value) =>
         value is not null && int.TryParse(value, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
 
-    private static double? ParseDouble(string? value) =>
-        value is not null && double.TryParse(value, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
-
     private static int Fail(TextWriter error, string message)
     {
         error.WriteLine(message);
@@ -204,13 +207,13 @@ public static class BenchmarkApp
 
     private static void PrintUsage(TextWriter output)
     {
-        output.WriteLine("Usage: TacitMemory.Benchmarks <recall|perf> [options]");
-        output.WriteLine("  recall  Run retrieval recall evaluation via TraceRecallAsync");
-        output.WriteLine("          --corpus <dir> --from-config <path> --baseline <json> --save <json>");
-        output.WriteLine("          --embedding-url <url> --embedding-model <name> --embedding-key <key>");
-        output.WriteLine("          --reranker-url <url> --reranker-model <name> --reranker-key <key> --reranker-provider <generic|cloudflare>");
-        output.WriteLine("          --top-k <n> --candidates <n> --min-rerank-score <f> --cache-dir <dir> --no-cache --strict-corpus");
-        output.WriteLine("  perf    Run scale and latency benchmarks across synthetic corpora");
-        output.WriteLine("          --scales <500,2000,10000> --iterations <30> --warmup <5> --dimension <1024> --save <json>");
+        output.WriteLine("Usage: TacitMemory.Benchmarks <perf|regress> [options]");
+        output.WriteLine("  perf     Run scale and latency benchmarks across synthetic corpora");
+        output.WriteLine("           --scales <500,2000,10000> --iterations <30> --warmup <5> --dimension <1024> --save <json>");
+        output.WriteLine("  regress  Run the v2 search on the built-in corpus, LongMemEval-S and LoCoMo with real models and report recall and abstention");
+        output.WriteLine("           --from-config <path> | --embedding-url <url> --embedding-model <name> --decision-url <url> --decision-model <name>");
+        output.WriteLine("           --datasets <own,longmemeval,locomo> --abstain <0.8,0.85> --corpus <dir> --datasets-dir <dir> --cache-dir <dir> --no-cache");
+        output.WriteLine("           --longmemeval-file <name in the datasets dir, default longmemeval_s_cleaned.json>");
+        output.WriteLine("           --baseline <json> --save <json>");
     }
 }

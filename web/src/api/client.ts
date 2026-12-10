@@ -1,44 +1,30 @@
 import createClient from "openapi-fetch";
 import type { components, paths } from "./schema";
 
-type ErrorBody = components["schemas"]["ApiError"];
-type ConfigProblem = components["schemas"]["ConfigProblem"];
+type Failure = components["schemas"]["ApiFailure"];
 
 export type TacitError = components["schemas"]["TacitError"];
 
-type ReadErrorBody = ErrorBody | { readonly error: null; readonly message: "" };
-
+/**
+ * A request the service answered with a failure: an ApiFailure carries an error name and a message, a refused write
+ * (a WriteResult) only its message.
+ */
 export class ApiError extends Error {
   readonly status: number;
   readonly error: TacitError | null;
-  readonly problems: readonly ConfigProblem[];
 
-  constructor(status: number, body: ReadErrorBody) {
-    super(body.message);
+  constructor(status: number, body: unknown) {
+    const failure = failureOf(body);
+    super(failure?.message ?? "");
     this.name = "ApiError";
     this.status = status;
-    this.error = body.error;
-    this.problems = ("problems" in body ? body.problems : null) ?? [];
+    this.error = failure?.error ?? null;
   }
 }
 
-type UnauthorizedListener = (error: ApiError) => void;
-
-const SESSION_MISSING: TacitError = "ApiUnauthorized";
-
-const unauthorizedListeners = new Set<UnauthorizedListener>();
-
-// Fires only for ApiUnauthorized; other 401s (e.g. wrong current password) belong to the caller.
-export function onUnauthorized(listener: UnauthorizedListener): () => void {
-  unauthorizedListeners.add(listener);
-  return () => {
-    unauthorizedListeners.delete(listener);
-  };
-}
-
+/** The one client of the service's API. */
 export const api = createClient<paths>({
   baseUrl: location.origin,
-  credentials: "include",
   // Looked up on each call rather than captured at import time, so a stubbed global fetch is used.
   fetch: (request) => fetch(request),
 });
@@ -51,46 +37,38 @@ api.use({
     }
     return request;
   },
-  async onResponse({ response }) {
-    if (response.status === 401) {
-      const error = new ApiError(response.status, errorBodyOf(await response.clone().text()));
-      if (error.error === SESSION_MISSING) {
-        for (const listener of unauthorizedListeners) {
-          listener(error);
-        }
-      }
-    }
-    return response;
-  },
 });
 
+/** Awaits a request and returns its body, or throws an ApiError when the service answered with a failure. */
 export async function call<D>(pending: Promise<{ data?: D; error?: unknown; response: Response }>): Promise<D> {
   const { data, error, response } = await pending;
   if (!response.ok) {
-    throw new ApiError(response.status, errorBodyOf(error));
+    throw new ApiError(response.status, error);
   }
   return data as D;
 }
 
-function errorBodyOf(body: unknown): ReadErrorBody {
+function failureOf(body: unknown): { readonly message: string; readonly error: TacitError | null } | null {
   let value = body;
   if (typeof value === "string") {
     try {
       value = JSON.parse(value);
     } catch {
-      // Non-JSON response falls through to an unnamed error body.
+      return null;
     }
   }
-  return isErrorBody(value) ? value : { error: null, message: "" };
+  if (typeof value !== "object" || value === null || !("message" in value) || typeof value.message !== "string") {
+    return null;
+  }
+  return "error" in value && typeof value.error === "string"
+    ? { message: value.message, error: (value as Failure).error }
+    : { message: value.message, error: null };
 }
 
-function isErrorBody(value: unknown): value is ErrorBody {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "error" in value &&
-    typeof value.error === "string" &&
-    "message" in value &&
-    typeof value.message === "string"
-  );
+/**
+ * Whether a failed read is worth asking again. A request the service turned down (a missing page, a bad query, a
+ * config.yaml that does not load) gets the same answer again; a failure on the way, or of the service itself, may not.
+ */
+export function worthRetrying(failures: number, error: unknown): boolean {
+  return !(error instanceof ApiError && error.status < 500) && failures < 3;
 }

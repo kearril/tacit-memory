@@ -1,16 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Net;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using TacitMemory.Core;
-using TacitMemory.Core.Index;
+using TacitMemory.Core.Search;
 
 namespace TacitMemory.Benchmarks;
 
@@ -29,28 +21,32 @@ internal sealed record PerfBenchmarkReport(
     IReadOnlyList<ScaleBenchmarkResult> Scales);
 
 internal sealed record ScaleBenchmarkResult(
-    int TargetUnits,
-    int ActualUnits,
-    int VectorCount,
+    int TargetChunks,
+    int Pages,
+    int Transcripts,
+    int Chunks,
     double SyncColdMs,
     double SyncIncrementalMs,
     double FtsP50Ms,
     double FtsP95Ms,
     long FtsAllocBytes,
-    double VectorP50Ms,
-    double VectorP95Ms,
-    long VectorAllocBytes,
+    double HybridP50Ms,
+    double HybridP95Ms,
+    long HybridAllocBytes,
     double EndToEndP50Ms,
     double EndToEndP95Ms,
     long EndToEndAllocBytes);
 
+/// <summary>
+/// Index and search latency of the v2 index over a synthetic corpus of pages and transcripts. The models are
+/// in-process stand-ins that answer at once, so the numbers are the index's and the search pipeline's own.
+/// </summary>
 internal static class PerfRunner
 {
-    private const string StubEmbeddingModel = "perf-stub-emb";
-    private const string StubRerankerModel = "perf-stub-rerank";
+    private const string StubEmbeddingModel = "perf-stub";
 
-    private static readonly string[] Workstreams = ["my-app", "ops-infra", "data-pipeline", "desktop-tool"];
-    private static readonly string[] PageTypes = ["incident", "decision", "entity", "work"];
+    private static readonly string[] PageTypes = ["decision", "lesson", "reference"];
+    private static readonly string[] Tags = ["my-app", "ops-infra", "data-pipeline", "desktop-tool"];
 
     private static readonly string[] Topics =
     [
@@ -90,158 +86,87 @@ internal static class PerfRunner
             return 1;
         }
 
-        await using var stub = await ZeroLatencyModelStub.StartAsync(options.Dimension, cancellationToken);
         var results = new List<ScaleBenchmarkResult>(options.Scales.Count);
         foreach (var scale in options.Scales)
-        {
-            var result = await RunScaleAsync(scale, options, stub, cancellationToken);
-            results.Add(result);
-        }
+            results.Add(await RunScaleAsync(scale, options, cancellationToken));
 
-        var report = new PerfBenchmarkReport(
-            DateTimeOffset.UtcNow,
-            options.Dimension,
-            options.Iterations,
-            options.Warmup,
-            results);
-
+        var report = new PerfBenchmarkReport(DateTimeOffset.UtcNow, options.Dimension, options.Iterations, options.Warmup, results);
         PrintReport(output, report);
 
         var savePath = options.SavePath ?? Path.Combine(BenchmarkPaths.DefaultResultsDir(), "perf-last.json");
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(savePath))!);
         await File.WriteAllTextAsync(
             savePath,
-            JsonSerializer.Serialize(report, RecallEvaluation.JsonOptions),
+            JsonSerializer.Serialize(report, BenchmarkStats.JsonOptions),
             new UTF8Encoding(false),
             cancellationToken);
         return 0;
     }
 
-    private static async Task<ScaleBenchmarkResult> RunScaleAsync(
-        int targetUnits,
-        PerfRunOptions options,
-        ZeroLatencyModelStub stub,
-        CancellationToken cancellationToken)
+    private static async Task<ScaleBenchmarkResult> RunScaleAsync(int targetChunks, PerfRunOptions options, CancellationToken cancellationToken)
     {
-        var tempRoot = Path.Combine(Path.GetTempPath(), "tacit-bench-perf-" + Guid.NewGuid().ToString("N")[..8]);
-        var userHome = Path.Combine(tempRoot, "home");
-        var tacitHome = Path.Combine(userHome, ".tacit");
-        var memoryDir = Path.Combine(tacitHome, "memory");
-        Directory.CreateDirectory(userHome);
-
+        var root = Path.Combine(Path.GetTempPath(), "tacit-bench-perf-" + Guid.NewGuid().ToString("N")[..8]);
+        var memory = Path.Combine(root, "memory");
+        var raw = Path.Combine(root, "raw");
         try
         {
-            var tacitOptions = new TacitOptions
+            var (pages, transcripts) = GenerateSyntheticCorpus(memory, raw, targetChunks);
+            var embedded = 0;
+            Embed embed = (texts, _) =>
             {
-                TacitHome = tacitHome,
-                UserHome = userHome,
-                HostName = "perf-box",
+                embedded += texts.Count;
+                return Task.FromResult<float[][]?>(texts.Select(text => TextVector(text, options.Dimension)).ToArray());
             };
-            var tacit = new Tacit(tacitOptions);
-            await tacit.InitAsync(new InitRequest { Language = MemoryLanguage.Zh }, cancellationToken);
-            GenerateSyntheticCorpus(memoryDir, targetUnits);
+            // The decision model picks the first excerpt, so the end-to-end path returns hits rather than abstaining.
+            Decide decide = (_, _, choices, _) => Task.FromResult<IReadOnlyDictionary<string, double>?>(
+                choices.Keys.ToDictionary(key => key, key => key == "none" ? 0.05 : key == choices.Keys.First() ? 0.9 : 0.05 / choices.Count));
+            var queryVectors = SampleQueries.Select(query => TextVector(query, options.Dimension)).ToArray();
 
-            var rng = new Random(42);
-            var queryVectors = Enumerable.Range(0, SampleQueries.Length)
-                .Select(_ => RandomUnitVector(rng, options.Dimension))
-                .ToArray();
+            using var index = new SearchIndex(Path.Combine(root, "cache", "index.db"), memory, raw, StubEmbeddingModel);
+            var sw = Stopwatch.StartNew();
+            index.SyncAll();
+            var syncColdMs = sw.Elapsed.TotalMilliseconds;
+            sw.Restart();
+            index.SyncAll();
+            var syncIncrementalMs = sw.Elapsed.TotalMilliseconds;
 
-            double syncColdMs;
-            double syncIncrementalMs;
-            int actualUnits;
-            int vectorCount;
-            (double P50, double P95, long Alloc) ftsStats;
-            (double P50, double P95, long Alloc) vectorStats;
+            await index.FillVectorsAsync((texts, ct) => embed(texts, ct), cancellationToken, batch: 512);
+            var chunks = embedded;
 
-            using (var index = new MemoryIndex(
-                memoryDir,
-                StubEmbeddingModel,
-                () => new DateOnly(2026, 10, 31),
-                () => new Dictionary<string, DateOnly>()))
-            {
-                var sw = Stopwatch.StartNew();
-                index.SyncAll();
-                sw.Stop();
-                syncColdMs = sw.Elapsed.TotalMilliseconds;
+            var all = new SearchFilter();
+            var fts = MeasureSync(options.Warmup, options.Iterations,
+                i => index.Search(Layers.Page, SampleQueries[i % SampleQueries.Length], null, all));
+            var hybrid = MeasureSync(options.Warmup, options.Iterations,
+                i => index.Search(Layers.Page, SampleQueries[i % SampleQueries.Length], queryVectors[i % queryVectors.Length], all));
 
-                sw.Restart();
-                index.SyncAll();
-                sw.Stop();
-                syncIncrementalMs = sw.Elapsed.TotalMilliseconds;
-
-                // Populate deterministic normalized float32 vectors in batches without HTTP overhead.
-                while (true)
-                {
-                    var pending = index.PendingUnits(512);
-                    if (pending.Count == 0)
-                        break;
-                    var pairs = pending.Select(unit => (unit, RandomUnitVector(rng, options.Dimension))).ToList();
-                    index.StoreVectors(pairs);
-                }
-
-                var counts = index.Counts();
-                actualUnits = counts.Units;
-                vectorCount = counts.Vectors;
-
-                var noFilter = new IndexFilter(null, null, null);
-                ftsStats = MeasureSync(
-                    options.Warmup,
-                    options.Iterations,
-                    i => index.Search(SampleQueries[i % SampleQueries.Length], noFilter, 20));
-
-                vectorStats = MeasureSync(
-                    options.Warmup,
-                    options.Iterations,
-                    i => index.SearchVector(queryVectors[i % queryVectors.Length], noFilter, 20));
-            }
-
-            // Open the public MemoryService facade against the already-populated index + zero-latency loopback stub.
-            var configYaml = $$"""
-                language: zh
-                models:
-                  embedding:
-                    url: '{{stub.EmbeddingUrl}}'
-                    model: '{{StubEmbeddingModel}}'
-                  reranker:
-                    url: '{{stub.RerankUrl}}'
-                    model: '{{StubRerankerModel}}'
-                """;
-            await File.WriteAllTextAsync(Path.Combine(tacitHome, "config.yaml"), configYaml, new UTF8Encoding(false), cancellationToken);
-
-            (double P50, double P95, long Alloc) endToEndStats;
-            using (var service = tacit.OpenService(_ => { }, NullLoggerFactory.Instance))
-            {
-                endToEndStats = await MeasureAsync(
-                    options.Warmup,
-                    options.Iterations,
-                    i => service.Browse.TraceRecallAsync(
-                        new RecallTraceRequest(SampleQueries[i % SampleQueries.Length]),
-                        cancellationToken));
-            }
+            var search = new MemorySearch(index, embed, decide);
+            var endToEnd = await MeasureAsync(options.Warmup, options.Iterations,
+                i => search.SearchAsync(new MemoryQuery(SampleQueries[i % SampleQueries.Length]), cancellationToken));
 
             return new ScaleBenchmarkResult(
-                TargetUnits: targetUnits,
-                ActualUnits: actualUnits,
-                VectorCount: vectorCount,
+                TargetChunks: targetChunks,
+                Pages: pages,
+                Transcripts: transcripts,
+                Chunks: chunks,
                 SyncColdMs: syncColdMs,
                 SyncIncrementalMs: syncIncrementalMs,
-                FtsP50Ms: ftsStats.P50,
-                FtsP95Ms: ftsStats.P95,
-                FtsAllocBytes: ftsStats.Alloc,
-                VectorP50Ms: vectorStats.P50,
-                VectorP95Ms: vectorStats.P95,
-                VectorAllocBytes: vectorStats.Alloc,
-                EndToEndP50Ms: endToEndStats.P50,
-                EndToEndP95Ms: endToEndStats.P95,
-                EndToEndAllocBytes: endToEndStats.Alloc);
+                FtsP50Ms: fts.P50,
+                FtsP95Ms: fts.P95,
+                FtsAllocBytes: fts.Alloc,
+                HybridP50Ms: hybrid.P50,
+                HybridP95Ms: hybrid.P95,
+                HybridAllocBytes: hybrid.Alloc,
+                EndToEndP50Ms: endToEnd.P50,
+                EndToEndP95Ms: endToEnd.P95,
+                EndToEndAllocBytes: endToEnd.Alloc);
         }
         finally
         {
-            BenchmarkPaths.TryDeleteDirectory(tempRoot);
+            BenchmarkPaths.TryDeleteDirectory(root);
         }
     }
 
-    private static (double P50, double P95, long MedianAlloc) MeasureSync(int warmup, int iterations, Action<int> action)
+    private static (double P50, double P95, long Alloc) MeasureSync(int warmup, int iterations, Action<int> action)
     {
         for (var i = 0; i < warmup; i++)
             action(i);
@@ -255,23 +180,14 @@ internal static class PerfRunner
             sw.Restart();
             action(i);
             sw.Stop();
-            var afterAlloc = GC.GetAllocatedBytesForCurrentThread();
             times.Add(sw.Elapsed.TotalMilliseconds);
-            allocs.Add(Math.Max(0, afterAlloc - beforeAlloc));
+            allocs.Add(Math.Max(0, GC.GetAllocatedBytesForCurrentThread() - beforeAlloc));
         }
 
-        times.Sort();
-        allocs.Sort();
-        return (
-            RecallEvaluation.Percentile(times, 0.50),
-            RecallEvaluation.Percentile(times, 0.95),
-            allocs[allocs.Count / 2]);
+        return Summarize(times, allocs);
     }
 
-    private static async Task<(double P50, double P95, long MedianAlloc)> MeasureAsync(
-        int warmup,
-        int iterations,
-        Func<int, Task> action)
+    private static async Task<(double P50, double P95, long Alloc)> MeasureAsync(int warmup, int iterations, Func<int, Task> action)
     {
         for (var i = 0; i < warmup; i++)
             await action(i);
@@ -281,88 +197,87 @@ internal static class PerfRunner
         var sw = new Stopwatch();
         for (var i = 0; i < iterations; i++)
         {
+            // An awaited call may continue on another thread, so count the whole process.
             var beforeAlloc = GC.GetTotalAllocatedBytes(precise: false);
             sw.Restart();
             await action(i);
             sw.Stop();
-            var afterAlloc = GC.GetTotalAllocatedBytes(precise: false);
             times.Add(sw.Elapsed.TotalMilliseconds);
-            allocs.Add(Math.Max(0, afterAlloc - beforeAlloc));
+            allocs.Add(Math.Max(0, GC.GetTotalAllocatedBytes(precise: false) - beforeAlloc));
         }
 
-        times.Sort();
-        allocs.Sort();
-        return (
-            RecallEvaluation.Percentile(times, 0.50),
-            RecallEvaluation.Percentile(times, 0.95),
-            allocs[allocs.Count / 2]);
+        return Summarize(times, allocs);
     }
 
-    private static void GenerateSyntheticCorpus(string memoryDir, int targetUnits)
+    private static (double P50, double P95, long Alloc) Summarize(List<double> times, List<long> allocs)
+    {
+        times.Sort();
+        allocs.Sort();
+        return (BenchmarkStats.Percentile(times, 0.50), BenchmarkStats.Percentile(times, 0.95), allocs.Count == 0 ? 0 : allocs[allocs.Count / 2]);
+    }
+
+    /// <summary>
+    /// Writes about half the target as short pages (one chunk each) and half as transcripts of six turns (two chunks
+    /// each). The index decides the real chunk count, which the report gives.
+    /// </summary>
+    private static (int Pages, int Transcripts) GenerateSyntheticCorpus(string memory, string raw, int targetChunks)
     {
         var utf8NoBom = new UTF8Encoding(false);
-        var workstreamsSb = new StringBuilder("## Workstream\n");
-        foreach (var ws in Workstreams)
-            workstreamsSb.Append(CultureInfo.InvariantCulture, $"### {ws}\nBackground: Synthetic benchmark workstream {ws}.\n");
-        File.WriteAllText(Path.Combine(memoryDir, "workstreams.md"), workstreamsSb.ToString(), utf8NoBom);
-
-        // ~85% page units (4 units per page: 1 clue + 3 sections), ~15% activity units.
-        var pageCount = Math.Max(4, (int)Math.Ceiling(targetUnits * 0.85 / 4.0));
-        var activityCount = Math.Max(4, targetUnits - pageCount * 4);
-
-        foreach (var ws in Workstreams)
-            Directory.CreateDirectory(Path.Combine(memoryDir, "pages", ws));
-
+        var pagesDir = Path.Combine(memory, "pages");
+        Directory.CreateDirectory(pagesDir);
+        var pageCount = Math.Max(1, targetChunks / 2);
         for (var i = 0; i < pageCount; i++)
         {
-            var ws = Workstreams[i % Workstreams.Length];
-            var type = PageTypes[i % PageTypes.Length];
             var topic = Topics[i % Topics.Length];
             var code = CodeTerms[i % CodeTerms.Length];
             var day = new DateOnly(2026, 8, 1).AddDays(i % 90);
-            var slug = $"item-{i:D4}";
             var content = $$"""
                 ---
                 title: {{topic}}处理记录 #{{i}}
-                aliases: [{{topic}}故障-{{i}}, {{code}} 排查-{{i}}]
-                dates: { first: {{day:yyyy-MM-dd}}, last: {{day:yyyy-MM-dd}} }
-                type: {{type}}
+                type: {{PageTypes[i % PageTypes.Length]}}
+                tags: [{{Tags[i % Tags.Length]}}]
+                verified: {{day:yyyy-MM-dd}}
                 ---
 
                 ## 背景
-                在 {{ws}} 主线运行期间观测到 {{topic}}，涉及组件 {{code}} 与批处理任务 #{{i}}。
+                在 {{Tags[i % Tags.Length]}} 运行期间观测到 {{topic}}，涉及组件 {{code}} 与批处理任务 #{{i}}。参见 [[item-{{(i + 1) % pageCount:D5}}]]。
 
                 ## 排查过程
                 通过核对慢查询与服务指标定位到 {{code}} 参数配置偏保守，调整并发上限并复测通过。
 
                 ## 结论
-                在 dev-box 与 build-node 统一落地新参数，并保留回滚检查清单（编号 {{i}}）。
+                在 dev-box 与 workstation 统一落地新参数，并保留回滚检查清单（编号 {{i}}）。
                 """;
-            File.WriteAllText(Path.Combine(memoryDir, "pages", ws, slug + ".md"), content.ReplaceLineEndings("\n") + "\n", utf8NoBom);
+            File.WriteAllText(Path.Combine(pagesDir, $"item-{i:D5}.md"), content.ReplaceLineEndings("\n") + "\n", utf8NoBom);
         }
 
-        Directory.CreateDirectory(Path.Combine(memoryDir, "recent"));
-        var recentSb = new StringBuilder();
-        DateOnly? currentDay = null;
-        for (var i = 0; i < activityCount; i++)
+        var month = Path.Combine(raw, "workstation", "claude", "2026-10");
+        Directory.CreateDirectory(month);
+        var transcriptCount = Math.Max(1, targetChunks / 4);
+        for (var i = 0; i < transcriptCount; i++)
         {
-            var dayOffset = (int)((long)i * 28 / Math.Max(1, activityCount));
-            var day = new DateOnly(2026, 10, 1).AddDays(dayOffset);
-            if (day != currentDay)
-            {
-                recentSb.Append(CultureInfo.InvariantCulture, $"## {day:yyyy-MM-dd}\n");
-                currentDay = day;
-            }
-            var ws = Workstreams[i % Workstreams.Length];
             var topic = Topics[i % Topics.Length];
             var code = CodeTerms[i % CodeTerms.Length];
-            recentSb.Append(CultureInfo.InvariantCulture, $"- [{ws}] 完成第 {i} 轮 {topic} 验证并更新 {code} 配置\n  <!-- on dev-box -->\n");
+            var lines = new StringBuilder();
+            for (var turn = 0; turn < 6; turn++)
+            {
+                var role = turn % 2 == 0 ? "user" : "assistant";
+                var text = $"第 {i} 次会话第 {turn} 轮：讨论 {topic}，检查 {code} 的配置与日志，" + string.Concat(Enumerable.Repeat("记录现象和下一步。", 20));
+                lines.Append(CultureInfo.InvariantCulture, $$"""{"ts":"2026-10-{{1 + i % 28:D2}}T09:00:{{turn:D2}}.000Z","role":"{{role}}","text":"{{text}}"}""").Append('\n');
+            }
+            File.WriteAllText(Path.Combine(month, $"s{i:D5}.jsonl"), lines.ToString(), utf8NoBom);
         }
-        File.WriteAllText(Path.Combine(memoryDir, "recent", "2026-10.md"), recentSb.ToString(), utf8NoBom);
+
+        return (pageCount, transcriptCount);
     }
 
-    private static float[] RandomUnitVector(Random rng, int dimension)
+    /// <summary>A unit vector seeded by the text, so the same text always embeds the same way.</summary>
+    private static float[] TextVector(string text, int dimension)
     {
+        var seed = 0;
+        foreach (var c in text)
+            seed = unchecked(seed * 31 + c);
+        var rng = new Random(seed);
         var vector = new float[dimension];
         double sumSq = 0;
         for (var i = 0; i < dimension; i++)
@@ -380,14 +295,14 @@ internal static class PerfRunner
     private static void PrintReport(TextWriter output, PerfBenchmarkReport report)
     {
         output.WriteLine($"=== Performance Benchmark (dim={report.Dimension}, warmup={report.Warmup}, iterations={report.Iterations}) ===");
-        output.WriteLine($"{"Units",7} | {"SyncCold",9} | {"SyncInc",8} | {"FTS5 P50/P95",15} | {"FTS Alloc",10} | {"Vector P50/P95",16} | {"Vec Alloc",10} | {"EndToEnd P50/P95",17} | {"E2E Alloc",10}");
+        output.WriteLine($"{"Chunks",7} | {"SyncCold",9} | {"SyncInc",8} | {"FTS5 P50/P95",15} | {"FTS Alloc",10} | {"Hybrid P50/P95",16} | {"Hyb Alloc",10} | {"EndToEnd P50/P95",17} | {"E2E Alloc",10}");
         output.WriteLine(new string('-', 127));
         foreach (var s in report.Scales)
         {
             output.WriteLine(
-                $"{s.ActualUnits,7} | {s.SyncColdMs,7:F1}ms | {s.SyncIncrementalMs,6:F1}ms | "
+                $"{s.Chunks,7} | {s.SyncColdMs,7:F1}ms | {s.SyncIncrementalMs,6:F1}ms | "
                 + $"{s.FtsP50Ms,6:F2}/{s.FtsP95Ms,6:F2}ms | {FormatBytes(s.FtsAllocBytes),10} | "
-                + $"{s.VectorP50Ms,6:F2}/{s.VectorP95Ms,6:F2}ms | {FormatBytes(s.VectorAllocBytes),10} | "
+                + $"{s.HybridP50Ms,6:F2}/{s.HybridP95Ms,6:F2}ms | {FormatBytes(s.HybridAllocBytes),10} | "
                 + $"{s.EndToEndP50Ms,7:F2}/{s.EndToEndP95Ms,7:F2}ms | {FormatBytes(s.EndToEndAllocBytes),10}");
         }
     }
@@ -398,65 +313,4 @@ internal static class PerfRunner
         >= 1024 => $"{bytes / 1024.0:F1} KB",
         _ => $"{bytes} B",
     };
-
-    /// <summary>Zero-latency loopback HTTP model stub so end-to-end perf runs exclude real model inference time.</summary>
-    private sealed class ZeroLatencyModelStub : IAsyncDisposable
-    {
-        private readonly WebApplication _app;
-        private readonly string _singleEmbeddingResponseJson;
-
-        private ZeroLatencyModelStub(int dimension)
-        {
-            var vector = RandomUnitVector(new Random(7), dimension);
-            var embeddingPayload = new JsonObject
-            {
-                ["data"] = new JsonArray(new JsonObject
-                {
-                    ["index"] = 0,
-                    ["embedding"] = new JsonArray(vector.Select(value => JsonValue.Create(value)).ToArray()),
-                }),
-            };
-            _singleEmbeddingResponseJson = embeddingPayload.ToJsonString();
-
-            var builder = WebApplication.CreateSlimBuilder();
-            builder.Logging.ClearProviders();
-            builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, 0));
-            _app = builder.Build();
-            _app.MapPost("/v1/embeddings", () => Results.Content(_singleEmbeddingResponseJson, "application/json"));
-            _app.MapPost("/v1/rerank", async (HttpRequest request) =>
-            {
-                var body = (await JsonNode.ParseAsync(request.Body))!.AsObject();
-                var count = body["documents"]!.AsArray().Count;
-                var results = new JsonArray();
-                for (var i = 0; i < count; i++)
-                {
-                    results.Add(new JsonObject
-                    {
-                        ["index"] = i,
-                        ["relevance_score"] = 1.0 - i * 0.01,
-                    });
-                }
-                return Results.Json(new JsonObject { ["results"] = results });
-            });
-        }
-
-        public Uri EmbeddingUrl { get; private set; } = null!;
-        public Uri RerankUrl { get; private set; } = null!;
-
-        public static async Task<ZeroLatencyModelStub> StartAsync(int dimension, CancellationToken cancellationToken)
-        {
-            var stub = new ZeroLatencyModelStub(dimension);
-            await stub._app.StartAsync(cancellationToken);
-            var root = new Uri(stub._app.Urls.Single());
-            stub.EmbeddingUrl = new Uri(root, "/v1/embeddings");
-            stub.RerankUrl = new Uri(root, "/v1/rerank");
-            return stub;
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await _app.StopAsync();
-            await _app.DisposeAsync();
-        }
-    }
 }

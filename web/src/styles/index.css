@@ -1,271 +1,605 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter";
-@import "./tokens.css";
 
-/* Only the tokens are offered as Tailwind's theme: the default palette, type scale, radii, shadows, sizes and weights are
-   dropped, so a class can only name a token. */
+/* The design tokens of the hand-drawn notebook. Components take every colour, font and radius from these names. */
 @theme {
-  --color-*: initial;
-  --text-*: initial;
-  --font-*: initial;
-  --font-weight-*: initial;
-  --radius-*: initial;
-  --shadow-*: initial;
-  --spacing-*: initial;
-  --height-*: initial;
-  --container-*: initial;
+  --color-paper: #f2f4f0;
+  --color-sheet: #fbfcfa;
+  --color-ink-on-forest: #ffffff;
+  --color-dot: #d3dad2;
+  --color-ink: #1f2a24;
+  --color-ink-soft: #3c4842;
+  --color-ink-muted: #56625b;
+  --color-pencil: #8fa394;
+  --color-pencil-soft: #c9d2c9;
+  --color-forest: #2f5d46;
+  --color-forest-deep: #1f4433;
+  --color-forest-wash: #e6ece5;
+  --color-forest-mist: #9fb8a7;
+  --color-amber: #b57a14;
+  --color-amber-ink: #7a4f0a;
+  --color-amber-fill: #f4d9a6;
+  --color-amber-wash: #fbf2e1;
+  --color-amber-line: #c99a45;
+  /* Errors: a rust red, kept for what failed outright. */
+  --color-rust: #9a4413;
+  --color-rust-wash: #f6ded0;
+  --color-rust-paper: #fcf0e8;
+  --color-rust-line: #d39a7c;
+  --color-tape: #e9ddbcb8;
+  /* A sticky note: the paper of notes that float over the page. */
+  --color-note: #fffbef;
+  /* The colours of the one client mark drawn here rather than taken from the icon set. */
+  --color-brand-omp-start: #ec4c9c;
+  --color-brand-omp-middle: #8d5cf0;
+  --color-brand-omp-end: #2fcfe0;
+
+  --font-sans:
+    "IBM Plex Sans", "LXGW WenKai Screen", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-serif: "Newsreader", "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --font-hand: "Long Cang", "Kaiti SC", "KaiTi", cursive;
+  --font-mono: "IBM Plex Mono", "LXGW WenKai Screen", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* The uneven corners of a hand-drawn box. */
+  --radius-sketch: 255px 15px 225px 15px / 15px 225px 15px 255px;
+  /* A gentler wobble, for boxes too small or too tall for the full one: bubbles, menus, fields. */
+  --radius-sketch-soft: 7px 11px 6px 10px / 10px 6px 11px 7px;
+
+  /* The one pen: every hand-drawn stroke is this wide. */
+  --pen: 1.5px;
+  --dot-gap: 24px;
+  --page-width: 1360px;
+  /* Wider than this, the pages sit in the top bar; narrower, they move to a bar at the bottom. */
+  --breakpoint-desk: 721px;
 }
 
-@theme inline {
-  --color-canvas: var(--tk-color-canvas);
-  --color-surface: var(--tk-color-surface);
-  --color-surface-raised: var(--tk-color-surface-raised);
-  --color-line: var(--tk-color-line);
-  --color-line-strong: var(--tk-color-line-strong);
-  --color-ink: var(--tk-color-ink);
-  --color-ink-muted: var(--tk-color-ink-muted);
-  --color-accent: var(--tk-color-accent);
-  --color-on-accent: var(--tk-color-on-accent);
-  --color-success: var(--tk-color-success);
-  --color-warning: var(--tk-color-warning);
-  --color-danger: var(--tk-color-danger);
-  --color-info: var(--tk-color-info);
-  --color-scrim: var(--tk-color-scrim);
-  --color-accent-soft: var(--tk-color-accent-soft);
-  --color-success-soft: var(--tk-color-success-soft);
-  --color-warning-soft: var(--tk-color-warning-soft);
-  --color-danger-soft: var(--tk-color-danger-soft);
-  --color-info-soft: var(--tk-color-info-soft);
-  --color-heat-0: var(--tk-color-heat-0);
-  --color-heat-1: var(--tk-color-heat-1);
-  --color-heat-2: var(--tk-color-heat-2);
-  --color-heat-3: var(--tk-color-heat-3);
-  --color-heat-4: var(--tk-color-heat-4);
-
-  --font-sans: var(--tk-font-sans);
-  --font-mono: var(--tk-font-mono);
-  --font-weight-regular: var(--tk-font-weight-regular);
-  --font-weight-medium: var(--tk-font-weight-medium);
-  --font-weight-semibold: var(--tk-font-weight-semibold);
-
-  --text-xs: var(--tk-font-size-xs);
-  --text-sm: var(--tk-font-size-sm);
-  --text-base: var(--tk-font-size-base);
-  --text-lg: var(--tk-font-size-lg);
-  --text-xl: var(--tk-font-size-xl);
-
-  --spacing-xs: var(--tk-space-xs);
-  --spacing-sm: var(--tk-space-sm);
-  --spacing-md: var(--tk-space-md);
-  --spacing-lg: var(--tk-space-lg);
-  --spacing-xl: var(--tk-space-xl);
-  /* Zero is not a design value, but the spacing scale is dropped above, so inset-0, top-0 and the like need it named. */
-  --spacing-0: 0px;
-
-  --height-control: var(--tk-size-control);
-
-  --container-content: var(--tk-size-content);
-  --container-page: var(--tk-size-page);
-
-  --radius-xs: var(--tk-radius-xs);
-  --radius-sm: var(--tk-radius-sm);
-  --radius-md: var(--tk-radius-md);
-  --radius-lg: var(--tk-radius-lg);
-  --radius-full: var(--tk-radius-full);
-
-  --shadow-rest: var(--tk-shadow-rest);
-  --shadow-hover: var(--tk-shadow-hover);
-  --shadow-pressed: var(--tk-shadow-pressed);
-  --shadow-raised: var(--tk-shadow-raised);
-
-  /* The component defaults for transitions take the motion tokens, not Tailwind's own values. */
-  --default-transition-duration: var(--tk-duration-fast);
-  --default-transition-timing-function: var(--tk-ease-standard);
+@utility bg-dotted {
+  background-color: var(--color-paper);
+  background-image: radial-gradient(var(--color-dot) 1.1px, transparent 1.3px);
+  background-size: var(--dot-gap) var(--dot-gap);
 }
 
-/* Where the floating top bar ends on screen, with the gap the page leaves under it. A top bar publishes its own measure
-   on the document; until it does, and on a page without one, it is where a bar of one row ends. It is registered as a
-   length so that a script reads it resolved. */
-@property --sticky-bar-bottom {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0px;
+@utility border-pen {
+  border-width: var(--pen);
 }
 
 @layer base {
-  :root {
-    --sticky-bar-bottom: calc(2 * var(--tk-size-nav-bar) + 2 * var(--tk-space-sm));
-    @variant lg {
-      --sticky-bar-bottom: calc(var(--tk-size-nav-bar) + 2 * var(--tk-space-sm));
-    }
-  }
-
   html {
-    scroll-padding-top: var(--sticky-bar-bottom);
+    color-scheme: light;
   }
 
-  /* Every scrolling area, the page's own included, uses the standard slim scrollbar with a transparent track; browsers
-     without `scrollbar-color` fall back to the legacy WebKit pseudo-elements, resetting `scrollbar-width` so it does
-     not suppress them. */
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--tk-color-scrollbar) transparent;
-  }
-
-  @supports not (scrollbar-color: auto) {
-    * {
-      scrollbar-width: auto;
-    }
-
-    ::-webkit-scrollbar {
-      width: var(--tk-size-scrollbar);
-      height: var(--tk-size-scrollbar);
-    }
-
-    ::-webkit-scrollbar-track,
-    ::-webkit-scrollbar-corner {
-      background: transparent;
-    }
-
-    /* The clear border insets the thumb from the edge, so it reads as a slim bar inside a wider target. */
-    ::-webkit-scrollbar-thumb {
-      border: calc(var(--tk-size-scrollbar) / 4) solid transparent;
-      border-radius: var(--tk-size-scrollbar);
-      background-color: var(--tk-color-scrollbar);
-      background-clip: padding-box;
-    }
-
-    ::-webkit-scrollbar-thumb:hover {
-      background-color: var(--tk-color-ink-muted);
-    }
-  }
-
-  html,
   body {
-    background-color: var(--tk-color-canvas);
-    color: var(--tk-color-ink);
-    font-family: var(--tk-font-sans);
-    font-size: var(--tk-font-size-base);
-    line-height: var(--tk-line-height-normal);
-    -webkit-font-smoothing: antialiased;
+    @apply bg-dotted font-sans text-ink antialiased;
+    margin: 0;
   }
-}
 
-/* Focus rings throughout the interface use box-shadow, which Forced Colors Mode strips; restore a system outline there. */
-@media (forced-colors: active) {
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
   :focus-visible {
-    outline: var(--tk-border-thick) solid CanvasText;
-    outline-offset: var(--tk-border-thick);
+    outline: 2px solid var(--color-forest);
+    outline-offset: 3px;
   }
 }
 
-/* The soft look's motion for a control or card that answers the pointer: it rises on hover and shrinks a little when
-   pressed. The distances are tokens, which the reduced-motion setting turns to nothing. */
-@utility lift {
-  transition-property: translate, scale, box-shadow, background-color, color, border-color;
-  transition-duration: var(--tk-duration-base);
-  transition-timing-function: var(--tk-ease-standard);
-  &:hover:not(:disabled, [aria-disabled="true"]) {
-    translate: 0 var(--tk-lift-hover);
-  }
-  &:active:not(:disabled, [aria-disabled="true"]) {
-    translate: 0 0;
-    scale: var(--tk-scale-pressed);
-  }
-}
+/* One mark for a list's current item, drawn on the list and anchored to that item, so it slides to whichever item
+   becomes current. --mark names the anchor; --mark-x and --mark-y grow the mark past the item (negative: shrink it).
+   The look comes from before: utilities on the list. Without anchor positioning the mark is hidden and the current
+   item keeps a static look of its own, given with not-supports-[anchor-name:--a]: utilities. */
+@layer components {
+  .slide-mark {
+    position: relative;
+    isolation: isolate;
 
-/* The inward corner where a tab card's tab meets its body: a square of the tab's radius filled with the surface but for a
-   quarter circle cut from its top right, so tab and body read as one sheet. */
-@utility card-notch {
-  width: var(--tk-radius-md);
-  height: var(--tk-radius-md);
-  background: radial-gradient(
-    circle at 100% 0,
-    transparent calc(var(--tk-radius-md) - 0.5px),
-    var(--tk-color-surface) var(--tk-radius-md)
-  );
-}
-
-/* The mark of a consolidation day on a heatmap cell, or on a cell-like tile in the legend and the day's badge: a
-   triangle in the cell's top right corner in the consolidation colour, set off from the cell by a thin gap of the
-   surface, so it reads on every heat level and does not hang on colour alone. Forced colours keep it in system
-   colours, since they would otherwise drop the backgrounds that draw it. */
-@utility consolidation-mark {
-  position: relative;
-  overflow: hidden;
-  &::before,
-  &::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    right: 0;
-    clip-path: polygon(0 0, 100% 0, 100% 100%);
-    pointer-events: none;
-  }
-  &::before {
-    width: 54%;
-    height: 54%;
-    background: var(--tk-color-surface);
-  }
-  &::after {
-    width: 40%;
-    height: 40%;
-    background: var(--tk-color-consolidation);
-  }
-  @media (forced-colors: active) {
-    &::before,
-    &::after {
-      forced-color-adjust: none;
-    }
     &::before {
-      background: Canvas;
+      position: absolute;
+      z-index: -1;
+      pointer-events: none;
+      position-anchor: var(--mark);
+      top: calc(anchor(top) - var(--mark-y, 0px));
+      bottom: calc(anchor(bottom) - var(--mark-y, 0px));
+      left: calc(anchor(left) - var(--mark-x, 0px));
+      right: calc(anchor(right) - var(--mark-x, 0px));
+
+      @media (prefers-reduced-motion: no-preference) {
+        transition-property: top, bottom, left, right;
+        transition-duration: 0.36s;
+        transition-timing-function: ease-out;
+        /* A slight overshoot, like a pen that lands a little past and settles. */
+        transition-timing-function: linear(0, 0.45 15%, 1.08 35%, 0.97 55%, 1.01 75%, 1);
+      }
     }
-    &::after {
-      background: CanvasText;
+
+    & :is([aria-current="page"], [data-current]) {
+      anchor-name: var(--mark);
+    }
+
+    /* No current item, such as an older day picked from the heatmap: no mark either. */
+    &:not(:has(:is([aria-current="page"], [data-current])))::before {
+      display: none;
+    }
+
+    @supports not (anchor-name: --a) {
+      &::before {
+        display: none;
+      }
     }
   }
 }
 
-/* A palette's swatch, for picking a palette: a disc split between the palette's accent, its consolidation mark and its
-   canvas, in whichever scheme the page shows. The element carries the palette in `data-palette`. Forced colours leave
-   it in its own colours, since the colours are what it shows. */
-@utility palette-swatch {
-  border-radius: var(--tk-radius-full);
-  box-shadow: inset 0 0 0 var(--tk-border-thin) var(--tk-color-line-strong);
-  background: conic-gradient(
-    var(--tk-color-accent) 0 50%,
-    var(--tk-color-consolidation) 0 72%,
-    var(--tk-color-canvas) 0
-  );
-  forced-color-adjust: none;
+/* Something new on the page, such as another day or a list just opened, rising softly into place. */
+.pen-enter {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-enter 0.28s ease-out both;
+  }
 }
 
-/* While the scheme or palette changes, the new look grows over the old one as a circle from where the change was asked
-   for; the script sets the centre and the radius on the root. With reduced motion asked for, the browser's own
-   cross-fade runs instead. Either way nothing in the new look runs its own colour transition. */
-@keyframes appearance-reveal {
+@keyframes pen-enter {
   from {
-    clip-path: circle(0 at var(--reveal-x) var(--reveal-y));
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+/* Strokes that draw themselves once, in answer to an action (a tick when a rule is kept, a line through one that is
+   dropped). Their paths set pathLength="1", so one dash covers any stroke. Without motion they simply appear finished. */
+.pen-draw path {
+  @media (prefers-reduced-motion: no-preference) {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: pen-draw 0.5s ease-out forwards;
+  }
+}
+
+@keyframes pen-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* A card arriving: the sheet is laid down from left to right, then what is written on it rises into place, and what
+   holds it down (clip or pin) is pressed on last. Cards side by side arrive one after another where the browser
+   can count them. Without motion they are simply there. */
+@property --pen-card-after {
+  /* Registered, so sibling-index() is counted on the card itself and its children inherit the result. */
+  syntax: "<time>";
+  inherits: true;
+  initial-value: 0ms;
+}
+
+.pen-card {
+  @supports (order: sibling-index()) {
+    --pen-card-after: calc((min(sibling-index(), 6) - 1) * 70ms);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    & > .pen-card-sheet {
+      animation: pen-card-sheet 0.45s cubic-bezier(0.4, 0, 0.2, 1) var(--pen-card-after) backwards;
+    }
+
+    & > .pen-card-body {
+      animation: pen-enter 0.3s ease-out calc(var(--pen-card-after) + 0.2s) both;
+    }
+
+    & > .pen-card-fasten {
+      animation: pen-card-fasten 0.32s cubic-bezier(0.3, 1.5, 0.5, 1) calc(var(--pen-card-after) + 0.36s) both;
+    }
+
+    /* Something failed: the card shakes once, on arriving or on turning red. */
+    &[data-tone="danger"] {
+      animation: pen-shake 0.35s ease-in-out 0.15s;
+    }
+  }
+}
+
+/* Uncovered from the left, with room for the edge's stroke outside the box; once laid down nothing is clipped. */
+@keyframes pen-card-sheet {
+  from {
+    clip-path: inset(-4px 100% -4px -4px);
+    opacity: 0.4;
   }
   to {
-    clip-path: circle(var(--reveal-radius) at var(--reveal-x) var(--reveal-y));
+    clip-path: inset(-4px 0 -4px -4px);
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  :root.appearance-reveal::view-transition-old(root) {
-    animation: none;
-  }
-
-  :root.appearance-reveal::view-transition-new(root) {
-    z-index: 1;
-    mix-blend-mode: normal;
-    animation: appearance-reveal var(--tk-duration-reveal) var(--tk-ease-standard);
+@keyframes pen-card-fasten {
+  from {
+    opacity: 0;
+    scale: 1.35;
   }
 }
 
-:root.appearance-reveal *,
-:root.appearance-reveal *::before,
-:root.appearance-reveal *::after {
-  transition: none;
+/* A text button's wavy underline: faint at rest, drawn again in full under the pointer or the keyboard. */
+.pen-link path {
+  stroke-opacity: 0.45;
+  transition: stroke-opacity 0.2s;
+}
+
+.pen-link:enabled:is(:hover, :focus-visible) path {
+  stroke-opacity: 1;
+
+  @media (prefers-reduced-motion: no-preference) {
+    stroke-dasharray: 1;
+    animation: pen-redraw 0.4s ease-out both;
+  }
+}
+
+@keyframes pen-redraw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* A modal note on paper: it drops onto the page with a small overshoot and lifts away when closed, while the page
+   behind dims like pencil shading. Scrolling over it or its backdrop stays with it, not the page behind. */
+.pen-dialog {
+  overscroll-behavior: contain;
+
+  &::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background-color: color-mix(in srgb, var(--color-ink) 28%, transparent);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    opacity: 0;
+    translate: 0 -28px;
+    rotate: -1.5deg;
+    transition:
+      opacity 0.2s ease-out,
+      translate 0.32s linear(0, 0.45 15%, 1.08 35%, 0.97 55%, 1.01 75%, 1),
+      rotate 0.32s ease-out,
+      overlay 0.32s allow-discrete,
+      display 0.32s allow-discrete;
+
+    &::backdrop {
+      opacity: 0;
+      transition:
+        opacity 0.25s ease-out,
+        overlay 0.32s allow-discrete,
+        display 0.32s allow-discrete;
+    }
+
+    &[open] {
+      opacity: 1;
+      translate: 0 0;
+      rotate: 0deg;
+
+      &::backdrop {
+        opacity: 1;
+      }
+    }
+
+    @starting-style {
+      &[open] {
+        opacity: 0;
+        translate: 0 -28px;
+        rotate: -1.5deg;
+
+        &::backdrop {
+          opacity: 0;
+        }
+      }
+    }
+  }
+}
+
+/* Motion that runs by itself is kept for what waits on you: the star of a rule waiting to be confirmed, swaying slightly. */
+.pen-sway {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-sway 3.2s ease-in-out infinite;
+  }
+}
+
+/* A hint on paper: a small note that appears beside the pointer. It animates scale, not translate, which positions it. */
+.pen-hint {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-hint 0.12s ease-out both;
+  }
+}
+
+@keyframes pen-hint {
+  from {
+    opacity: 0;
+    scale: 0.94;
+  }
+}
+
+@keyframes pen-sway {
+  50% {
+    transform: rotate(-8deg) scale(1.06);
+  }
+}
+
+/* A popover opening: it lands with a little bounce from where it was opened. */
+.pen-popover:popover-open {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-pop 0.22s cubic-bezier(0.3, 1.4, 0.5, 1) both;
+  }
+}
+
+@keyframes pen-pop {
+  from {
+    opacity: 0;
+    scale: 0.94;
+  }
+}
+
+/* Something on its way, such as a connection being tried. */
+.pen-spin {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-spin 0.9s linear infinite;
+  }
+}
+
+@keyframes pen-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* A field the page refused, shaken once as the reason appears under it. */
+.pen-shake {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-shake 0.35s ease-in-out;
+  }
+}
+
+@keyframes pen-shake {
+  25% {
+    translate: -3px 0;
+  }
+  75% {
+    translate: 3px 0;
+  }
+}
+
+/* A count asking to be seen, breathing slowly. */
+.pen-breathe {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-breathe 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes pen-breathe {
+  50% {
+    scale: 1.15;
+  }
+}
+
+/* A stamp pressed onto the page: it comes down from above, lands with a thump and settles askew. */
+.pen-stamp {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-stamp 0.34s cubic-bezier(0.3, 1.4, 0.5, 1) both;
+  }
+}
+
+@keyframes pen-stamp {
+  from {
+    opacity: 0;
+    scale: 1.6;
+  }
+  60% {
+    opacity: 0.95;
+  }
+}
+
+/* The magnifier going over the notes while a search runs. */
+.pen-rummage {
+  transform-box: fill-box;
+  transform-origin: 30% 30%;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-rummage 2.2s ease-in-out infinite;
+  }
+}
+
+@keyframes pen-rummage {
+  25% {
+    translate: -14px -4px;
+    rotate: -8deg;
+  }
+  50% {
+    translate: -24px 6px;
+  }
+  75% {
+    translate: -8px 8px;
+    rotate: 6deg;
+  }
+}
+
+/* What a search or a source points at in a conversation: swept over with a highlighter once it is in view. */
+.pen-found {
+  background-image: linear-gradient(
+    transparent 0,
+    color-mix(in srgb, var(--color-amber-fill) 65%, var(--color-sheet)) 0
+  );
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-found 0.7s ease-out 0.25s both;
+  }
+}
+
+@keyframes pen-found {
+  from {
+    background-size: 0 100%;
+  }
+}
+
+/* Markdown from memory, set like a page of the notebook: serif headings with room above, lists hung on small pen
+   marks, code on a strip of paper. Long words and paths break rather than push the page wider. */
+@layer components {
+  .pen-prose {
+    font-size: 16px;
+    line-height: 1.75;
+    color: var(--color-ink-soft);
+    overflow-wrap: anywhere;
+
+    & > :first-child {
+      margin-top: 0;
+    }
+
+    & > :last-child {
+      margin-bottom: 0;
+    }
+
+    & :is(p, ul, ol, pre, blockquote, table) {
+      margin: 0 0 0.9em;
+    }
+
+    & :is(h1, h2, h3, h4) {
+      margin: 1.6em 0 0.5em;
+      font-family: var(--font-serif);
+      font-weight: 600;
+      line-height: 1.35;
+      color: var(--color-ink);
+    }
+
+    & h1 {
+      font-size: 1.35em;
+    }
+
+    & h2 {
+      font-size: 1.2em;
+    }
+
+    & :is(h3, h4) {
+      font-size: 1.05em;
+    }
+
+    & strong {
+      font-weight: 600;
+      color: var(--color-ink);
+    }
+
+    & :is(ul, ol) {
+      padding-left: 1.4em;
+    }
+
+    & ul {
+      list-style: none;
+
+      & > li {
+        position: relative;
+
+        /* A short pen dash in place of a bullet. */
+        &::before {
+          content: "";
+          position: absolute;
+          top: 0.86em;
+          left: -1em;
+          width: 0.5em;
+          height: 1.5px;
+          border-radius: 1px;
+          background: var(--color-pencil);
+          rotate: -8deg;
+        }
+      }
+    }
+
+    & li + li {
+      margin-top: 0.3em;
+    }
+
+    & li > :is(ul, ol) {
+      margin: 0.3em 0 0;
+    }
+
+    & ol {
+      list-style: decimal;
+    }
+
+    & ol > li::marker {
+      font-family: var(--font-serif);
+      color: var(--color-ink-muted);
+    }
+
+    & code {
+      padding: 0.05em 0.35em;
+      border-radius: var(--radius-sketch-soft);
+      background: var(--color-forest-wash);
+      font-size: 0.88em;
+      color: var(--color-ink);
+    }
+
+    & pre {
+      overflow-x: auto;
+      padding: 0.8em 1em;
+      border: var(--pen) solid var(--color-pencil-soft);
+      border-radius: var(--radius-sketch-soft);
+      background: var(--color-sheet);
+      line-height: 1.55;
+
+      & code {
+        padding: 0;
+        background: none;
+        font-size: 13px;
+      }
+    }
+
+    & blockquote {
+      padding-left: 1em;
+      border-left: 3px solid var(--color-amber-line);
+      color: var(--color-ink-muted);
+    }
+
+    & table {
+      display: block;
+      overflow-x: auto;
+      border-collapse: collapse;
+      font-size: 0.94em;
+    }
+
+    & :is(th, td) {
+      padding: 0.35em 0.8em;
+      border-bottom: 1px solid var(--color-pencil-soft);
+      text-align: left;
+    }
+
+    & th {
+      font-weight: 600;
+      color: var(--color-ink);
+    }
+
+    & hr {
+      margin: 1.6em 0;
+      border: 0;
+      border-top: var(--pen) dashed var(--color-pencil-soft);
+    }
+
+    & img {
+      max-width: 100%;
+    }
+  }
+}
+
+/* Ruled lines under handwriting, one per line of text: the rule sits where the letters rest. */
+.pen-ruled {
+  background-image: linear-gradient(transparent calc(100% - 1.5px), var(--color-forest-mist) 0);
+  background-size: 100% 1lh;
+  background-position: 0 -0.12lh;
+}
+
+/* A bar of a small chart drawn upwards, each a moment after the one before it (--grow-delay). */
+.pen-grow {
+  transform-box: fill-box;
+  transform-origin: bottom;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-grow 0.45s cubic-bezier(0.3, 1.3, 0.5, 1) var(--grow-delay, 0ms) both;
+  }
+}
+
+@keyframes pen-grow {
+  from {
+    scale: 1 0;
+  }
 }

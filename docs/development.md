@@ -1,143 +1,106 @@
 # TacitMemory 开发指南
 
-本文档提供代码地图、测试接缝、常用命令，以及提示词、Web 界面与核心术语的工程约定。系统行为见 [`design.md`](design.md)，架构取舍见 [`decisions.md`](decisions.md)。
+本文档提供代码地图、测试接缝、常用验证命令、Web 界面工程约定与核心术语速查。系统行为见 [`design.md`](design.md)，架构取舍见 [`decisions.md`](decisions.md)。
 
 ## 1. 架构与模块边界
 
 ```mermaid
 flowchart LR
-    Client[客户端] -->|HTTP MCP /mcp| Mcp
-    User[用户] -->|tacit 命令| Cli
-    Browser[浏览器] -->|/ui 与 /api| Admin
-    Cli -->|管理 API /api| Admin
-    subgraph Host["tacit serve（ASP.NET Core）"]
-        Mcp[MCP 工具与资源]
-        Admin[管理 API 与 Web 界面]
+    Agent[AI 客户端] -->|托管区块| Context[上下文文件]
+    Agent -->|tacit CLI| Cli
+    User[用户] -->|tacit CLI| Cli
+    Browser[浏览器] -->|/ui 网页 · /api| Host
+    Cli -->|HTTP /api| Host
+    Cli -->|init / check / guide / probe| Core
+    subgraph Host["TacitMemory.Host（ASP.NET Core）"]
+        Api[TacitHost / TacitApi / WebInterface]
     end
-    Cli -->|init / connect / disconnect / show / probe| Facade
-    Mcp -->|Tools| Service
-    Admin -->|Browse / Reports / Settings / Maintenance / Access| Service
+    Api --> Service
     subgraph Core["TacitMemory.Core"]
-        Facade[门面 Tacit]
-        Service[MemoryService]
-        Writer[记忆写入]
-        Index[派生索引与检索]
-        Judge[判断]
-        Upkeep[派生产物维护]
-        Consolidation[整理报告]
-        Backup[备份与恢复]
+        Service[TacitService]
+        Writes[MemoryWrites / Gatekeeper]
+        Search[MemorySearch / SearchIndex]
+        Injection[ContextInjector / ManagedBlock]
+        Capture[TranscriptCollector / SessionFormats]
+        Sync[RepoSync / WriteJournal]
     end
-    Facade --> Service
-    Service --> Writer & Index & Consolidation & Backup
-    Writer --> Judge & Upkeep
-    Upkeep --> Index & Files[上下文文件与 skill]
-    Writer --> Repo[(记忆仓库<br>Markdown + Git)]
-    Index --> Db[(.cache/index.db<br>SQLite)]
-    Index --> Aux[嵌入 / reranker]
-    Judge --> Decision[决策模型]
+    Service --> Writes & Search & Injection & Capture & Sync
+    Writes --> Memory[(memory/<br>Markdown + Git)]
+    Capture --> Raw[(raw/<br>JSONL + Git)]
+    Sync --> Memory & Raw
+    Injection --> Context
+    Search --> Db[(cache/index.db<br>SQLite + FTS5)]
+    Search & Writes --> Models[Embedding / Decision 模型]
 ```
 
 ### 程序集边界
 
 | 程序集 | 职责 | 依赖 |
 | :--- | :--- | :--- |
-| `TacitMemory.Core` | 全部记忆与业务规则。仅公开门面 `Tacit`、`MemoryService` 及其子门面（`Tools`、`Browse`、`Reports`、`Settings`、`Maintenance`、`Access`）、契约类型与 `Localized`，其余均为 `internal` | 无 |
-| `TacitMemory.Host` | HTTP 入口，分 `Mcp/`、`Api/`、`Web/` 三块，只做协议映射与安全防护，不含业务规则 | `Core` |
-| `TacitMemory.Cli` | 命令行入口。`Program.cs` 唯一读取进程与环境，命令经 `CliConsole` 读写控制台；需服务的命令调管理 API，其余直调门面 | `Core`、`Host` |
+| `TacitMemory.Core` | 全部记忆、解析、写入、检索、采集、同步与配置规则；类型全部保持 `internal`，经 `InternalsVisibleTo` 只对 `Host`、`Cli`（`tacit`）、`Benchmarks` 与测试开放 | 无 |
+| `TacitMemory.Host` | 薄 HTTP 入口（`TacitHost`、`TacitApi`、`ApiJson`、`WebInterface`），负责 Kestrel 监听、安全护栏、JSON 源生成契约、OpenAPI 文档与 `/ui` 网页托管，不含业务规则，同样只对 `Cli` 与测试开放 | `Core` |
+| `TacitMemory.Cli` | 命令行入口、命令帮助、内置写入指南（`AgentGuide`）、服务日志配置与 HTTP 客户端封装。除离线命令 `init`、`check`、`guide`、`probe`、`help` 与启动服务的 `serve` 外，全部经 HTTP 调用 `/api/*` | `Core`、`Host` |
 
-### Core 关键数据流与不变量
+### Core 代码地图与不变量
 
-- **`MemoryService`**：分进程级外壳（读写锁 `MaintenanceGate`、访问控制、客户端记录、`DerivedUpkeep`、重载生命周期）与配置级运行时（索引、辅助模型、工具、备份、同步、文件监听），启动与重载走同一构建路径。
-- **配置与路径**：配置键在 `Configuration/ConfigKeys` 单一声明并派生加载、写出、设置页 schema 与密钥处理；仓库路径由 `MemoryLayout` 统一管理。SQLite 连接显式关闭连接池以便随时删库重建。
-- **写入流**：工具经 `MemoryService.Tools` 取写锁 → 开启同步时先拉取 → 参数校验、凭据检测、短码核对与 `ChoiceJudge` 判断 → `MemoryWriter` 按行定点修改并单文件提交 → 同步索引 → 通知 `DerivedUpkeep` 刷新服务端说明、常驻区块及后台推送/自动备份。所有 `git` 调用须加 `-c core.quotepath=off` 并以 UTF-8 读取。
-- **检索流**：`RecallPipeline` 按条件筛选 → FTS5 全文与零拷贝 SIMD 余弦向量召回 → RRF 融合 → 有界 1-hop 派生页图扩展 → Reranker 精排 → 白盒调分与两层通用门控。读取入口 `MemoryReader` 要求显式声明是否计入使用统计。
-- **外部变化**：`FileSourceWatch` 监听记忆仓库与 `prompts/`，经 `DerivedUpkeep` 300 ms 去抖刷新；连续失败 5 次后标为索引可能过期，下次检索前全量兜底。
+- **配置与初始化（`Settings/`、`Configuration/`）**：`SettingsLoader` 严格校验 `config.yaml` 并拒绝未知键；`ConfigFile` 读写 `config.yaml` 的书面值并按固定顺序只渲染非默认项；`SettingsEditor` 为 `/api/settings` 组装各项的值、默认值与来源，保存时校验哈希、应用改动、经 `SettingsLoader` 校验后原子写盘（密钥只写不读）；`ClientPresets` 提供客户端预设；`TacitInit` 初始化双仓 `.gitattributes` 与空配置。
+- **文档解析与校验（`Documents/`）**：`PersonaText`、`CandidateList`、`WorkstreamText`、`PageText`、`ApplyTags`（`{expr}` 表达式解析与求交）与离线检查器 `MemoryCheck`（`tacit check`）。所有仓库文件经 `Injection/TextFile` 以 UTF-8 无 BOM、LF 写盘。
+- **写入与守门（`Writing/`、`Decisions/`）**：`MemoryWrites` 串联凭据硬检（`CredentialCheck`）、1 步查重（`Gatekeeper`，内置 `NoneThreshold = 0.50`）、定点写盘（`PageEdit`、`PersonaEdit`、`WorkstreamEdit`）与单次原子提交。
+- **索引与检索（`Search/`、`Index/`）**：`SearchIndex` 维护 `cache/index.db`（显式 `Pooling=False`、`PRAGMA quick_check` 损坏自愈、`Rebuild()` 删库清向量重来），`Chunker` 保证 ≤ 2000 字短页不拆分并按对话轮次切分原始会话；`MemorySearch` 执行双层 RRF 召回、Pages `supersedes`/wikilink 图扩展、Top-8+Top-8 合并与单次 17 选 1 决策门控（默认 `DefaultAbstain = 0.85`）。
+- **采集与注入（`Transcripts/`、`Injection/`）**：`SessionFormats` 经 `Formats/` 下的 `ITranscriptFormat` 注册表分发 `claude` / `omp` / `antigravity` 主会话解析（白名单提取 + 结构/零提取哨兵，提取原生标题、`cwd` 与工具意图摘要，并清洗 `user` 系统注入标签）；`Redaction` 脱敏后再截断工具摘要与 `meta`；`TranscriptCollector` 过滤无回复残局与极短单轮探活、维护静默窗口（可由 `--force` 单次跳过）与 `state/transcripts.json` 水位线；`TranscriptFiles` 提供 O(1) 头尾读取与单遍摘要读取。`ContextInjector` + `ManagedBlock` + `ContextFile` 按客户端独立渲染受管区块。
+- **同步与编排（`Sync/`、`Service/`、`Models/`）**：`RepoSync` + `WriteJournal` 持有每仓串行锁，服务提交携带 `Tacit-Op` trailer 防止 rebase 后重复重放，落盘后的本地 git 操作不受请求取消中断；`TacitService` 先完成冷索引与托管区块刷新再绑定 HTTP 监听，并通过串行去重的 `Background` 队列协调监听、定时拉取、定时采集与后台向量补算。`ModelClient` 对 429/5xx/网络故障做短重试（无冷却状态机）。
+
+### 新增客户端会话采集格式清单
+
+为新客户端接入原始会话采集时，按以下 5 步改动即可：
+1. 在 `src/TacitMemory.Core/Transcripts/Formats/` 下实现 `ITranscriptFormat`（发现主会话文件并跳过子代理目录、按行提取用户/助手/单行工具意图与可选 `meta`、清洗该客户端系统注入噪音）；
+2. 在 `SessionFormats.cs` 的格式注册表中注册名称与别名（`SettingsLoader`、`ApplyTags` 与客户端过滤均自动同步）；
+3. 若该客户端需要开箱预设，在 `Settings/ClientPresets.cs` 补充上下文文件与会话目录路径；
+4. 遵守隐私与稳健性约束：敏感字段统一交由 `Redaction` 脱敏后再截断，损坏行按行跳过，不把 thinking / 工具输出 / 图片写入 `raw/`；
+5. 在 `tests/TacitMemory.Core.Tests/TranscriptCaptureTests.cs` 补充脱敏样本与边界测试（含子代理跳过、噪音清洗与零提取哨兵）。
 
 ### 前端工程约定（`web/`）
 
-- `web/openapi.json` 为管理 API 快照，经脚本生成 `src/api/schema.ts`；变更命令旁声明失效范围（`*_AFFECTS`）。
-- 路由统一在 `src/lib/routes.ts` 构建与解析；外观状态与切换动效收口在 `src/lib/appearance.ts`。
-- 页面目录位于 `src/pages/<页面>/`，页面间不互相导入；纯逻辑拆成同目录模块并附单元测试；中英双语字典以中文为类型基准。
-- 本地运行 `bun run dev` 时，`/api` 默认代理到本机 `18888` 端口（可用 `TACIT_SERVICE_PORT` 覆盖）。
+- **契约**：`web/openapi.json` 为 `/api/openapi.json` 的快照，`bun run generate` 据此生成 `src/api/schema.ts`；所有请求经 `src/api/client.ts` 的 `api` 与 `call` 发出。
+- **页面**：今天（`/ui/`，往日为 `/ui/day/YYYY-MM-DD`）、记忆、设置（配置、外观、运行日志、关于）三页，路由集中在 `src/app/router.tsx`，路径常量在 `src/lib/routes.ts`；未知路径显示「页面不存在」。开发模式下另有 `/ui/kit` 展示全部手绘组件，构建产物不含此页。
+- **文案**：界面上的所有文字（含 `aria-label`、`placeholder`、`title`）只写在 `src/copy/` 中，组件不写中文字面量；带数字或日期的句子写成函数。新增语言时只需按 `zh.ts` 的结构新增一份文案，并在 `copy/index.ts` 中选用。记忆文件里的结构词按文件原文显示、不翻译：画像的 Must、Defaults、About me、Capabilities、Domain、Trigger，主线与细节页的小节名（Background、State、Log 等）。原因：这些是 agent 与文件本身使用的名字，界面译成中文会让人对不上文件；中文说明写在结构词旁边。
+- **样式**：配色、字体、手绘圆角、线宽等设计令牌集中在 `src/styles/index.css` 的 `@theme` 中，组件只引用令牌类名，不写死色值。手绘元素（纸片卡片与回形针/图钉固定件、波浪下划线、标签、对勾与划线、手绘图标）统一由 `src/components/pen.tsx` 与 `doodles.tsx` 提供，保持同一种笔触；和纸胶带令牌仅用于今日页待确认便利贴。底层纸面由零依赖原生 WebGL2 画布（`src/components/PaperCanvas.tsx`）按需绘制，静置自动休眠至 0 FPS，在关闭档、无 WebGL2 或上下文丢失时无缝退回原生 CSS `bg-dotted`；外观偏好只存浏览器 `localStorage`（`src/lib/paper-prefs.ts`）。会自己动的效果放在 `prefers-reduced-motion: no-preference` 内。
+- **字体**：正文用 `IBM Plex Sans` + 霞鹜文楷 GB 屏幕版（`LXGW WenKai Screen`），标题用 `Newsreader` + `Noto Serif SC`，手写用 `Long Cang`，等宽用 `IBM Plex Mono`，全部通过本地分片按需加载（构建时只保留 WOFF2），运行时不请求任何外部域名。
+- **开发实例**：`bun run dev` 必须通过 `TACIT_SERVICE_PORT` 指向一个使用独立 `TACIT_HOME` 的开发实例，没有默认端口，以免开发页面误连存放真实记忆的服务。`just web-dev` 一步完成：构建 CLI，在 `.dev/home` 建一个不挂任何客户端、也不配模型的实例（模型在设置页上填）并起在 18990，再把 Vite 起在 5199 并对局域网开放，Ctrl-C 同时停止两者；`just dev-reset` 清空这份数据。局域网或 MagicDNS 主机名写进仓库根目录未追踪的 `.env`（`TACIT_DEV_HOSTS=name1,name2`），IP 访问无需配置。
+- **测试**：`*.test.ts` 在 Node 中测纯逻辑；`*.test.tsx` 在 jsdom 中用 Testing Library 渲染组件、以 `user-event` 模拟操作，锁住交互行为。视觉与动效仍靠浏览器目视验收。
+  - jsdom 没有 popover 与模态 dialog，`src/test-dom-setup.ts` 统一补齐：popover 由 `@oddbird/popover-polyfill` 提供，外加一段属性选择器样式（polyfill 自带的 `.\:popover-open` 选择器 jsdom 匹配不了，不补则所有弹层都算隐藏）；`<dialog>` 只有开关与 `close` 事件的简易替身，没有顶层、背景惰性与 Esc，测试里用 `dialog.close()` 模拟 Esc，真实行为在浏览器里确认。
 
 ## 2. 测试接缝与常用命令
 
-所有测试围绕公开契约编写，不访问公网或真实模型，使用进程内 HTTP 替身（`ModelDouble`、`WebDavDouble`、`ReleaseDouble`）与本地临时裸仓库模拟同步；`TestHome.ReleaseAddress` 默认指向无人监听的回环端口，更新检查不会访问 GitHub：
+所有自动化测试围绕模块边界编写，不访问公网或真实模型，使用进程内替身（`ReleaseDouble`、`ModelDouble`、本地 stub 回调、本地临时裸仓库）与 `FixedTime` 确定性推进时钟：
 
-1. **`tests/TacitMemory.Core.Tests`**：通过 `Core` 公开门面测试，每用例使用独立临时 `TestHome` 与真实 `git`；异步刷新通过 internal 入口 `SettledAsync` 与 `TestHome.Clock` 确定性推进。
-2. **`tests/TacitMemory.Host.Tests`**：进程内启动真实 HTTP `ServiceHost`，以 `127.0.0.2` 模拟其他设备连接。
-3. **`tests/TacitMemory.Cli.Tests`**：进程内经 `CommandLine.RunAsync` 与 `CliConsole` 执行；因静态状态限制，测试类均须标注 `[Collection(CliCollection.Name)]`。
-4. **`benchmarks/TacitMemory.Benchmarks` & `tests/TacitMemory.Benchmarks.Tests`**：独立基准工具（不进发行包），`recall` 经 `TraceRecallAsync` 评测召回率，`perf` 经 `InternalsVisibleTo` 测索引与端到端性能。
+1. **`tests/TacitMemory.Core.Tests`**：独立临时 `TestHome` + 真实 `git`；异步后台任务通过 `TacitService.IdleAsync()` 与手动 `OnFileChanged` 确定性验证。
+2. **`tests/TacitMemory.Host.Tests`**：进程内启动真实 `TacitHost`，通过 `PeerClients` 模拟本机与他机来源，验证私网来源过滤、DNS 重绑定、本机名与 `allowedHosts` 放行、设置接口、模型未配置时的拒绝与 OpenAPI 快照（`OpenApiTests`）。
+3. **`tests/TacitMemory.Cli.Tests`**：进程内经 `CommandLine.RunAsync` 与 `CliConsole` 验证命令解析、TTY 快速失败与完整读写闭环。
+4. **`benchmarks/TacitMemory.Benchmarks` & `tests/TacitMemory.Benchmarks.Tests`**：独立基准工具（不进发行包），详见 [`benchmarks.md`](benchmarks.md)。
 
 > **macOS 运行 Host / CLI 测试**：macOS 默认仅有 `127.0.0.1` 回环地址，需先添加别名（重启后失效）：`sudo ifconfig lo0 alias 127.0.0.2 up`
 
-```bash
-# .NET 定向 / 全量测试与格式
-dotnet test tests/TacitMemory.Core.Tests
-dotnet test tests/TacitMemory.Host.Tests
-dotnet test tests/TacitMemory.Cli.Tests
-dotnet test TacitMemory.slnx
-dotnet format --verify-no-changes TacitMemory.slnx
-dotnet format TacitMemory.slnx
+日常测试、格式检查、OpenAPI 快照更新、前端 `bun run check` 与 `just web-dev` 命令清单见根目录 [`AGENTS.md`](../AGENTS.md) 第 2 节；全量测试运行 `dotnet test TacitMemory.slnx`，自动格式化运行 `dotnet format TacitMemory.slnx`，修改 `build/*.sh` 时需留意兼容 macOS 自带 bash 3.2。
 
-# 修改管理 API 契约后更新并验证 OpenAPI 快照
-TACIT_UPDATE_OPENAPI=1 dotnet test tests/TacitMemory.Host.Tests --filter "FullyQualifiedName~OpenApiTests"
-dotnet test tests/TacitMemory.Host.Tests --filter "FullyQualifiedName~OpenApiTests"
+## 3. 内置引导与决策措辞约定
 
-# 前端检查与格式化（在 web/ 下，无需安装 .NET 或启动服务）
-cd web && bun run check
-cd web && bun run format
+- **全英文内置文本**：托管区块引导、CLI 帮助与 `tacit guide`（`AgentGuide.cs`）、检索与守门员发给决策模型的指令均固定为英文，精炼客观，不重复文档。
+- **措辞与阈值绑定**：`MemorySearch.Instructions`（默认 `abstainThreshold = 0.85`）与 `Gatekeeper.Instructions`（内置 `NoneThreshold = 0.50`）均与决策模型标定结果（基准采用 TypeSafe `jev-latest`）绑定；修改指令措辞后须在本地重跑 `regress` 回归或 Gatekeeper 标定。
 
-# 裁剪发行包冒烟（测试跑在未裁剪构建上，发版前必验）
-build/smoke.sh <发布目录> [<期望版本>]
-```
+## 4. 易混术语速查
 
-## 3. 提示词与判断修改约定
-
-发给模型的文字按职责分流，改写前先核对归属，避免漂移与超限：
-
-- **契约与策略分离**：调用格式、参数取值、短码来源与拒绝后「下一步」属于契约，只写在工具说明（`MemoryTools.cs`）与 `ToolText.Refuse` 中，记忆规则不复述。
-- **时机与写法分离**：规定「何时检索、何时写、权限边界」的策略必须放在开局可见的环节（常驻区块或服务端说明）；「具体怎么写」放进按需读取的 `tacit-memory` skill（`MemorySkill.cs`）。同一时机不重复写同一条规则。
-- **权限边界不可删**：红线仅由用户提出、改删画像条目须经用户同意——两处权限边界须在服务端说明与工具说明中保留。
-- **容量与调试**：服务端说明固定部分上限 3000 字符、总长 4000 字符，新增固定文字前须用 `tacit show instructions` 核对余量。所有下发文本均可通过 `tacit show <instructions|rules|resident|skill|tools|remember|consolidate>`（前四项支持 `--default`）直接检视。
-- **验证纪律**：给模型的文字固定英文；自动测试只守结构与长度上限，不锁死自然语言措辞，改动应源自真实使用摩擦并在客户端实测验证。四项决策判断的问题措辞与实测默认阈值（`decision.*`）绑定，修改判断问题措辞须重新测定对应阈值。
-
-## 4. Web 界面设计约束
-
-界面采用柔和 Bento 卡片风格，以清晰呈现状态与配置优先于装饰：
-
-- **只引用令牌**：组件与页面样式统一使用 `web/src/styles/tokens.css` 暴露的令牌类名，不写死色值、字号、间距、圆角或动效数值。仅有两个例外：显式 `0`（如 `inset-0`）与 Radix 浮层只收数字的定位参数（`sideOffset`、`collisionPadding`，取值与相近间距令牌一致）。
-- **调色盘与对比度**：新增调色盘只在 `tokens.css` 增加基础色块并在 `web/src/lib/appearance.ts` 登记名称，派生色由基础色自动算出。凡用作文字的颜色（次要文字、强调色、状态色、语法高亮）在表面色与自身浅底上均须达 4.5:1；整理日标记达 3:1 且不与警告色同色相。
-- **状态与无障碍**：不单靠颜色区分状态，须同时配图标或文字；辅助模型「未配置」不是错误，不用错误色；所有面向人的文案走中英双语字典，不硬编码；系统开启减少动态效果时退化为即时切换或简单淡入淡出。
-- **反馈控件语义统一**：
-
-| 场景 | 控件 | 约束 |
-| :--- | :--- | :--- |
-| 表单输入非法 | 字段旁错误 | 文字取自服务返回说明 |
-| 拒绝、失败或需采取行动 | 提示条（Alert） | 留在操作区旁不自动消失；**失败不只用 Toast** |
-| 命令成功、无需后续操作 | 轻提示（Toast） | 仅承载成功，右下角自动消失 |
-| 危险操作（恢复、解绑、重建索引等） | 确认对话框 | 确认按钮写明具体动作，不写「确定」 |
-| 有独立步骤的任务 | 模态对话框 | 长时间操作禁用触发按钮并展示进行态 |
-
-- **卡片层级与复用**：单视野最多两张浮起卡；染色卡每页最多一张、置顶且不放操作控件；其余按主次降级为平铺卡、描边卡（设置页）或页签卡（画像四节）。定稿部件抽至 `web/src/components/ui/` 或同页 `parts.tsx`，不合用时改部件本身，不在页面复制样式。
-- **View Transition 动效坑**：换明暗或调色盘的圆形展开动画写在 CSS 中并引用时长/缓动令牌，JS 只传圆心与半径，**禁止在 JS 里读取并解析 CSS 时长令牌**——构建压缩 CSS 时会把 `360ms` 改写成 `.36s`，按数字解析会出错。
-
-## 5. 易混术语速查
-
-公开文档、界面 i18n、提示词与代码命名遵循以下用词，避免同义词漂移：
+公开文档、代码命名与界面文案遵循以下用词，避免同义词漂移：
 
 | 中文 | 英文 | 不用 |
 | :--- | :--- | :--- |
-| 画像 / 红线 / 协作规则 / 偏好 / 档案 | Persona / Red line / Working rule / Preference / Profile | 人设、禁令、底线、指令、喜好 |
-| 主线 / 背景说明 / 近期摘要 | Workstream / Background / Recent | 项目、代码仓库名、近况清单、流水账 |
-| 活动记录 / 活动 / 汇总（周汇总、月汇总） | Activity record / Activity / Summary | 日志、时间线、日报、周报、月报 |
-| 细节页 / 小节 / 页头 / 专题 | Page / Section / Header / Topic | 笔记、卡片、chunk、front matter、话题 |
-| 线索 / 别名 / 短码 | Cues / Alias / Short code | 标签、tags、关键词、条目 ID |
-| 派生索引 / 检索追踪 / 主线简报 / 未决事项 | Derived index / Recall trace / Workstream brief / Open items | 数据库、检索调试、项目简报、TODO |
-| 整理 / 完整整理 / 整理报告 | Consolidation / Complete consolidation / Consolidation report | 体检、checkup、全量整理、lint 结果 |
-| 记忆规则 / 值得记标准 / 记忆指令 | Memory rules / Recording criteria / Memory command | 记忆提示词、写入条件、斜杠命令 |
-| 常驻区块 / 服务端说明 / 常驻与按需 | Resident block / Server instructions / Resident & On-demand | 注入区、受管区块、系统提示、Push/Pull |
-| 客户端 / 上下文文件 / 绑定 / 绑定预设 | Client / Context file / Binding / Binding preset | harness、宿主、IDE、安装、注册、适配 |
-| 辅助模型 / 不可用 / 降级 / 决策模型 | Auxiliary models / Unavailable / Degraded mode / Decision model | 小模型、离线、未配置（混用）、分类器 |
-| 常驻服务 / 管理 API / 重新加载 / 选边 | Memory service / Management API / Reload / Choose a side | 守护进程、admin、热更新、热重载、强推 |
-| 访问密码 / 调色盘 / 机器名 | Access password / Palette / Machine name | 登录密码、token、主题、皮肤、设备 ID |
+| 原始对话 / 原始仓 | Transcripts / `raw/` | 聊天记录、日志库、trace |
+| 画像 / 待审候选 / 领域规则 | Persona / Candidates / Domain rules | 人设、建议库、场景提示 |
+| 主线 / 交接记录 | Workstream / Log | 项目、流水账、日报 |
+| 细节页 / 页头 / 废弃 / 替代 | Page / Header / Deprecated / Supersedes | 笔记、卡片、front matter、删除 |
+| 适用标签前缀 | Apply tags (`{expr}`) | 环境标签、作用域码 |
+| 派生索引 / 切块 / 弃答阈值 | Derived index / Chunk / Abstain threshold | 数据库、分片、最低分 |
+| 守门员 / 查重拦截 | Gatekeeper / Duplicate block | 路由器、自动合并、分类器 |
+| 托管区块 / 上下文文件 | Managed block / Context file | 注入区、系统提示、配置文件 |
+| 嵌入模型 / 决策模型 / 降级 | Embedding model / Decision model / Degraded | 小模型、reranker、分类器 |
+| 常驻服务 / 管理 API / 主机白名单 | Service (`tacit serve`) / API / Allowed hosts | 守护进程、MCP 服务、CORS 白名单 |

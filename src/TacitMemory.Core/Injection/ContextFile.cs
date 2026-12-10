@@ -1,18 +1,15 @@
-using TacitMemory.Core.Localization;
-
 namespace TacitMemory.Core.Injection;
 
-// When appending to a file without a trailing newline, omit the trailing newline after the block too so removal restores the exact original ending.
 internal static class ContextFile
 {
-    public static bool Put(string path, string block, MemoryLanguage language)
+    public static bool Put(string path, string block)
     {
-        var (text, hasBom) = ReadOrRefuse(path, language);
+        var (text, hasBom) = ReadOrRefuse(path);
         var newline = TextFile.NewlineOf(text);
         var rendered = block.Replace("\n", newline, StringComparison.Ordinal);
 
         string updated;
-        if (FindBlock(path, text, language) is var (start, end))
+        if (FindBlock(path, text) is var (start, end))
             updated = string.Concat(text.AsSpan(0, start), rendered, text.AsSpan(end));
         else if (text.Length == 0)
             updated = rendered + newline;
@@ -27,40 +24,10 @@ internal static class ContextFile
         return true;
     }
 
-    public static string? Remove(string path, MemoryLanguage language)
-    {
-        var (text, hasBom) = ReadOrRefuse(path, language);
-        if (FindBlock(path, text, language) is not var (start, end))
-            return null;
+    private static (string Text, bool HasBom) ReadOrRefuse(string path) =>
+        TextFile.Read(path) ?? throw new TacitException(TacitError.FileNotUtf8, $"{path} is not UTF-8 encoded and was left alone.");
 
-        var before = text[..start];
-        var after = text[end..];
-        if (after.Length == 0)
-        {
-            // Appended to a file without a final line break: drop both breaks added before the block.
-            before = before.EndsWith("\r\n\r\n", StringComparison.Ordinal) ? before[..^4]
-                : before.EndsWith("\n\n", StringComparison.Ordinal) ? before[..^2]
-                : before;
-        }
-        else
-        {
-            after = after.StartsWith("\r\n", StringComparison.Ordinal) ? after[2..] : after.StartsWith('\n') ? after[1..] : after;
-            before = before.EndsWith("\r\n\r\n", StringComparison.Ordinal) ? before[..^2]
-                : before.EndsWith("\n\n", StringComparison.Ordinal) ? before[..^1]
-                : before;
-        }
-
-        var updated = before + after;
-        TextFile.Write(path, updated, hasBom);
-        return updated;
-    }
-
-    public static void Check(string path, MemoryLanguage language) => FindBlock(path, ReadOrRefuse(path, language).Text, language);
-
-    private static (string Text, bool HasBom) ReadOrRefuse(string path, MemoryLanguage language) =>
-        TextFile.Read(path) ?? throw new TacitException(TacitError.FileNotUtf8, Messages.FileNotUtf8.Format(language, path));
-
-    internal static (int Start, int End)? FindBlock(string path, string text, MemoryLanguage language)
+    internal static (int Start, int End)? FindBlock(string path, string text)
     {
         var begins = new List<(int Line, int Offset)>();
         var ends = new List<(int Line, int Offset)>();
@@ -83,6 +50,6 @@ internal static class ContextFile
             return (begins[0].Offset, ends[0].Offset);
 
         var lines = string.Join(", ", begins.Concat(ends).Select(marker => marker.Line).Order());
-        throw new TacitException(TacitError.MarkersBroken, Messages.MarkersBroken.Format(language, path, lines));
+        throw new TacitException(TacitError.MarkersBroken, $"The resident block markers in {path} are incomplete or repeated (line {lines}); the file was left alone. Fix the markers by hand and try again.");
     }
 }

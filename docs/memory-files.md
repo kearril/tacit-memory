@@ -1,154 +1,147 @@
 # TacitMemory 记忆文件格式
 
-记忆仓库中的所有文件都是可直接编辑的 Markdown。服务写入时仅定位修改目标行，尽量保留其余字节；手动编辑出现格式问题时服务照常读取，并在整理报告中提示修正。
+TacitMemory 将数据拆分为两个独立私有 Git 仓库：长期提炼记忆（`memory/`，白盒 Markdown）与原始对话归档（`raw/`，规范化 JSONL）。服务写出的所有仓库文件均采用 **UTF-8 无 BOM** 与 **LF 换行**；`tacit init` 会为两仓写入 `.gitattributes`（`* text=auto eol=lf`，`memory/` 另含 `/candidates.md merge=union`）。
 
 ## 1. 目录结构
 
 ```text
-<记忆仓库>/
-├── .gitignore              # 仅含 .cache/
-├── persona.md              # 画像
-├── candidates.md           # 画像候选与拒绝列表
-├── workstreams.md          # 已成立主线的背景说明与近期摘要
-├── recent/YYYY-MM.md       # 按月活动记录，末尾可有 ## Summary
-├── pages/
-│   ├── <主线>/<slug>.md    # 细节页，目录名即所属主线
-│   └── _topics/<slug>.md   # 专题页（不属于任何主线）
-└── .cache/                 # 派生索引，不进 Git
+memory/
+├── .gitattributes
+├── persona.md                  # 行为规则与按需加载的领域规则
+├── candidates.md               # 待审阅规则（单行列表，merge=union 安全）
+├── workstreams/
+│   └── <slug>.md               # 活跃 / 暂停 / 已完成的工作主线
+└── pages/
+    └── <slug>.md               # 扁平存放的决策、教训与参考页
+
+raw/
+├── .gitattributes
+└── <machine>/<client>/<YYYY-MM>/<session>.jsonl
 ```
 
-## 2. 通用约定
+文件名 `<slug>` 仅允许小写字母、数字与连字符（`a-z`、`0-9`、`-`，首尾非连字符），可使用 `tacit check` 离线检查 `memory/` 的格式完整性、失效内链与遗留结构。
 
-- **编码与换行**：新建文件为 UTF-8 无 BOM、LF 换行；修改已有文件保留原 BOM 与换行风格。列表项用 `- `，缩进两个空格。
-- **标题与日期**：文件不写一级标题，从 `##` 开始分节；日期格式 `YYYY-MM-DD`（本地日期）。
-- **结构词固定英文**：节名、`Belongs to:`、`Scope:`、`Trigger:`、`Background:`、`Recent:`、`quote`、`on` 等格式结构词一律英文（大小写不限），与 `language` 配置无关；正文内容按记忆语言书写。
-- **来源注释**：紧跟在条目下一行的缩进 HTML 注释：
-  - 画像：`<!-- 2026-10-25 quote「请优先使用标准日志格式」 -->`（原话可省）
-  - 活动：`<!-- on dev-box quote「…」 -->`（日期由当日标题给出，`on <机器名>` 与 `quote` 均可缺其一）
-- **主线名规则**：统一小写，仅允许 `[a-z0-9._-]`；`_` 开头为系统保留名（如 `_topics`），`.` 开头不算主线。
-- **短码**：服务返回条目或小节时附带内容哈希前 6 位（如 `a3f9c2`），不写入文件；内容一改即失效。
+## 2. `persona.md`
 
-## 3. 画像（`persona.md`）
-
-前四节放全局条目，其后依次为领域块（`## Domain: <标签>`）与主线块（`## Workstream: <名>`），块内按同样的四节分三级标题：
+由顶层四节与任意数量的 `## Domain: <slug>` 构成，允许存在多行规则（如缩进代码块），不设条数与字数硬上限：
 
 ```markdown
-## Red lines
-- 不要自行发布版本或推送到公开仓库；改为先请用户确认（理由：影响外部，无法撤回）
-  <!-- 2026-10-25 quote「发布前必须问我」 -->
+# Persona
 
-## Working rules
-- 需求不清时 → 先追问确认，再给出完整方案
-  <!-- 2026-10-20 quote「先问清楚再动手」 -->
+## Must
+- Always verify before acting.
+- {workstation} Use pwsh instead of legacy Windows PowerShell.
 
-## Preferences
-- 沟通：先给结论，再列依据
+## Defaults
+- {workstation,claude|omp} Keep terminal command outputs concise.
 
-## Profile
-- 环境：Linux x64，常用 Shell 为 zsh
+## About me
+- Maintains a home server and a desktop workstation.
 
-## Domain: db-migration
-Trigger: 编写或修改数据库迁移脚本时
-### Working rules
-- 修改生产表结构 → 保持向后兼容，先加列再迁移数据
+## Capabilities
+- Local tools installed: rg, fd, jq, duckdb.
 
-## Workstream: my-app
-### Working rules
-- 发版 → 先跑全量测试
+## Domain: network-proxy
+Trigger: When editing proxy rules or debugging routing latency.
+
+### Must
+- {dev-box} Never expose loopback-only proxies to public interfaces.
 ```
 
-各节推荐句式（软性建议，服务不强制拦截）：
+- **固定四节名称**：`Must`、`Defaults`、`About me`、`Capabilities`（Domain 内的三级小节同样使用这四个名称）。
+- **Domain 声明**：`## Domain: <slug>` 后紧跟 `Trigger: <单行触发条件>`。当某 Domain 按当前机器与客户端过滤后没有任何适用规则时，托管区块会自动隐藏该 Domain。
+- **适用标签前缀 `{expr}`**：紧贴列表项 `- ` 开头、形如 `^{<expr>}\s+` 的严格匹配前缀才会被识别为适用过滤条件（代码块或 JSON 字面量不会误判）：
+  - 标签名仅限 `[a-z0-9-]+`，可同时写机器名与客户端名；
+  - `,` 表示 **AND**（所有项均须匹配），`|` 表示 **OR**（任一项匹配即可），`|` 优先级高于 `,`（如 `{workstation,claude|omp}` 表示在 `workstation` 上且客户端为 `claude` 或 `omp`）；
+  - 省略前缀表示对所有机器与客户端生效；渲染到托管区块时自动剥离 `{...}` 前缀。
 
-| 节 | 推荐句式 |
-| :--- | :--- |
-| `Red lines`（红线） | `不要 <行为>；改为 <替代做法>`（可附理由） |
-| `Working rules`（协作规则） | `<情境>时 → <做法>`（肯定句） |
-| `Preferences`（偏好） | `<维度>：<描述>` |
-| `Profile`（档案） | `<字段>：<事实>` |
+## 3. `candidates.md`
 
-## 4. 画像候选（`candidates.md`）
+用于暂存尚未经用户批准的规则建议，采用严格单行列表格式以兼容 Git `merge=union`：
 
 ```markdown
-## Candidates
-
-### 沟通：先给结论，再列依据
-Belongs to: Preferences
-- 2026-10-28 quote「先说结论」
-- 2026-10-30 quote「直接说结果」
-
-## Rejection list
-
-### 每次提交前都运行全量测试
-Belongs to: Working rules
-- 2026-10-27 quote「跑一下全部测试」
-- 2026-10-29 rejected quote「不用，只跑相关的」
+- [defaults] Prefer explicit timeouts in automation scripts.
+- [must @network-proxy] {dev-box} Verify TLS SAN entries after rotating certificates.
 ```
 
-- `Belongs to:` 之后可附 `Scope: domain:<标签>` 或 `Scope: workstream:<名>`，缺省为全局。
-- 候选全部作为整理证据，不设出现天数门槛；被拒绝的条目移入拒绝列表，相近候选不再重复提议。
+- 语法：`- [<section>] <rule>` 或 `- [<section> @<domain>] <rule>`；新增未知 Domain 且携带触发器时写在同一方括号内：`- [<section> @<domain> trigger: <触发条件>] <rule>`。
+- 审批操作按文件当前从上到下的 **1-based 序号** 执行（`tacit review approve 1 3` / `tacit review reject 2`），不维护持久条目 ID。
 
-## 5. 主线（`workstreams.md`）
+## 4. `workstreams/<slug>.md`
 
-```markdown
-## Workstream
-### my-app
-Background: 本地开发环境与部署脚手架工具。
-Recent: 核心模块已完成稳定版本发布，当前在进行代码与文档整理。
-```
-
-- 文件中有条目的名字即为已成立的主线，由整理阶段经用户确认后直接编辑维护。
-- `Background:` 必填（基本不变）；`Recent:` 可选（整理时重写）。活动记录比近期摘要新，不一致时以活动为准。
-
-## 6. 活动记录（`recent/YYYY-MM.md`）
-
-```markdown
-## 2026-10-31
-- [my-app] 决策模型定为只做判断，去重与修正交给整理
-  <!-- on dev-box quote「决策模型只负责选择题判断，归并交由整理完成」 -->
-- 明确了画像中需包含用户协作倾向，而不仅限于硬性规范
-  <!-- on dev-box -->
-
-## Summary
-- 2026-W45：本周完成了核心架构与记忆结构调整
-- 2026-11：十一月主要推进记忆系统重构与文档整理
-```
-
-- 每天一个二级标题，属于主线的条目以 `[主线名]` 开头；机器标记 `on <机器名>` 由服务自动写入。
-- `## Summary` 保持在文件末尾，由整理阶段写入：周汇总按 ISO 周计（写入该周周四所在月文件），月汇总按自然月计。汇总行参与检索，但不取短码、不进入最近 7 天活动列表。
-
-## 7. 细节页（`pages/<主线>/<slug>.md`）
+以 YAML frontmatter 声明状态与可选单行摘要，正文默认采用 4 节模板，同时宽容解析——允许省略空节或增加自定义 `## <Section>`：
 
 ```markdown
 ---
-title: 数据库升级后扩展丢失
-aliases: [全文检索插件失效, 升级后搜索不到中文]
-dates: { first: 2026-10-21, last: 2026-10-25 }
-related: [my-app/backup-script, _topics/pgroonga]
-supersedes: [my-app/legacy-search-decision]
-type: incident
+status: active
+summary: Migrate the batch pipeline from cron to a lightweight DAG runner.
 ---
 
-## 现象
-……
+## Background
+Replaced host crontab scripts with a local DAG runner for backfill support.
 
-## Lesson
-……
+## Conventions
+- Keep backfill tasks idempotent by partition date.
+
+## State
+Core scheduler deployed; monitoring dead-letter retries.
+
+## Log
+- 2026-10-19 (dev-box): Finished partition backfill validation.
+- 2026-10-20 (workstation): Added retry metrics dashboard.
 ```
 
-| 页头字段 | 说明 |
-| :--- | :--- |
-| `title` | 必填，页面标题 |
-| `aliases` | 至少 2 个，覆盖口语说法、中英文名与别称 |
-| `dates` | 首次与最近一次经服务写入的日期（由服务维护） |
-| `related` | 关联页面的页面标识（`<主线>/<slug>`），指向不存在的页时拒绝写入 |
-| `supersedes` | 可选，当前页取代的旧页面标识列表；目标须存在且不能形成环，缺省不写出 |
-| `type` | 必填，取 `incident`、`decision`、`entity`、`work` 之一 |
+- **页头键**：仅允许 `status`（`active | paused | done`，必填）与 `summary`（单行，可选）。省略 `summary` 时自动回退为 `## State`（其次 `## Now`，再次首个非空小节）的第一句。
+- **`## Log` 约束**：仅通过 `tacit ws log` 写入时自动补齐 `YYYY-MM-DD (<machine>): ` 前缀，并按最新顺序截断保留 **10 行**，更早的交接记录保留在 Git 历史中。
 
-- `slug` 匹配 `^[a-z0-9]+(-[a-z0-9]+)*$`，主线内唯一，创建后不改名。
-- 正文按 `##` 分小节，页内小节名不可重名。服务按英文名识别三个约定小节：`work` 页的 `Leftovers`、`decision` 页的 `Overturned`、`incident` 页的 `Lesson`；其余小节名自由按记忆语言命名。
+## 5. `pages/<slug>.md`
 
-## 8. Git 提交与容错
+全部平铺在 `memory/pages/` 下，页头限定 6 个字段：
 
-- **提交约定**：服务写入自动提交单个文件（作者 `tacit <tacit@localhost>`），提交信息为 `<区域>: <动作> <对象>`；完整整理提交以 `consolidate:` 开头，局部整理以 `consolidate(partial):` 开头。
-- **同步属性**：开启同步时，服务将 `* text=auto eol=lf` 及 `recent/*.md`、`candidates.md` 的 `merge=union` 规则写入本机 `.git/info/attributes`（不提交）。
-- **容错读取**：手改导致 YAML 头解析失败、缺少 `type`、日期格式错误或无法识别的节时，服务尽量继续索引与渲染，并在整理报告的格式问题中列出；非 UTF-8 文件会被跳过并在服务端说明中提示。
+```markdown
+---
+title: Shared session cache uses Valkey
+type: decision
+tags: [my-app, caching]
+verified: 2026-10-18
+supersedes: [in-memory-cache-decision]
+deprecated: false
+---
+
+## Context
+Running two replicas exposed cache inconsistency described in [[cache-stampede-incident]].
+
+## Decision
+Use Valkey with key-level TTL jitter and singleflight fill.
+
+## Sources
+- raw:dev-box/claude/2026-10/0f3c2a
+```
+
+- **页头键**：
+  - `title`（必填）：页面标题；
+  - `type`（必填）：`decision | lesson | reference`；
+  - `tags`（可选）：字符串列表，用于 `tacit search --tag` 与 `tacit page list --tag` 过滤；
+  - `verified`（推荐，`YYYY-MM-DD`）：最近核验日期，经服务写入/印证时自动刷新为当天；
+  - `supersedes`（可选）：被本页替代的旧页 slug 列表，检索命中废弃页时沿反向链追踪现行替代页；
+  - `deprecated`（可选布尔值，默认 `false`）：**唯一废弃开关**，服务不再根据正文小节标题推断废弃状态。
+- **内链与来源**：
+  - 正文代码块之外的 `[[slug]]` 会自动入索引图，供检索 1-hop 邻页扩展与 `tacit check` 死链校验；
+  - `## Sources` 记录证据来源（如 `raw:<machine>/<client>/<YYYY-MM>/<session>`），`tacit page corroborate` 会去重追加来源。
+
+## 6. `raw/<machine>/<client>/<YYYY-MM>/<session>.jsonl`
+
+每行一个规范化 JSON 对象（LF 换行，无 BOM），不含 thinking、工具输出与图片：
+
+```json
+{"ts":"2026-10-30T09:00:00.000Z","role":"meta","title":"Fix build failure","cwd":"~/projects/my-app"}
+{"ts":"2026-10-30T09:00:00.000Z","role":"user","text":"Why does the build fail?"}
+{"ts":"2026-10-30T09:00:02.000Z","role":"tool","summary":"bash: Run unit tests (Makefile)"}
+{"ts":"2026-10-30T09:00:05.000Z","role":"assistant","text":"The fixture hash was outdated."}
+```
+
+- 可选首行 `role: "meta"`：当客户端提供原生会话标题或工作目录时写入（`ts` 取首条已提取对话记录时间，`title` 与缩短至 `~` 的 `cwd` 均经脱敏与单行规整）；无元信息的客户端或历史文件省略该行，展示层自动回退为首句 `user` 发言截断。
+- 对话与工具行 `role` 取 `user` / `assistant`（字段 `text`）或 `tool`（字段 `summary`，优先使用客户端原生工具意图摘要并在需要时附短路径，脱敏后再截断至 160 字符）。
+- 归档目录 `<YYYY-MM>` 固定按首条已提取记录定月（跨月续聊原位更新），列表排序、活跃月过滤与首页归天统一按文件最后一条真实记录的 `ts`。
+- 落盘前自动对 PEM 私钥、Authorization 头、URL 账密、JWT、常见 API Key 前缀与敏感键值赋值替换为 `[REDACTED]`；刻意不对通用长 Base64 字符串做正则替换，避免误伤 commit hash 与长路径。
+- 引用一条原始会话片段的标准标识为 `raw:<machine>/<client>/<YYYY-MM>/<session>#L<from>-<to>`，可直接传给 `tacit raw show`。

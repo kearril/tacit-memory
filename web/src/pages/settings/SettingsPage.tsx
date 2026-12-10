@@ -1,389 +1,273 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { useBlocker, useLocation } from "react-router";
 import { ApiError } from "../../api/client";
+import { useStatus } from "../../api/queries";
+import { useDocumentTitle } from "../../app/use-document-title";
+import { FloatingNote } from "../../components/controls";
+import { Dialog } from "../../components/dialog";
+import { PencilDoodle, WarningDoodle } from "../../components/doodles";
+import { SketchButton, TextButton } from "../../components/pen";
+import { PageTabs } from "../../components/tabs";
+import { copy } from "../../copy";
+import { emitInkDrop } from "../../lib/paper-world";
+import { paths } from "../../lib/routes";
+import { AboutTab } from "./AboutTab";
+import { AppearanceTab } from "./AppearanceTab";
+import { ConfigTab } from "./ConfigTab";
 import {
-  type ConfigProblem,
-  type ConfigView,
-  type RestartChange,
-  SAVE_CONFIG_AFFECTS,
-  saveConfig,
-  useConfig,
-} from "../../api/config";
-import { afterCommand } from "../../api/effects";
-import { useScrollToHash } from "../../app/use-scroll-to-hash";
-import { useDictionary } from "../../app/session-context";
-import { StickyBar } from "../../components/ui/sticky-bar";
-import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  ConfirmDialog,
-} from "../../components/ui/alert-dialog";
-import { LeaveGuard } from "../../components/leave-guard";
-import { classifyFailure, type CommandFailure } from "../../components/command-failure";
-import { QueryFailed, QueryResult, type Retry } from "../../components/query-result";
-import { Button } from "../../components/ui/button";
-import { useToast } from "../../components/ui/toast-context";
-import { errorTextOf } from "../../i18n/messages";
-import { scrollBehavior } from "../../lib/motion";
-import type { SettingsForm } from "./fields";
-import {
-  bodyOf,
-  changedPaths,
-  type Drafts,
-  draftsOf,
-  drifted,
-  edit,
-  FIELDS,
-  fieldsAt,
-  inputIdOf,
-  pendingRestart,
-  placeProblems,
-  restartsAmong,
-  restoreDefault,
-  restoreDefaults,
-} from "./form";
-import { BindingsSection } from "./BindingsSection";
-import { JudgmentSection } from "./JudgmentSection";
-import { ModelsSection } from "./ModelsSection";
-import { RemoteAccessSection } from "./RemoteAccessSection";
-import { AdvancedSection, BackupSection, ConsolidationSection, MachineSection, SyncSection } from "./SimpleSections";
-import { usePublishProblems, useScrollSpy } from "./section-nav";
+  changeCount,
+  changesOf,
+  formOf,
+  rebase,
+  type Problems,
+  problemsOf,
+  serverProblems,
+  type SettingsDocument,
+  type SettingsForm,
+} from "./draft";
+import { LogsTab } from "./LogsTab";
+import { isChangedElsewhere, useSaveSettings, useSettings, useWarnings } from "./queries";
+import { RestartNotice } from "./RestartNotice";
 
-export function SettingsPage() {
-  const dictionary = useDictionary();
-  const config = useConfig();
-  // Kept here, above the editor, as a save gives the editor a new file and so starts it again.
-  const [restart, setRestart] = useState<readonly RestartChange[]>([]);
-  useScrollToHash(config.data !== undefined, "start");
-  useScrollSpy(config.data !== undefined);
+const text = copy.settings;
 
+type Tab = "config" | "appearance" | "logs" | "about";
+
+const tabPaths: Record<Tab, string> = {
+  config: paths.settings,
+  appearance: `${paths.settings}/appearance`,
+  logs: `${paths.settings}/logs`,
+  about: `${paths.settings}/about`,
+};
+
+function tabOf(pathname: string): Tab {
+  return pathname.startsWith(tabPaths.appearance)
+    ? "appearance"
+    : pathname.startsWith(tabPaths.logs)
+      ? "logs"
+      : pathname.startsWith(tabPaths.about)
+        ? "about"
+        : "config";
+}
+
+function Tabs({ warningsToday }: { readonly warningsToday: number }) {
   return (
-    <div className="mx-auto grid w-full max-w-(--tk-size-settings) gap-xl">
-      <h1 className="sr-only">{dictionary.nav.settings}</h1>
-      <RestartDialog changes={restart} onClose={() => setRestart([])} />
-      <QueryResult
-        query={config}
-        title={dictionary.settings.loadFailed}
-        skeleton={<div aria-busy="true" className="min-h-dvh" />}
-        failure={(error, retry) => <ConfigLoadFailed error={error} retry={retry} />}
-      >
-        {(view) => (
-          // A new hash is a new file: after a save or a reload the inputs start again from it.
-          <SettingsEditor key={view.hash} view={view} onReload={() => void config.refetch()} onRestart={setRestart} />
-        )}
-      </QueryResult>
-    </div>
+    <PageTabs
+      label={text.sections}
+      mark="--settings-tab"
+      items={(Object.keys(tabPaths) as Tab[]).map((tab) => ({
+        to: tabPaths[tab],
+        label: text.tabs[tab],
+        end: tab === "config",
+        extra: tab === "logs" && warningsToday > 0 && (
+          <>
+            <span
+              aria-hidden
+              className="pen-breathe absolute -top-1 -right-4.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-amber px-1 text-xs font-semibold text-ink-on-forest"
+            >
+              {warningsToday}
+            </span>
+            <span className="sr-only">{text.warningsToday(warningsToday)}</span>
+          </>
+        ),
+      }))}
+    />
   );
 }
 
-function ConfigLoadFailed({ error, retry }: { readonly error: Error; readonly retry: Retry }) {
-  const dictionary = useDictionary();
-  const text = dictionary.settings;
-  if (!(error instanceof ApiError && error.error === "ConfigInvalid")) {
-    return <QueryFailed title={text.loadFailed} error={error} retry={retry} />;
+/** The problems a refused save named: on their fields where they can be placed, the rest as lines in the save note. */
+interface Refusal {
+  readonly fields: Problems;
+  readonly other: readonly string[];
+  readonly changedElsewhere: boolean;
+}
+
+const noRefusal: Refusal = { fields: {}, other: [], changedElsewhere: false };
+
+function refusalOf(error: unknown): Refusal {
+  if (isChangedElsewhere(error)) {
+    return { ...noRefusal, changedElsewhere: true };
   }
-  return (
-    <QueryFailed title={text.fileInvalid} error={error} retry={retry}>
-      {error.problems.length > 0 ? (
-        <ul className="grid gap-xs">
-          {error.problems.map((problem) => (
-            <li key={problem.path} className="flex flex-wrap gap-x-sm">
-              <code className="font-mono">{problem.path}</code>
-              <span>{problem.message}</span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p>{errorTextOf(error, dictionary)}</p>
-      )}
-      <p>{text.fileInvalidNote}</p>
-    </QueryFailed>
-  );
+  if (error instanceof ApiError && error.error !== null && error.message !== "") {
+    return { ...serverProblems(error.message), changedElsewhere: false };
+  }
+  return { ...noRefusal, other: [error instanceof Error ? error.message : String(error)] };
 }
 
-type Failure = Exclude<CommandFailure, { readonly kind: "rejected" }>;
-
-function SettingsEditor({
-  view,
-  onReload,
-  onRestart,
-}: {
-  readonly view: ConfigView;
-  readonly onReload: () => void;
-  readonly onRestart: (changes: readonly RestartChange[]) => void;
-}) {
-  const dictionary = useDictionary();
-  const text = dictionary.settings;
-  const queryClient = useQueryClient();
-  const showToast = useToast();
-  const [drafts, setDrafts] = useState<Drafts>(() => draftsOf(view));
-  const [problems, setProblems] = useState<readonly ConfigProblem[]>([]);
-  const [failure, setFailure] = useState<Failure | null>(null);
-
-  const changed = useMemo(() => changedPaths(view, drafts), [view, drafts]);
-  const placed = useMemo(() => placeProblems(view, problems), [view, problems]);
-  const pending = useMemo(() => new Map(pendingRestart(view).map((item) => [item.path, item])), [view]);
-  const drift = useMemo(() => drifted(view), [view]);
-  const dirty = changed.length > 0;
-  usePublishProblems(placed.bySection);
-
-  const save = useMutation({
-    mutationFn: async () => {
-      const body = bodyOf(view, drafts);
-      const saved = await saveConfig(view.hash, body.config, body.secrets);
-      // The service lists every setting still waiting for a restart; the dialog is about the ones this save changed, as the
-      // others are already marked on the page.
-      return saved.restart.filter((change) => changed.includes(change.path));
-    },
-    onSuccess: async (restart) => {
-      // A save that leaves settings waiting for a restart says so in a dialog, which also says the rest is in effect.
-      if (restart.length > 0) {
-        onRestart(restart);
-      } else {
-        showToast(text.saved);
-      }
-      await afterCommand(queryClient, SAVE_CONFIG_AFFECTS);
-    },
-    onError: (error) => {
-      const failed = classifyFailure(error);
-      if (failed.kind === "rejected") {
-        show(failed.problems);
-        setFailure(null);
-      } else {
-        setFailure(failed);
-      }
-    },
-  });
-
-  const show = (found: readonly ConfigProblem[]) => {
-    setProblems(found);
-    // A model with a problem opens to show it, so the first input is reached once the page has drawn the problems.
-    const first = placeProblems(view, found).first;
-    window.setTimeout(() => {
-      const input = first === null ? null : document.getElementById(inputIdOf(first));
-      input?.scrollIntoView({ block: "center", behavior: scrollBehavior() });
-      input?.focus({ preventScroll: true });
-    });
-  };
-
-  const onSave = () => {
-    setFailure(null);
-    const { invalid } = bodyOf(view, drafts);
-    if (invalid.length > 0) {
-      show(
-        invalid.map((path) => ({
-          path,
-          message:
-            FIELDS.find((field) => field.path === path)?.kind === "integer" ? text.notAWholeNumber : text.notANumber,
-        })),
-      );
-      return;
-    }
-    setProblems([]);
-    save.mutate();
-  };
-
-  const onDiscard = () => {
-    setDrafts(draftsOf(view));
-    setProblems([]);
-    setFailure(null);
-  };
-
-  const form: SettingsForm = {
-    view,
-    drafts,
-    changed: new Set(changed),
-    problems: placed,
-    pending,
-    edit: (path, value) => {
-      setDrafts((current) => edit(current, path, value));
-      setProblems((current) => current.filter((problem) => !touches(problem.path, path)));
-    },
-    restore: (path) => {
-      setDrafts((current) => restoreDefault(view, current, path));
-      setProblems((current) => current.filter((problem) => !touches(problem.path, path)));
-    },
-    restoreMany: (paths) => {
-      setDrafts((current) => restoreDefaults(view, current, paths));
-      setProblems((current) => current.filter((problem) => !paths.some((path) => touches(problem.path, path))));
-    },
-  };
-
-  return (
-    <>
-      {drift.length === 0 ? null : (
-        <Alert tone="warning">
-          <AlertTitle>{text.driftTitle}</AlertTitle>
-          <AlertDescription>
-            {text.driftBody}{" "}
-            {drift.map((path, index) => (
-              <span key={path}>
-                {index === 0 ? null : ", "}
-                <code className="font-mono">{path}</code>
-              </span>
-            ))}
-          </AlertDescription>
-        </Alert>
-      )}
-      <MachineSection form={form} />
-      <ModelsSection form={form} />
-      <BindingsSection />
-      <JudgmentSection form={form} />
-      <ConsolidationSection form={form} />
-      <BackupSection form={form} />
-      <SyncSection form={form} />
-      <RemoteAccessSection form={form} />
-      <AdvancedSection form={form} />
-      {dirty ? (
-        <SaveBar
-          count={changed.length}
-          restarts={restartsAmong(view, changed)}
-          saving={save.isPending}
-          unplaced={placed.unplaced}
-          failure={failure}
-          onSave={onSave}
-          onDiscard={onDiscard}
-          onReload={onReload}
-        />
-      ) : null}
-      <LeaveGuard
-        dirty={dirty && !save.isSuccess}
-        text={{ title: text.leaveTitle, body: text.leaveBody, confirm: text.leaveConfirm, cancel: text.cancel }}
-      />
-    </>
-  );
-}
-
-function touches(problem: string, path: string): boolean {
-  return fieldsAt(path).some((field) => field.path === problem || field.group === problem);
-}
-
-function SaveBar({
+function SaveNote({
   count,
-  restarts,
+  problems,
+  refusal,
   saving,
-  unplaced,
-  failure,
   onSave,
   onDiscard,
   onReload,
 }: {
   readonly count: number;
-  readonly restarts: number;
+  readonly problems: boolean;
+  readonly refusal: Refusal;
   readonly saving: boolean;
-  readonly unplaced: readonly ConfigProblem[];
-  readonly failure: Failure | null;
   readonly onSave: () => void;
   readonly onDiscard: () => void;
   readonly onReload: () => void;
 }) {
-  const dictionary = useDictionary();
-  const text = dictionary.settings;
+  const t = text.save;
   return (
-    <StickyBar edge="bottom" className="grid gap-sm">
-      {unplaced.length > 0 ? (
-        <Alert tone="danger">
-          <AlertTitle>{text.unplacedTitle}</AlertTitle>
-          <ul className="col-start-2 grid gap-xs">
-            {unplaced.map((problem, index) => (
-              <li key={index}>
-                <code className="font-mono">{problem.path}</code>：{problem.message}
-              </li>
-            ))}
-          </ul>
-        </Alert>
-      ) : null}
-      {failure === null ? null : (
-        <Alert tone="danger">
-          <AlertTitle>{text.saveFailed}</AlertTitle>
-          <AlertDescription>{errorTextOf(failure.error, dictionary)}</AlertDescription>
-          {failure.kind === "changed" ? (
-            <div className="col-start-2 pt-xs">
-              <ConfirmDialog
-                trigger={
-                  <Button type="button" variant="outline">
-                    {text.reload}
-                  </Button>
-                }
-                title={text.reloadTitle}
-                body={text.reloadBody}
-                cancel={text.cancel}
-                confirm={text.reloadConfirm}
-                variant="destructive"
-                onConfirm={onReload}
-              />
-            </div>
-          ) : null}
-        </Alert>
-      )}
-      <div
-        role="region"
-        aria-label={text.changes(count)}
-        className="flex flex-wrap items-center justify-between gap-md"
-      >
-        <p aria-live="polite" className="grid text-sm font-medium">
-          {text.changes(count)}
-          {restarts === 0 ? null : (
-            <span className="text-xs font-regular text-ink-muted">{text.changesRestart(restarts)}</span>
+    <>
+      <PencilDoodle className="pen-sway text-amber" />
+      <span className="flex-1 text-[15px]">{t.changes(count)}</span>
+      <SketchButton variant="secondary" size="sm" onClick={onDiscard}>
+        {t.discard}
+      </SketchButton>
+      <SketchButton size="sm" disabled={problems || saving} onClick={onSave}>
+        {saving ? t.saving : t.save}
+      </SketchButton>
+      {(problems || refusal.changedElsewhere || refusal.other.length > 0) && (
+        <div className="w-full text-[13px] text-rust">
+          {problems && <p className="m-0">{t.fixFirst}</p>}
+          {refusal.changedElsewhere && (
+            <p className="m-0 flex flex-wrap items-center gap-x-3">
+              {t.changedElsewhere}
+              <TextButton onClick={onReload}>{t.reload}</TextButton>
+            </p>
           )}
-        </p>
-        <div className="flex gap-sm">
-          <ConfirmDialog
-            trigger={
-              <Button type="button" variant="outline" disabled={saving}>
-                {text.discard}
-              </Button>
-            }
-            title={text.discardTitle}
-            body={text.discardBody}
-            cancel={text.cancel}
-            confirm={text.discardConfirm}
-            variant="destructive"
-            onConfirm={onDiscard}
-          />
-          <Button type="button" disabled={saving} onClick={onSave}>
-            {saving ? text.saving : text.save}
-          </Button>
+          {refusal.other.map((line) => (
+            <p key={line} className="m-0 [overflow-wrap:anywhere]">
+              {t.failed(line)}
+            </p>
+          ))}
         </div>
-      </div>
-    </StickyBar>
+      )}
+    </>
   );
 }
 
-function RestartDialog({
-  changes,
-  onClose,
+function Configure({
+  document,
+  onReload,
+  tab,
 }: {
-  readonly changes: readonly RestartChange[];
-  readonly onClose: () => void;
+  readonly document: SettingsDocument;
+  readonly onReload: () => void;
+  readonly tab: Tab;
 }) {
-  const dictionary = useDictionary();
-  const text = dictionary.settings;
+  const status = useStatus();
+  const save = useSaveSettings();
+  // Null until the first edit: the form then is what config.yaml holds. Edits keep the read they were made on, so a
+  // newer read carries them over without taking back what changed elsewhere.
+  const [edited, setEdited] = useState<{ readonly base: SettingsDocument; readonly form: SettingsForm } | null>(null);
+  const [refusal, setRefusal] = useState<Refusal>(noRefusal);
+  const form = edited === null ? formOf(document) : rebase(edited.base, edited.form, document);
+  const changes = changesOf(document, form);
+  const count = changeCount(changes);
+  const found = problemsOf(form);
+  const problems = { ...refusal.fields, ...found };
+  const dirty = count > 0;
+
+  const blocker = useBlocker(({ nextLocation }) => dirty && !nextLocation.pathname.startsWith(paths.settings));
+  useEffect(() => {
+    if (!dirty) {
+      return;
+    }
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const update = (next: SettingsForm) => {
+    setEdited({ base: document, form: next });
+    // What the service refused no longer stands once the form changes, except that config.yaml moved underneath.
+    setRefusal((now) => ({ ...noRefusal, changedElsewhere: now.changedElsewhere }));
+  };
+  const discard = () => {
+    setEdited(null);
+    setRefusal(noRefusal);
+  };
+  const submit = () =>
+    save.mutate(
+      { hash: document.hash, changes },
+      {
+        onSuccess: () => {
+          emitInkDrop("forest");
+          discard();
+        },
+        onError: (error) => setRefusal(refusalOf(error)),
+      },
+    );
+
   return (
-    <AlertDialog open={changes.length > 0} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{text.restartTitle}</AlertDialogTitle>
-          <AlertDialogDescription>{text.restartBody}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <ul className="grid gap-sm text-sm">
-          {changes.map((change) => (
-            <li key={change.path} className="grid gap-xs rounded-md bg-surface-raised px-md py-sm">
-              <code className="font-mono text-xs text-ink-muted">{change.path}</code>
-              <span className="font-mono break-all">{text.restartLine(change.running, change.saved)}</span>
-            </li>
-          ))}
-        </ul>
-        <AlertDialogFooter>
-          <AlertDialogAction onClick={onClose}>{text.restartOk}</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <>
+      {tab === "config" && (
+        <ConfigTab document={document} form={form} problems={problems} status={status.data} onChange={update} />
+      )}
+      <FloatingNote shown={dirty} label={text.save.note}>
+        <SaveNote
+          count={count}
+          problems={Object.keys(found).length > 0}
+          refusal={refusal}
+          saving={save.isPending}
+          onSave={submit}
+          onDiscard={discard}
+          onReload={() => {
+            setRefusal(noRefusal);
+            onReload();
+          }}
+        />
+      </FloatingNote>
+      <Dialog
+        open={blocker.state === "blocked"}
+        title={text.save.leaveTitle}
+        icon={<WarningDoodle className="text-amber" />}
+        onDismiss={() => blocker.reset?.()}
+        actions={
+          <>
+            <SketchButton variant="danger" size="sm" onClick={() => blocker.proceed?.()}>
+              {text.save.leaveAnyway}
+            </SketchButton>
+            <SketchButton size="sm" data-autofocus onClick={() => blocker.reset?.()}>
+              {text.save.stay}
+            </SketchButton>
+          </>
+        }
+      >
+        {text.save.leave(count)}
+      </Dialog>
+    </>
+  );
+}
+
+/** The settings page: what config.yaml holds, the service's warnings and errors, and where things are. */
+export function SettingsPage() {
+  const tab = tabOf(useLocation().pathname);
+  useDocumentTitle(text.tabTitles[tab]);
+  const settings = useSettings();
+  const warnings = useWarnings();
+  const today = warnings.data?.days.find((day) => day.date === warnings.data?.today)?.entries.length ?? 0;
+
+  return (
+    <>
+      <div className="flex flex-wrap items-end gap-x-12 gap-y-4">
+        <h1 className="m-0 font-serif text-4xl font-semibold desk:text-[44px]">{text.heading}</h1>
+        <Tabs warningsToday={today} />
+      </div>
+      <RestartNotice />
+      {settings.isError && tab === "config" && (
+        <div className="mt-10 flex flex-wrap items-center gap-4">
+          <p className="m-0 [overflow-wrap:anywhere] text-amber-ink">{text.loadFailed(settings.error.message)}</p>
+          <SketchButton variant="secondary" onClick={() => void settings.refetch()}>
+            {text.retry}
+          </SketchButton>
+        </div>
+      )}
+      {/* A read that fails after one that worked leaves the form, and the edits in it, as they were. */}
+      {settings.data ? (
+        <Configure document={settings.data} tab={tab} onReload={() => void settings.refetch()} />
+      ) : (
+        settings.isPending && tab === "config" && <p className="mt-10 text-ink-muted">{text.loading}</p>
+      )}
+      {tab === "appearance" && <AppearanceTab />}
+      {tab === "logs" && <LogsTab warnings={warnings} />}
+      {tab === "about" && <AboutTab />}
+    </>
   );
 }

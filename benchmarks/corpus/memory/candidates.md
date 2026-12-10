@@ -1,3 +1,0 @@
-## Candidates
-
-## Rejection list

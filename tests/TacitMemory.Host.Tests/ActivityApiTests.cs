@@ -1,50 +1,67 @@
 using System.Net;
-using System.Text;
-using TacitMemory.Core;
-using TacitMemory.Core.Tests;
 
 namespace TacitMemory.Host.Tests;
 
-public sealed class ActivityApiTests : HostTestBase
+public sealed class ActivityApiTests : TacitApiTestBase
 {
-    private string Recent => Path.Combine(Home.DefaultMemory, "recent");
-
     [Fact]
-    public async Task Get_activity_serves_counts_consolidation_days_and_skipped_files_as_json()
+    public async Task A_day_lists_its_sessions_writes_and_waiting_rules()
     {
-        Directory.CreateDirectory(Recent);
-        File.WriteAllText(
-            Path.Combine(Recent, "2026-10.md"),
-            "## 2026-10-30\n- [alpha] 第一条\n- 没有标注\n",
-            new UTF8Encoding(false));
-        File.WriteAllBytes(Path.Combine(Recent, "2026-09.md"), [0x23, 0x23, 0x20, 0xC3, 0x28]);
-        TestHome.Git(
-            Home.DefaultMemory,
-            "-c", "user.name=test", "-c", "user.email=test@example.com",
-            "commit", "--allow-empty", "-m", "consolidate: 一次", "--date=2026-10-20T12:00:00");
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/pages", new { slug = "db-upgrade", title = "Database upgrade", type = "decision", body = "Kept.", force = true })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/rules", new { section = "defaults", body = "Prefer small commits.", force = true })).Status);
 
-        var report = await GetJsonAsync<ActivityReport>("/api/activity");
+        // Commits carry the real time; the test clock's today is long past, so the day asked is the commit's own.
+        var today = DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var day = await GetAsync($"/api/activity/{today}?zone=UTC");
+        var past = await GetAsync("/api/activity/2026-10-30?zone=Asia/Shanghai");
 
-        Assert.Equal(new DateOnly(2025, 11, 3), report.From);
-        Assert.Equal(new DateOnly(2026, 11, 2), report.To);
-        var day = Assert.Single(report.Days);
-        Assert.Equal(new DateOnly(2026, 10, 30), day.Day);
-        Assert.Equal([new WorkstreamCount("alpha", 1)], day.Workstreams);
-        Assert.Equal(1, day.Unlabeled);
-        Assert.Equal(["recent/2026-09.md"], report.SkippedFiles);
-        Assert.Equal([new DateOnly(2026, 10, 20)], report.ConsolidationDays);
-        Assert.False(report.HistoryUnreadable);
+        var write = Assert.Single(day["writes"]!.AsArray())!;
+        Assert.Equal(("page-new", "db-upgrade", "Database upgrade"), (write["kind"]!.GetValue<string>(), write["target"]!.GetValue<string>(), write["title"]!.GetValue<string>()));
+        var candidate = Assert.Single(day["candidates"]!.AsArray())!;
+        Assert.Equal((1, "Prefer small commits."), (candidate["number"]!.GetValue<int>(), candidate["text"]!.GetValue<string>()));
+        var session = Assert.Single(past["sessions"]!.AsArray())!;
+        Assert.Equal(("workstation", "claude", "line 1"), (session["machine"]!.GetValue<string>(), session["client"]!.GetValue<string>(), session["title"]!.GetValue<string>()));
+        Assert.DoesNotContain("line 2", past.ToJsonString(), StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Empty_activity_log_returns_200_with_empty_window()
+    public async Task Counts_answer_days_with_sessions_and_each_client_s_latest()
     {
-        using var response = await Local.GetAsync(Url("/api/activity"));
+        var counts = await GetAsync("/api/activity/days?from=2026-10-01&to=2026-11-02&zone=UTC");
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
-        var report = await ReadJsonAsync<ActivityReport>(response);
-        Assert.Empty(report.Days);
-        Assert.Empty(report.SkippedFiles);
+        var day = Assert.Single(counts["days"]!.AsArray())!;
+        Assert.Equal(("2026-10-30", 1), (day["date"]!.GetValue<string>(), day["sessions"]!.GetValue<int>()));
+        var client = Assert.Single(counts["clients"]!.AsArray())!;
+        Assert.Equal(("claude", "workstation"), (client["client"]!.GetValue<string>(), client["machine"]!.GetValue<string>()));
+    }
+
+    [Theory]
+    [InlineData("/api/activity/days?from=2026-01-01&to=2026-11-02&zone=UTC")]
+    [InlineData("/api/activity/days?from=2026-11-02&to=2026-11-01")]
+    [InlineData("/api/activity/2026-11-02?zone=Mars/Olympus")]
+    [InlineData("/api/activity/yesterday")]
+    [InlineData("/api/activity/9999-12-31")]
+    [InlineData("/api/activity/0001-01-01?zone=Asia/Shanghai")]
+    [InlineData("/api/activity/days?from=9999-12-30&to=9999-12-31")]
+    public async Task Requests_beyond_eighteen_weeks_or_with_a_bad_date_or_zone_are_refused(string path)
+    {
+        using var response = await _local.GetAsync(Url(path));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("RequestInvalid", (await Node(response))["error"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task A_review_naming_a_candidate_that_changed_is_refused()
+    {
+        await SendAsync(HttpMethod.Post, "/api/rules", new { section = "defaults", body = "Prefer small commits.", force = true });
+        var persona = (await GetAsync("/api/persona"))["text"]!.GetValue<string>();
+
+        var stale = await SendAsync(HttpMethod.Post, "/api/candidates/approve", new { numbers = new[] { 1 }, expected = new[] { "Something else." } });
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.Status);
+        Assert.Equal(persona, (await GetAsync("/api/persona"))["text"]!.GetValue<string>());
+        Assert.Single((await GetAsync("/api/candidates"))["candidates"]!.AsArray());
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/candidates/reject", new { numbers = new[] { 1 }, expected = new[] { "Prefer small commits." } })).Status);
     }
 }
