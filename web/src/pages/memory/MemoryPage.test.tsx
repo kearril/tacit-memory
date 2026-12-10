@@ -5,6 +5,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { copy } from "../../copy";
+import { getPaperScene, type PaperEvent, resetPaperScene, subscribePaperWorld } from "../../lib/paper-world";
 import { fakeMemory } from "./fake-memory";
 import { MemoryPage } from "./MemoryPage";
 
@@ -576,4 +577,36 @@ test("a failed search says why", async () => {
   memory.search = () => ({ items: [], notes: [], text: "" });
   await userEvent.click(screen.getByRole("button", { name: copy.memory.retry }));
   expect(await screen.findByText(text.search.none)).toBeTruthy();
+});
+
+test("corroborating a stale page emits a forest ink drop and searching toggles rummage mist", async () => {
+  resetPaperScene();
+  const memory = fakeMemory();
+  const events: PaperEvent[] = [];
+  const off = subscribePaperWorld((event) => events.push(event));
+  try {
+    const router = open("/memory/pages/crlf");
+    const confirm = await screen.findByRole("button", { name: text.pages.stillHolds });
+    expect(getPaperScene().age).toBeGreaterThan(0);
+
+    await userEvent.click(confirm);
+    await waitFor(() => expect(events.some((event) => event.type === "ink" && event.kind === "forest")).toBe(true));
+
+    // A pending search turns rummaging on, then clears it once results arrive.
+    const gate = { resolve: () => {} };
+    memory.held.set(
+      "/api/search",
+      new Promise<void>((resolve) => {
+        gate.resolve = resolve;
+      }),
+    );
+    await router.navigate("/memory/search?q=cache");
+    await waitFor(() => expect(getPaperScene().rummaging).toBe(true));
+    gate.resolve();
+    await screen.findByText(text.search.none);
+    expect(getPaperScene().rummaging).toBe(false);
+  } finally {
+    off();
+    resetPaperScene();
+  }
 });

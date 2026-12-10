@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useEffect } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Segmented } from "../../components/controls";
 import { BubblesDoodle, InfoDoodle, RummageDoodle, TeacupDoodle } from "../../components/doodles";
@@ -6,6 +6,7 @@ import { EmptyState, InkBar, SketchButton } from "../../components/pen";
 import { copy } from "../../copy";
 import { clientName } from "../../lib/client-name";
 import { markedWords, plainExcerpt } from "../../lib/memory";
+import { setPaperRummaging } from "../../lib/paper-world";
 import { pagePath, rawPath } from "../../lib/routes";
 import { TypeIcon } from "./PagesView";
 import { type SearchHit, type SearchScope, useSearch } from "./queries";
@@ -113,6 +114,12 @@ export function SearchView() {
   const query = params.get("q") ?? "";
   const scope = scopeOf(params.get("scope"));
   const search = useSearch(query, scope);
+  const rummaging = query.trim() !== "" && search.isFetching;
+
+  useEffect(() => {
+    setPaperRummaging(rummaging);
+    return () => setPaperRummaging(false);
+  }, [rummaging]);
 
   if (query.trim() === "") {
     return <EmptyState picture={<TeacupDoodle />} message={text.empty} />;

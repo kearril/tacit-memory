@@ -9,8 +9,10 @@ import { PencilDoodle, WarningDoodle } from "../../components/doodles";
 import { SketchButton, TextButton } from "../../components/pen";
 import { PageTabs } from "../../components/tabs";
 import { copy } from "../../copy";
+import { emitInkDrop } from "../../lib/paper-world";
 import { paths } from "../../lib/routes";
 import { AboutTab } from "./AboutTab";
+import { AppearanceTab } from "./AppearanceTab";
 import { ConfigTab } from "./ConfigTab";
 import {
   changeCount,
@@ -29,16 +31,23 @@ import { RestartNotice } from "./RestartNotice";
 
 const text = copy.settings;
 
-type Tab = "config" | "logs" | "about";
+type Tab = "config" | "appearance" | "logs" | "about";
 
 const tabPaths: Record<Tab, string> = {
   config: paths.settings,
+  appearance: `${paths.settings}/appearance`,
   logs: `${paths.settings}/logs`,
   about: `${paths.settings}/about`,
 };
 
 function tabOf(pathname: string): Tab {
-  return pathname.startsWith(tabPaths.logs) ? "logs" : pathname.startsWith(tabPaths.about) ? "about" : "config";
+  return pathname.startsWith(tabPaths.appearance)
+    ? "appearance"
+    : pathname.startsWith(tabPaths.logs)
+      ? "logs"
+      : pathname.startsWith(tabPaths.about)
+        ? "about"
+        : "config";
 }
 
 function Tabs({ warningsToday }: { readonly warningsToday: number }) {
@@ -178,7 +187,10 @@ function Configure({
     save.mutate(
       { hash: document.hash, changes },
       {
-        onSuccess: () => discard(),
+        onSuccess: () => {
+          emitInkDrop("forest");
+          discard();
+        },
         onError: (error) => setRefusal(refusalOf(error)),
       },
     );
@@ -253,6 +265,7 @@ export function SettingsPage() {
       ) : (
         settings.isPending && tab === "config" && <p className="mt-10 text-ink-muted">{text.loading}</p>
       )}
+      {tab === "appearance" && <AppearanceTab />}
       {tab === "logs" && <LogsTab warnings={warnings} />}
       {tab === "about" && <AboutTab />}
     </>
