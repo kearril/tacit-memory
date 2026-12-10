@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbfcfa"/>
+      <stop offset="100%" stop-color="#e8efe8"/>
+    </linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#316149"/>
+      <stop offset="100%" stop-color="#193829"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f7d584"/>
+      <stop offset="100%" stop-color="#c68114"/>
+    </linearGradient>
+  </defs>
+  <path d="M 124,0 L 388,0 C 462,0 512,50 512,124 L 512,388 C 512,462 462,512 388,512 L 124,512 C 50,512 0,462 0,388 L 0,124 C 0,50 50,0 124,0 Z" fill="url(#bg)"/>
+  <path d="M 124,0 L 388,0 C 462,0 512,50 512,124 L 512,388 C 512,462 462,512 388,512 L 124,512 C 50,512 0,462 0,388 L 0,124 C 0,50 50,0 124,0 Z" fill="none" stroke="#9eb3a3" stroke-width="18" transform="translate(256,256) scale(0.965) translate(-256,-256)"/>
+  <!-- Slightly bolder & larger sheets for crisp 16px-32px legibility -->
+  <g transform="rotate(-5 214 230)">
+    <rect x="70" y="68" width="286" height="316" rx="38" fill="url(#back)"/>
+  </g>
+  <path d="M 152,110 L 326,110 L 438,222 L 438,406 C 438,428 420,446 398,446 L 152,446 C 130,446 112,428 112,406 L 112,150 C 112,128 130,110 152,110 Z" fill="#ffffff" stroke="#b9c8bc" stroke-width="12"/>
+  <path d="M 326,110 L 326,194 C 326,210 338,222 354,222 L 438,222 Z" fill="url(#fold)"/>
+  <rect x="166" y="274" width="176" height="32" rx="16" fill="#244d39"/>
+  <rect x="166" y="338" width="102" height="32" rx="16" fill="#7d9585"/>
+  <circle cx="312" cy="354" r="20" fill="#cf8a17"/>
+</svg>

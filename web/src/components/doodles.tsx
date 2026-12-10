@@ -1,4 +1,4 @@
-import type { SVGProps } from "react";
+import { useId, type SVGProps } from "react";
 
 // The hand-drawn icons, all with the one pen: round caps, the same stroke width, ink, forest or amber. Every one is
 // decorative; the control or text beside it carries the meaning.
@@ -73,21 +73,40 @@ export function SearchDoodle(props: DoodleProps) {
   );
 }
 
-/** Stacked pages with a folded corner: a hand-drawn draft of the product's mark. */
+/** Stacked forest-and-paper pages with a folded amber corner: the product mark in navbar form. */
 export function BrandDoodle(props: DoodleProps) {
+  const foldId = useId();
   return (
-    <Doodle size={34} viewBox="0 0 34 34" {...props}>
-      <path
-        className="fill-forest-wash stroke-forest"
-        transform="rotate(-7 17 16)"
-        d="M9.5 5.6c5.4-.5 10.6-.4 15.8.1.5 6.6.6 13.4.1 20.2-5.3.4-10.6.3-15.9-.1-.4-6.7-.4-13.5 0-20.2z"
+    <Doodle size={32} viewBox="0 0 32 32" {...props}>
+      <defs>
+        <linearGradient id={foldId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="var(--color-amber-fill)" />
+          <stop offset="100%" stopColor="var(--color-amber-line)" />
+        </linearGradient>
+      </defs>
+      <rect
+        className="fill-forest stroke-none"
+        transform="rotate(-4.8 14 15)"
+        x="4.2"
+        y="3.8"
+        width="17.8"
+        height="20.4"
+        rx="2.8"
       />
       <path
-        className="fill-sheet stroke-forest"
-        d="M7.6 8.4c5.2-.4 10-.3 14.4 0l4.6 4.6c.3 5.6.3 11.4-.1 17.2-6.2.5-12.5.4-18.8-.1-.5-7.2-.5-14.4-.1-21.7z"
+        className="fill-sheet stroke-forest-deep"
+        strokeWidth={1.55}
+        d="M10.4 7.4h10.2l6.4 6.4v11.8a2.5 2.5 0 0 1-2.5 2.5H10.4a2.5 2.5 0 0 1-2.5-2.5V9.9a2.5 2.5 0 0 1 2.5-2.5z"
       />
-      <path className="fill-amber-fill stroke-amber" d="M22 8.4c-.2 1.6-.1 3.2.2 4.8 1.5.2 3 .1 4.4-.2" />
-      <path className="stroke-forest" d="M11.4 17.2c3.4-.2 7-.2 10.4 0M11.4 21.4c2.4-.1 4.8-.1 7.2.1" />
+      <path
+        fill={`url(#${foldId})`}
+        className="stroke-amber"
+        strokeWidth={1.15}
+        d="M20.6 7.4v4.7c0 .9.8 1.7 1.7 1.7H27z"
+      />
+      <path className="stroke-forest" strokeWidth={1.8} d="M12.2 18.2h9.2" />
+      <path className="stroke-pencil" strokeWidth={1.8} d="M12.2 22.4h5.3" />
+      <circle className="fill-amber stroke-none" cx="20.8" cy="22.4" r="1.45" />
     </Doodle>
   );
 }
