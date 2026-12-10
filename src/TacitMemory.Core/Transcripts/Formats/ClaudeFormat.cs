@@ -37,6 +37,9 @@ internal sealed partial class ClaudeFormat : ITranscriptFormat
             return new RecordRead(RecordOutcome.Ignored);
         }
 
+        if (type == "api-request-blob")
+            return new RecordRead(RecordOutcome.Ignored);
+
         if (type is not ("user" or "assistant"))
             return TranscriptJson.LooksLikeMessage(record)
                 ? new RecordRead(RecordOutcome.SuspiciousUnknown, type)

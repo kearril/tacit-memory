@@ -103,7 +103,7 @@ public sealed class TranscriptCaptureTests : IDisposable
             """{"type":"data-flow-records","records":[]}""",
             """{"type":"cost-state","totalCostUSD":0}""",
             """{"type":"api-request","id":"r1"}""",
-            """{"type":"api-request-blob","hash":"h1"}""",
+            """{"type":"api-request-blob","hash":"h1","message":{"role":"user","content":"cached request body"}}""",
             """{"type":"api-request-shape","shapeHash":"s1"}""",
             """{"type":"relocated","relocatedCwd":"/tmp/my-app"}""",
             """{"type":"file-history-delta","trackingPath":"a.txt"}""",
