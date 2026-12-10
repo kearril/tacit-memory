@@ -10,19 +10,22 @@ import { titlesOf, usePages, usePersona } from "./queries";
 
 const text = copy.memory.persona;
 
-/** Where a rule holds, as quiet pencilled labels beside the text. */
+/** Where a rule holds, as compact forest-tinted scope tags beside the text. */
 function ScopeLabels({ scope }: { readonly scope: Scope }) {
   return (
-    <span
-      className="inline-flex flex-wrap items-center gap-1.5 align-middle text-[12.5px] text-ink-muted"
-      aria-label={text.onlyOn}
-    >
-      <ScreenDoodle size={13} className="text-ink-muted" />
-      <span>{text.onlyOnShort}</span>
+    <span className="inline-flex flex-wrap items-center gap-1.5 align-middle" aria-label={text.onlyOn}>
       {scope.map((clause, index) => (
-        <span key={clause.join("|")} className="font-mono text-[12px] text-ink-soft">
-          {index > 0 && <span className="mr-1.5 text-ink-muted">·</span>}
-          {clause.join(text.or)}
+        <span
+          key={clause.join("|")}
+          className="inline-flex items-center gap-1 rounded-md border border-forest-mist/70 bg-forest-wash/75 px-2 py-0.5 text-[12px] leading-snug text-forest-deep"
+        >
+          {index === 0 && (
+            <>
+              <ScreenDoodle size={12} className="flex-none text-forest" />
+              <span className="text-forest">{text.onlyOnShort}</span>
+            </>
+          )}
+          <span className="font-mono font-medium">{clause.join(text.or)}</span>
         </span>
       ))}
     </span>
@@ -150,12 +153,13 @@ function DomainCard({
       className={`pen-enter rounded-sketch-soft border-pen border-pencil bg-sheet shadow-[2px_3px_0_var(--color-pencil-soft)] transition-[rotate,translate,box-shadow] duration-300 hover:-translate-y-0.5 hover:rotate-0 hover:shadow-[4px_6px_0_var(--color-pencil-soft)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${open ? "rotate-0 shadow-[3px_5px_0_var(--color-pencil-soft)]" : tilt}`}
       style={{ animationDelay: `${0.1 + Math.min(index, 8) * 0.05}s` }}
     >
-      {/* The red line every index card has under its title. */}
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex w-full cursor-pointer flex-col gap-1 border-0 border-b border-solid border-b-rust-line/50 bg-transparent px-4 pt-3 pb-2.5 text-left"
+        className={`flex w-full cursor-pointer flex-col gap-1 border-0 bg-transparent px-4 pt-3 pb-2.5 text-left ${
+          open ? "border-b border-dashed border-pencil-soft/80" : ""
+        }`}
       >
         <span className="flex w-full items-center gap-2.5">
           <span className="min-w-0 flex-1 font-serif text-base font-semibold [overflow-wrap:anywhere] text-ink">

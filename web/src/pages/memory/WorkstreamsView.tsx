@@ -224,7 +224,7 @@ function Detail({ name, known }: { readonly name: string; readonly known: Readon
                   <Prose text={section.body} pages={known} />
                 </section>
               ))}
-              <PaperCard fasten="clip" lined className="pl-9!">
+              <PaperCard fasten="clip">
                 <h3 className="m-0 mb-4 font-serif text-lg font-semibold">{text.log}</h3>
                 <Log entries={ws.log} />
               </PaperCard>

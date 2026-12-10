@@ -207,10 +207,15 @@ function HostSection({
   return (
     <section aria-labelledby="settings-host">
       <SectionHeading id="settings-host">{text.host.heading}</SectionHeading>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-x-9 gap-y-5">
-        <Fixed label={text.host.machine} icon={<ScreenDoodle className="flex-none text-forest" />}>
-          {document.machineName.value}
-        </Fixed>
+      <div className="flex max-w-3xl flex-col gap-5">
+        <div className="flex flex-wrap items-start gap-x-14 gap-y-4 border-b border-dashed border-dot pb-4">
+          <Fixed label={text.host.machine} icon={<ScreenDoodle className="flex-none text-forest" />}>
+            {document.machineName.value}
+          </Fixed>
+          <Fixed label={text.host.port}>
+            <span className="font-mono">{document.port.value}</span>
+          </Fixed>
+        </div>
         <TextField
           label={text.host.description}
           value={form.description}
@@ -218,9 +223,6 @@ function HostSection({
           problem={problemAt(problems, "description")}
           onChange={(event) => onChange({ ...form, description: event.currentTarget.value })}
         />
-        <Fixed label={text.host.port}>
-          <span className="font-mono">{document.port.value}</span>
-        </Fixed>
         <HostsField
           hosts={form.allowedHosts}
           problem={problemAt(problems, "allowedHosts")}

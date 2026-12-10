@@ -544,6 +544,7 @@ export const zh = {
     },
 
     about: {
+      tagline: "跨客户端通用的个人记忆本",
       version: "版本",
       check: "检查更新",
       checking: "正在检查……",
@@ -551,7 +552,8 @@ export const zh = {
       newer: (version: string) => `有新版本 ${version}`,
       release: "去看看",
       checkFailed: (message: string) => `没查到：${message}`,
-      project: "项目主页",
+      starNote: "如果 TacitMemory 帮你省下了反复交代偏好的麻烦，欢迎去 GitHub 点颗 Star 支持一下。",
+      starAction: "去 GitHub 点颗 Star",
       files: "文件在哪",
       home: "数据目录",
       config: "配置文件",
