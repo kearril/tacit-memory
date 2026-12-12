@@ -69,14 +69,21 @@ public sealed class RepoSyncTests : IDisposable
     private static string[] LogLines(Machine machine) =>
         Documents.WorkstreamText.Parse(machine.Read("workstreams/same-ws.md")).Section("Log")!.Body.Split('\n');
 
+    private static async Task SeedWorkstreamAsync(Machine a, Machine b, string name = "same-ws")
+    {
+        await a.Writes.NewWorkstreamAsync(new WorkstreamInput(name, Summary: "Shared workstream"), CancellationToken.None);
+        await a.SyncAsync();
+        await b.SyncAsync();
+    }
+
     [Fact]
     public async Task Writes_on_two_machines_meet_through_the_remote()
     {
         var a = Clone("box-a");
         var b = Clone("box-b");
 
-        await a.Writes.LogWorkstreamAsync("app-a", "started", false, CancellationToken.None);
-        await b.Writes.LogWorkstreamAsync("app-b", "started", false, CancellationToken.None);
+        await a.Writes.NewWorkstreamAsync(new WorkstreamInput("app-a", Summary: "Started a"), CancellationToken.None);
+        await b.Writes.NewWorkstreamAsync(new WorkstreamInput("app-b", Summary: "Started b"), CancellationToken.None);
         Assert.Equal(RepoState.Synced, (await a.SyncAsync()).State);
         var synced = await b.SyncAsync();
         await a.SyncAsync();
@@ -92,9 +99,10 @@ public sealed class RepoSyncTests : IDisposable
     {
         var a = Clone("box-a");
         var b = Clone("box-b");
+        await SeedWorkstreamAsync(a, b);
 
-        await a.Writes.LogWorkstreamAsync("same-ws", "done on a", false, CancellationToken.None);
-        await b.Writes.LogWorkstreamAsync("same-ws", "done on b", false, CancellationToken.None);
+        await a.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "done on a"), CancellationToken.None);
+        await b.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "done on b"), CancellationToken.None);
         // The replay happens days later: the log keeps the day it was written.
         _home.Clock.Advance(TimeSpan.FromDays(3));
         await a.SyncAsync();
@@ -113,10 +121,11 @@ public sealed class RepoSyncTests : IDisposable
     {
         var a = Clone("box-a");
         var b = Clone("box-b");
-        await a.Writes.LogWorkstreamAsync("same-ws", "done on a", false, CancellationToken.None);
+        await SeedWorkstreamAsync(a, b);
+        await a.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "done on a"), CancellationToken.None);
         await a.SyncAsync();
 
-        await b.Writes.LogWorkstreamAsync("same-ws", "done on b", false, CancellationToken.None);
+        await b.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "done on b"), CancellationToken.None);
 
         Assert.Equal(2, LogLines(b).Length);
         Assert.Single(b.Journal.Entries);
@@ -157,7 +166,7 @@ public sealed class RepoSyncTests : IDisposable
         var a = Clone("box-a");
         TestHome.Git(a.Memory, "remote", "set-url", "origin", _home.PathFor("missing.git"));
 
-        var written = await a.Writes.LogWorkstreamAsync("my-app", "offline work", false, CancellationToken.None);
+        var written = await a.Writes.NewWorkstreamAsync(new WorkstreamInput("my-app", Summary: "offline work"), CancellationToken.None);
         var offline = await a.SyncAsync();
 
         Assert.Equal(WriteStatus.Written, written.Status);
@@ -172,8 +181,9 @@ public sealed class RepoSyncTests : IDisposable
     {
         var a = Clone("box-a");
         var b = Clone("box-b");
-        await a.Writes.LogWorkstreamAsync("same-ws", "done on a", false, CancellationToken.None);
-        await b.Writes.LogWorkstreamAsync("same-ws", "done on b", false, CancellationToken.None);
+        await SeedWorkstreamAsync(a, b);
+        await a.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "done on a"), CancellationToken.None);
+        await b.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "done on b"), CancellationToken.None);
         Directory.CreateDirectory(Path.Combine(b.Memory, "pages"));
         File.WriteAllText(Path.Combine(b.Memory, "pages/only-b.md"), "by hand\n");
         await a.SyncAsync();
@@ -206,10 +216,12 @@ public sealed class RepoSyncTests : IDisposable
     public async Task An_interrupted_replay_finishes_at_the_next_sync()
     {
         var a = Clone("box-a");
-        var stop = true;
+        var stop = false;
         var b = Clone("box-b", _ => stop ? throw new IOException("stopped") : Task.CompletedTask);
-        await a.Writes.LogWorkstreamAsync("same-ws", "done on a", false, CancellationToken.None);
-        await b.Writes.LogWorkstreamAsync("same-ws", "done on b", false, CancellationToken.None);
+        await SeedWorkstreamAsync(a, b);
+        stop = true;
+        await a.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "done on a"), CancellationToken.None);
+        await b.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "done on b"), CancellationToken.None);
         await a.SyncAsync();
 
         await Assert.ThrowsAsync<IOException>(() => b.SyncAsync());
@@ -226,6 +238,7 @@ public sealed class RepoSyncTests : IDisposable
     {
         var a = Clone("box-a");
         var b = Clone("box-b");
+        await SeedWorkstreamAsync(a, b);
         foreach (var machine in new[] { a, b })
         {
             Directory.CreateDirectory(Path.Combine(machine.Memory, "pages"));
@@ -235,8 +248,8 @@ public sealed class RepoSyncTests : IDisposable
         }
 
         await a.SyncAsync();
-        await b.Writes.LogWorkstreamAsync("same-ws", "done on b", false, CancellationToken.None);
-        await a.Writes.LogWorkstreamAsync("same-ws", "done on a", false, CancellationToken.None);
+        await b.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "done on b"), CancellationToken.None);
+        await a.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "done on a"), CancellationToken.None);
         await a.SyncAsync();
 
         var status = await b.SyncAsync();
@@ -265,7 +278,7 @@ public sealed class RepoSyncTests : IDisposable
     {
         var a = Clone("box-a");
         TestHome.Git(a.Memory, "remote", "set-url", "--push", "origin", _home.PathFor("missing.git"));
-        await a.Writes.LogWorkstreamAsync("my-app", "work", false, CancellationToken.None);
+        await a.Writes.NewWorkstreamAsync(new WorkstreamInput("my-app", Summary: "work"), CancellationToken.None);
 
         var status = await a.SyncAsync();
 
@@ -279,13 +292,14 @@ public sealed class RepoSyncTests : IDisposable
     {
         var a = Clone("box-a");
         var b = Clone("box-b");
+        await SeedWorkstreamAsync(a, b);
         Directory.CreateDirectory(Path.Combine(a.Memory, "pages"));
         Directory.CreateDirectory(Path.Combine(b.Memory, "pages"));
         File.WriteAllText(Path.Combine(a.Memory, "pages/same.md"), "edited on a\n");
         File.WriteAllText(Path.Combine(b.Memory, "pages/same.md"), "edited on b\n");
         await a.SyncAsync();
         await b.Sync.CommitHandEditsAsync(CancellationToken.None);
-        await b.Writes.LogWorkstreamAsync("same-ws", "only on b", false, CancellationToken.None);
+        await b.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "only on b"), CancellationToken.None);
 
         var paused = await b.SyncAsync();
         Assert.Equal(RepoState.Paused, paused.State);
@@ -306,7 +320,8 @@ public sealed class RepoSyncTests : IDisposable
     {
         var a = Clone("box-a");
         var b = Clone("box-b");
-        await a.Writes.LogWorkstreamAsync("same-ws", "initial", false, CancellationToken.None);
+        await SeedWorkstreamAsync(a, b);
+        await a.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "initial"), CancellationToken.None);
         await a.SyncAsync();
         await b.SyncAsync();
 
@@ -315,10 +330,10 @@ public sealed class RepoSyncTests : IDisposable
         Assert.Equal(RepoState.Offline, (await b.SyncAsync()).State);
         var path = Path.Combine(b.Memory, "workstreams/same-ws.md");
         File.WriteAllText(path, File.ReadAllText(path).Replace("## Background\n", "## Background\nHAND EDIT ON B\n", StringComparison.Ordinal));
-        await b.Writes.LogWorkstreamAsync("same-ws", "offline log on b", false, CancellationToken.None);
+        await b.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "offline log on b"), CancellationToken.None);
 
         // Meanwhile a advances the same workstream so b's service commit must replay on top of origin.
-        await a.Writes.LogWorkstreamAsync("same-ws", "online log on a", false, CancellationToken.None);
+        await a.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "online log on a"), CancellationToken.None);
         await a.SyncAsync();
         TestHome.Git(b.Memory, "remote", "set-url", "origin", Remote);
 
@@ -348,8 +363,9 @@ public sealed class RepoSyncTests : IDisposable
         var a = Clone("box-a");
         TestHome.Git(a.Memory, "remote", "remove", "origin");
 
-        await a.Writes.LogWorkstreamAsync("same-ws", "local 1", false, CancellationToken.None);
-        await a.Writes.LogWorkstreamAsync("same-ws", "local 2", false, CancellationToken.None);
+        await a.Writes.NewWorkstreamAsync(new WorkstreamInput("same-ws", Summary: "Local"), CancellationToken.None);
+        await a.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "local 1"), CancellationToken.None);
+        await a.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "local 2"), CancellationToken.None);
         var status = await a.SyncAsync();
 
         Assert.Equal(RepoState.Local, status.State);
@@ -357,15 +373,16 @@ public sealed class RepoSyncTests : IDisposable
     }
 
     [Fact]
-    public async Task Replay_skips_retired_journal_entries_without_blocking_active_writes()
+    public async Task Replay_skips_retired_and_replays_legacy_workstream_journal_entries()
     {
         var a = Clone("box-a");
         var b = Clone("box-b");
-        await a.Writes.LogWorkstreamAsync("same-ws", "done on a", false, CancellationToken.None);
-        await b.Writes.LogWorkstreamAsync("same-ws", "done on b", false, CancellationToken.None);
+        await SeedWorkstreamAsync(a, b);
+        await a.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "done on a"), CancellationToken.None);
+        await b.Writes.UpdateWorkstreamAsync(new WorkstreamInput("same-ws", Log: "done on b"), CancellationToken.None);
         await a.SyncAsync();
 
-        // Inject legacy retired entries (with their old JSON fields) into box-b's journal beside the active ws-log op.
+        // Inject retired persona/review ops and a legacy ws-log op into box-b's journal beside the active ws-update op.
         var journalPath = _home.PathFor("box-b/state/journal-memory.json");
         var existing = File.ReadAllText(journalPath).Trim();
         var retired = """
@@ -378,6 +395,16 @@ public sealed class RepoSyncTests : IDisposable
                   "confirmed": false,
                   "force": false,
                   "id": "legacy-rule-1"
+                }
+              },
+              {
+                "opId": "legacy-ws-log-1",
+                "op": {
+                  "kind": "ws-log",
+                  "name": "same-ws",
+                  "content": "legacy log on b",
+                  "date": "2026-11-02",
+                  "id": "legacy-ws-log-1"
                 }
               },
               {
@@ -404,7 +431,7 @@ public sealed class RepoSyncTests : IDisposable
         var status = await b.SyncAsync();
 
         Assert.Equal((RepoState.Synced, 0, null), (status.State, status.Ahead, status.Message));
-        Assert.Equal(["- 2026-11-02 (box-a): done on a", "- 2026-11-02 (box-b): done on b"], LogLines(b));
+        Assert.Equal(["- 2026-11-02 (box-a): done on a", "- 2026-11-02 (box-b): legacy log on b", "- 2026-11-02 (box-b): done on b"], LogLines(b));
         Assert.Empty(b.Journal.Entries);
     }
 }

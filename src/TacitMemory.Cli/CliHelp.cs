@@ -52,7 +52,7 @@ internal static class CliHelp
         ("Memory", [
             ("search", "Search pages and transcripts"),
             ("page", "Manage knowledge pages (get, list, new, update, supersede, ...)"),
-            ("ws", "Manage workstream handoffs (list, show, set, log, status)"),
+            ("ws", "Manage workstream handoffs (list, show, new, update)"),
             ("persona", "Read filtered persona rules for a domain"),
             ("raw", "Browse and capture transcripts (list, show, scan)"),
         ]),
@@ -79,8 +79,8 @@ internal static class CliHelp
             ["get", "list", "history", "new", "update", "corroborate", "supersede"]),
         new(
             "ws",
-            "List, inspect and update workstream handoffs in memory/workstreams/.",
-            ["list", "show", "set", "log", "status"]),
+            "List, inspect, create and update workstream handoffs in memory/workstreams/.",
+            ["list", "show", "new", "update"]),
         new(
             "raw",
             "List captured sessions, read transcript lines and trigger an immediate scan.",
@@ -246,17 +246,11 @@ internal static class CliHelp
         new(
             "ws list",
             "List workstreams",
-            "List workstreams with their status and one-line summary.",
+            "List all workstreams grouped by status (active, paused, done) with their one-line summary.",
             "tacit ws list [options]",
             [],
-            [
-                new("--status", "<status>", "Filter by status: active | paused | done"),
-                JsonOption,
-            ],
-            [
-                "tacit ws list",
-                "tacit ws list --status active",
-            ]),
+            [JsonOption],
+            ["tacit ws list"]),
 
         new(
             "ws show",
@@ -269,55 +263,44 @@ internal static class CliHelp
             RequiresArguments: true),
 
         new(
-            "ws set",
-            "Replace one section of a workstream",
-            "Replace a section of a workstream handoff, creating the workstream from the default template if it does not exist yet.",
-            "tacit ws set <name> --section <name> [options]",
-            [new("<name>", "Workstream slug")],
+            "ws new",
+            "Create a new workstream",
+            "Create a new active workstream from the default four-section template (Background, Conventions, State, Log).",
+            "tacit ws new <name> --summary <text> [options]",
+            [new("<name>", "New workstream slug: lowercase letters, digits and hyphens")],
             [
-                new("--section", "<name>", "Section name: Background, Conventions, State, or a custom heading", Required: true),
-                new("--summary", "<text>", "Replace the one-line summary"),
-                BodyOption,
-                FileOption,
+                new("--summary", "<text>", "One-line summary shown in the managed block and list", Required: true),
+                new("--background", "<text>", "Initial text for the Background section"),
+                new("--conventions", "<text>", "Initial text for the Conventions section"),
+                new("--state", "<text>", "Initial text for the State section"),
                 ConfirmNoSecretOption,
                 JsonOption,
             ],
             [
-                "tacit ws set my-app --section State --body \"API ready; UI tests pending.\" --summary \"Core API complete.\"",
+                "tacit ws new my-app --summary \"Migrate the batch runner.\" --background \"Replacing host crontab.\" --state \"Core scheduler ready.\"",
             ],
-            [BodyTextNote],
             RequiresArguments: true),
 
         new(
-            "ws log",
-            "Append a dated handoff log entry",
-            "Append a dated, machine-signed line to a workstream's Log section (keeping the latest 10 lines).",
-            "tacit ws log <name> [options]",
+            "ws update",
+            "Update an existing workstream",
+            "Update one or more fields of an existing workstream in a single commit. --background, --conventions and --state replace their sections; --log appends a dated, machine-signed line (latest 4 kept).",
+            "tacit ws update <name> [options]",
             [new("<name>", "Workstream slug")],
             [
-                BodyOption,
-                FileOption,
+                new("--status", "<status>", "New status: active | paused | done"),
+                new("--summary", "<text>", "Replace the one-line summary"),
+                new("--background", "<text>", "Replace the Background section"),
+                new("--conventions", "<text>", "Replace the Conventions section"),
+                new("--state", "<text>", "Replace the State section"),
+                new("--log", "<text>", "Append a dated line to the Log section (latest 4 kept)"),
                 ConfirmNoSecretOption,
                 JsonOption,
             ],
-            ["tacit ws log my-app --body \"Finished migration dry-run on staging.\""],
-            [BodyTextNote],
-            RequiresArguments: true),
-
-        new(
-            "ws status",
-            "Change a workstream's status",
-            "Set a workstream's status and optionally update its one-line summary.",
-            "tacit ws status <name> <status> [options]",
             [
-                new("<name>", "Workstream slug"),
-                new("<status>", "New status: active | paused | done"),
+                "tacit ws update my-app --state \"API ready; UI tests pending.\" --log \"Finished migration dry-run.\"",
+                "tacit ws update my-app --status paused --summary \"Waiting for upstream release.\"",
             ],
-            [
-                new("--summary", "<text>", "Replace the one-line summary"),
-                JsonOption,
-            ],
-            ["tacit ws status my-app paused --summary \"Waiting for upstream release.\""],
             RequiresArguments: true),
 
         new(

@@ -72,6 +72,8 @@ export const zh = {
         "page-new": "新建页面",
         "page-update": "更新了页面",
         "page-supersede": "替代了旧页面",
+        "ws-new": "新建了主线",
+        "ws-update": "更新了主线",
         "ws-set": "改写了正文",
         "ws-log": "记了一笔",
         "ws-status": "变更了状态",

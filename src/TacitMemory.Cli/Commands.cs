@@ -32,22 +32,20 @@ internal sealed class Commands(CommandRunner run)
     [Command("guide")]
     public Task<int> Guide() => run.Execute(() =>
     {
-        Console.Out.Write(AgentGuide.Render(ResolvePersonaPath(run.Options), Console.OutStyle));
+        Console.Out.Write(AgentGuide.Render(ResolveMemoryPath(run.Options), Console.OutStyle));
         return Task.FromResult(0);
     });
 
-    private static string ResolvePersonaPath(TacitOptions options)
+    private static string ResolveMemoryPath(TacitOptions options)
     {
-        string memoryPath;
         try
         {
-            memoryPath = SettingsLoader.MemoryPath(options);
+            return Path.GetFullPath(SettingsLoader.MemoryPath(options));
         }
         catch (Exception e) when (e is TacitException or IOException or UnauthorizedAccessException)
         {
-            memoryPath = Path.Combine(options.TacitHome, "memory");
+            return Path.GetFullPath(Path.Combine(options.TacitHome, "memory"));
         }
-        return Path.GetFullPath(Path.Combine(memoryPath, "persona.md"));
     }
 
     /// <summary>

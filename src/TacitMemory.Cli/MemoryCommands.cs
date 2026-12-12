@@ -131,13 +131,12 @@ internal sealed class MemoryCommands(CommandRunner run)
         run.WithService(async api => run.Print<HistoryReply>(
             await api.GetAsync($"pages/{Segment(slug)}/history" + Query(("limit", Number(limit))), cancellationToken), json, history => history.Text));
 
-    /// <summary>List workstreams with their status and summary.</summary>
-    /// <param name="status">Only workstreams in this status: active, paused or done.</param>
+    /// <summary>List all workstreams grouped by status (active, paused, done) with their summary.</summary>
     /// <param name="json">Print the service's JSON.</param>
     [Command("ws list")]
-    public Task<int> WorkstreamList(string? status = null, bool json = false, CancellationToken cancellationToken = default) =>
+    public Task<int> WorkstreamList(bool json = false, CancellationToken cancellationToken = default) =>
         run.WithService(async api => run.Print<WorkstreamsReply>(
-            await api.GetAsync("workstreams" + Query(("status", status)), cancellationToken), json,
+            await api.GetAsync("workstreams", cancellationToken), json,
             reply => reply.Workstreams.Count == 0 ? "No workstreams." : string.Join('\n', reply.Workstreams.Select(ws => $"{ws.Name}  {ws.Status}  {ws.Summary}"))));
 
     /// <summary>Print a workstream's handoff.</summary>
@@ -147,42 +146,44 @@ internal sealed class MemoryCommands(CommandRunner run)
     public Task<int> WorkstreamShow([Argument] string name, bool json = false, CancellationToken cancellationToken = default) =>
         run.WithService(async api => run.Print<WorkstreamDocument>(await api.GetAsync($"workstreams/{Segment(name)}", cancellationToken), json, ws => ws.Text));
 
-    /// <summary>Replace one section of a workstream; a workstream that does not exist yet is created from the template.</summary>
-    /// <param name="name">The workstream's name.</param>
-    /// <param name="section">Background, Conventions, State, or a section of your own.</param>
-    /// <param name="summary">A new one-line summary.</param>
-    /// <param name="body">The section's text.</param>
-    /// <param name="file">A UTF-8 file holding the text.</param>
+    /// <summary>Create a new active workstream from the default template.</summary>
+    /// <param name="name">The new workstream's slug: lowercase letters, digits and hyphens.</param>
+    /// <param name="summary">One-line summary shown in the managed block and list.</param>
+    /// <param name="background">Initial text for the Background section.</param>
+    /// <param name="conventions">Initial text for the Conventions section.</param>
+    /// <param name="state">Initial text for the State section.</param>
     /// <param name="confirmNoSecret">The text only looks like a secret: write it.</param>
     /// <param name="json">Print the service's JSON.</param>
-    [Command("ws set")]
-    public Task<int> WorkstreamSet([Argument] string name, string? section = null, string? summary = null, string? body = null, string? file = null,
-        bool confirmNoSecret = false, bool json = false, CancellationToken cancellationToken = default) => run.WithService(async api =>
+    [Command("ws new")]
+    public Task<int> WorkstreamNew([Argument] string name, string? summary = null, string? background = null, string? conventions = null,
+        string? state = null, bool confirmNoSecret = false, bool json = false, CancellationToken cancellationToken = default) => run.WithService(async api =>
     {
-        var change = new SectionBody(section ?? throw new UsageException("Missing --section."), run.Body(body, file), summary, confirmNoSecret);
-        return run.Written(await api.SendAsync(HttpMethod.Put, $"workstreams/{Segment(name)}/section", change, cancellationToken), json);
+        Require(("--summary", summary));
+        var body = new WorkstreamBody(name, Summary: summary, Background: background, Conventions: conventions, State: state, ConfirmNoSecret: confirmNoSecret);
+        return run.Written(await api.SendAsync(HttpMethod.Post, "workstreams", body, cancellationToken), json);
     });
 
-    /// <summary>Add a dated line to a workstream's Log; the last 10 are kept.</summary>
+    /// <summary>Update an existing workstream's status, summary, sections, and/or rolling log in one commit.</summary>
     /// <param name="name">The workstream's name.</param>
-    /// <param name="body">The log line.</param>
-    /// <param name="file">A UTF-8 file holding the text.</param>
+    /// <param name="status">New status: active, paused or done.</param>
+    /// <param name="summary">Replacement one-line summary.</param>
+    /// <param name="background">Replacement text for the Background section.</param>
+    /// <param name="conventions">Replacement text for the Conventions section.</param>
+    /// <param name="state">Replacement text for the State section.</param>
+    /// <param name="log">Dated line to append to the Log section (latest 4 kept).</param>
     /// <param name="confirmNoSecret">The text only looks like a secret: write it.</param>
     /// <param name="json">Print the service's JSON.</param>
-    [Command("ws log")]
-    public Task<int> WorkstreamLog([Argument] string name, string? body = null, string? file = null, bool confirmNoSecret = false, bool json = false,
+    [Command("ws update")]
+    public Task<int> WorkstreamUpdate([Argument] string name, string? status = null, string? summary = null, string? background = null,
+        string? conventions = null, string? state = null, string? log = null, bool confirmNoSecret = false, bool json = false,
         CancellationToken cancellationToken = default) => run.WithService(async api =>
-        run.Written(await api.SendAsync(HttpMethod.Post, $"workstreams/{Segment(name)}/log", new LogBody(run.Body(body, file), confirmNoSecret), cancellationToken), json));
-
-    /// <summary>Set a workstream's status, and its summary with --summary.</summary>
-    /// <param name="name">The workstream's name.</param>
-    /// <param name="status">active, paused or done.</param>
-    /// <param name="summary">A new one-line summary.</param>
-    /// <param name="json">Print the service's JSON.</param>
-    [Command("ws status")]
-    public Task<int> WorkstreamStatus([Argument] string name, [Argument] string status, string? summary = null, bool json = false,
-        CancellationToken cancellationToken = default) => run.WithService(async api =>
-        run.Written(await api.SendAsync(HttpMethod.Put, $"workstreams/{Segment(name)}/status", new StatusBody(status, summary), cancellationToken), json));
+    {
+        if (status is null && summary is null && background is null && conventions is null && state is null && log is null)
+            throw new UsageException("Nothing to update. Pass at least one of --status, --summary, --background, --conventions, --state or --log.");
+        var body = new WorkstreamBody(Status: status, Summary: summary, Background: background, Conventions: conventions, State: state, Log: log,
+            ConfirmNoSecret: confirmNoSecret);
+        return run.Written(await api.SendAsync(HttpMethod.Put, $"workstreams/{Segment(name)}", body, cancellationToken), json);
+    });
 
     /// <summary>
     /// Print a domain's rules for this machine. Without --client, rules for a client keep their prefix; with it, only

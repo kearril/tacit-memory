@@ -136,7 +136,8 @@ public sealed class HelpAndFormattingTests : IAsyncLifetime
 
     [Theory]
     [InlineData("page", "new", "foo")]
-    [InlineData("ws", "set", "my-app")]
+    [InlineData("ws", "new", "my-app")]
+    [InlineData("ws", "update", "my-app")]
     [InlineData("sync", "--repo", "bogus")]
     public async Task Usage_exceptions_print_consistent_error_and_help_hint(params string[] args)
     {
@@ -178,11 +179,16 @@ public sealed class HelpAndFormattingTests : IAsyncLifetime
         foreach (var offline in new[] { "`guide`", "`init`", "`check`", "`probe`" })
             Assert.Contains(offline, plain.Stdout, StringComparison.Ordinal);
         Assert.Contains("tacit persona <domain>", plain.Stdout, StringComparison.Ordinal);
+        Assert.Contains("tacit ws new <name>", plain.Stdout, StringComparison.Ordinal);
+        Assert.Contains("tacit ws update <name>", plain.Stdout, StringComparison.Ordinal);
         Assert.Contains("tacit page supersede <new-slug> <old-slug>", plain.Stdout, StringComparison.Ordinal);
         Assert.Contains("--file", plain.Stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("tacit rules", plain.Stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("tacit review", plain.Stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("candidates.md", plain.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("tacit ws set", plain.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("tacit ws log", plain.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("tacit ws status", plain.Stdout, StringComparison.Ordinal);
     }
 
     [Fact]

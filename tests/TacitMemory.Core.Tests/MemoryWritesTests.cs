@@ -80,9 +80,9 @@ public sealed class MemoryWritesTests : IDisposable
 
         var page = await NewPage("deploy-key", "Deploy key", "The key is " + Secret, force: true);
         var pem = await NewPage("tls", "TLS", PemKey, force: true);
-        var log = await Writes.LogWorkstreamAsync("my-app", "token " + Secret, false, CancellationToken.None);
+        var wsNew = await Writes.NewWorkstreamAsync(new WorkstreamInput("my-app", Summary: "token " + Secret), CancellationToken.None);
 
-        Assert.All<WriteResult>([page, pem, log], outcome => Assert.Equal(WriteStatus.Refused, outcome.Status));
+        Assert.All<WriteResult>([page, pem, wsNew], outcome => Assert.Equal(WriteStatus.Refused, outcome.Status));
         Assert.Contains("--confirm-no-secret", page.Message, StringComparison.Ordinal);
         Assert.False(Exists("pages/deploy-key.md"));
         Assert.False(Exists("pages/tls.md"));
@@ -153,14 +153,36 @@ public sealed class MemoryWritesTests : IDisposable
     }
 
     [Fact]
-    public async Task Workstream_set_and_status_can_set_the_summary()
+    public async Task Workstream_new_and_update_modify_fields_in_single_commits()
     {
-        await Writes.SetWorkstreamAsync("my-app", "State", "Migrating.", "Cache migration", false, CancellationToken.None);
-        Assert.Equal("Cache migration", WorkstreamText.Parse(File("workstreams/my-app.md")).Summary);
+        var created = await Writes.NewWorkstreamAsync(
+            new WorkstreamInput("my-app", Summary: "Cache migration", Background: "Moving off Redis.", Conventions: "- Keep idempotent.", State: "Migrating."),
+            CancellationToken.None);
+        Assert.Equal(WriteStatus.Written, created.Status);
+        Assert.Equal("ws: new my-app", TestHome.Git(Memory, "log", "-1", "--format=%s").Trim());
 
-        await Writes.SetWorkstreamStatusAsync("my-app", "paused", "Waiting on infra", CancellationToken.None);
+        var initial = WorkstreamText.Parse(File("workstreams/my-app.md"));
+        Assert.Empty(initial.Problems);
+        Assert.Equal(("active", "Cache migration"), (initial.Status, initial.Summary));
+        Assert.Equal(["Background", "Conventions", "State", "Log"], initial.Sections.Select(section => section.Name));
+        Assert.Equal("Moving off Redis.", initial.Section("Background")!.Body);
+        Assert.Equal("- Keep idempotent.", initial.Section("Conventions")!.Body);
+        Assert.Equal("Migrating.", initial.Section("State")!.Body);
+
+        var commitsBefore = Commits();
+        var updated = await Writes.UpdateWorkstreamAsync(
+            new WorkstreamInput("my-app", Status: "paused", Summary: "Waiting on infra", Background: "New bg.", Conventions: "- Rule 2.", State: "Paused.", Log: "Handed off"),
+            CancellationToken.None);
+        Assert.Equal(WriteStatus.Written, updated.Status);
+        Assert.Equal(commitsBefore + 1, Commits());
+        Assert.Equal("ws: update my-app", TestHome.Git(Memory, "log", "-1", "--format=%s").Trim());
+
         var workstream = WorkstreamText.Parse(File("workstreams/my-app.md"));
         Assert.Equal(("paused", "Waiting on infra"), (workstream.Status, workstream.Summary));
+        Assert.Equal("New bg.", workstream.Section("Background")!.Body);
+        Assert.Equal("- Rule 2.", workstream.Section("Conventions")!.Body);
+        Assert.Equal("Paused.", workstream.Section("State")!.Body);
+        Assert.Equal($"- {Today} (workstation): Handed off", workstream.Section("Log")!.Body);
     }
 
     [Fact]
@@ -269,32 +291,60 @@ public sealed class MemoryWritesTests : IDisposable
     }
 
     [Fact]
-    public async Task Workstream_log_keeps_the_latest_ten_lines_and_every_commit()
+    public async Task Workstream_log_keeps_the_latest_four_lines_and_every_commit()
     {
-        for (var n = 1; n <= 12; n++)
-            Assert.Equal(WriteStatus.Written, (await Writes.LogWorkstreamAsync("my-app", $"step {n}", false, CancellationToken.None)).Status);
+        Assert.Equal(WriteStatus.Written, (await Writes.NewWorkstreamAsync(new WorkstreamInput("my-app", Summary: "App work"), CancellationToken.None)).Status);
+        for (var n = 1; n <= 6; n++)
+            Assert.Equal(WriteStatus.Written, (await Writes.UpdateWorkstreamAsync(new WorkstreamInput("my-app", Log: $"step {n}"), CancellationToken.None)).Status);
 
         var log = WorkstreamText.Parse(File("workstreams/my-app.md")).Section("Log")!.Body.Split('\n');
-        Assert.Equal(Enumerable.Range(3, 10).Select(n => $"- {Today} (workstation): step {n}"), log);
-        Assert.Equal(12, Commits());
+        Assert.Equal(Enumerable.Range(3, 4).Select(n => $"- {Today} (workstation): step {n}"), log);
+        Assert.Equal(7, Commits());
 
-        await Writes.SetWorkstreamStatusAsync("my-app", "done", null, CancellationToken.None);
+        await Writes.UpdateWorkstreamAsync(new WorkstreamInput("my-app", Status: "done"), CancellationToken.None);
 
         Assert.Equal("done", WorkstreamText.Parse(File("workstreams/my-app.md")).Status);
         Assert.Equal(log, WorkstreamText.Parse(File("workstreams/my-app.md")).Section("Log")!.Body.Split('\n'));
-        Assert.Equal("ws: status my-app done", TestHome.Git(Memory, "log", "-1", "--format=%s").Trim());
+        Assert.Equal("ws: update my-app", TestHome.Git(Memory, "log", "-1", "--format=%s").Trim());
     }
 
     [Fact]
-    public async Task New_workstream_starts_from_the_template()
+    public async Task Workstream_new_and_update_enforce_existence_and_input_rules()
     {
-        await Writes.SetWorkstreamAsync("my-app", "State", "Migrating the cache to Valkey.", null, false, CancellationToken.None);
+        Assert.Equal(WriteStatus.Refused, (await Writes.NewWorkstreamAsync(new WorkstreamInput("my-app", Summary: " "), CancellationToken.None)).Status);
+        Assert.Equal(WriteStatus.Refused, (await Writes.NewWorkstreamAsync(new WorkstreamInput("my-app", Summary: "line1\nline2"), CancellationToken.None)).Status);
+        Assert.Equal(WriteStatus.Refused, (await Writes.UpdateWorkstreamAsync(new WorkstreamInput("ghost", Log: "hi"), CancellationToken.None)).Status);
+        Assert.False(Exists("workstreams/ghost.md"));
 
-        var workstream = WorkstreamText.Parse(File("workstreams/my-app.md"));
-        Assert.Empty(workstream.Problems);
-        Assert.Equal("active", workstream.Status);
-        Assert.Equal("Migrating the cache to Valkey.", workstream.Section("State")!.Body);
-        Assert.Equal(["Background", "Conventions", "State", "Log"], workstream.Sections.Select(section => section.Name));
+        Assert.Equal(WriteStatus.Written, (await Writes.NewWorkstreamAsync(new WorkstreamInput("my-app", Summary: "Initial"), CancellationToken.None)).Status);
+        Assert.Equal(WriteStatus.Refused, (await Writes.NewWorkstreamAsync(new WorkstreamInput("my-app", Summary: "Duplicate"), CancellationToken.None)).Status);
+        Assert.Equal(WriteStatus.Refused, (await Writes.UpdateWorkstreamAsync(new WorkstreamInput("my-app"), CancellationToken.None)).Status);
+        Assert.Equal(WriteStatus.Refused, (await Writes.UpdateWorkstreamAsync(new WorkstreamInput("my-app", Status: "bogus"), CancellationToken.None)).Status);
+        Assert.Equal(WriteStatus.Refused, (await Writes.UpdateWorkstreamAsync(new WorkstreamInput("my-app", Summary: "a\nb"), CancellationToken.None)).Status);
+        Assert.Equal(WriteStatus.Refused, (await Writes.UpdateWorkstreamAsync(new WorkstreamInput("my-app", Summary: "   "), CancellationToken.None)).Status);
+        Assert.Equal(WriteStatus.Refused, (await Writes.UpdateWorkstreamAsync(new WorkstreamInput("my-app", Log: "   "), CancellationToken.None)).Status);
+
+        var secret = await Writes.UpdateWorkstreamAsync(new WorkstreamInput("my-app", State: "token " + Secret), CancellationToken.None);
+        Assert.Equal(WriteStatus.Refused, secret.Status);
+        var confirmed = await Writes.UpdateWorkstreamAsync(new WorkstreamInput("my-app", State: "token " + Secret, ConfirmNoSecret: true), CancellationToken.None);
+        Assert.Equal(WriteStatus.Written, confirmed.Status);
+    }
+
+    [Fact]
+    public async Task Workstream_blank_section_clears_idempotently_without_extra_blank_lines()
+    {
+        await Writes.NewWorkstreamAsync(new WorkstreamInput("my-app", Summary: "Demo", Background: "", State: "Running."), CancellationToken.None);
+        Assert.DoesNotContain("## Background\n\n\n## Conventions", File("workstreams/my-app.md"), StringComparison.Ordinal);
+
+        await Writes.UpdateWorkstreamAsync(new WorkstreamInput("my-app", State: ""), CancellationToken.None);
+        var afterFirstClear = File("workstreams/my-app.md");
+        Assert.DoesNotContain("## State\n\n\n## Log", afterFirstClear, StringComparison.Ordinal);
+        var commits = Commits();
+
+        var secondClear = await Writes.UpdateWorkstreamAsync(new WorkstreamInput("my-app", State: "   "), CancellationToken.None);
+        Assert.Equal(WriteStatus.Written, secondClear.Status);
+        Assert.Equal(afterFirstClear, File("workstreams/my-app.md"));
+        Assert.Equal(commits, Commits());
     }
 
     [Fact]
@@ -322,10 +372,10 @@ public sealed class MemoryWritesTests : IDisposable
     [Fact]
     public async Task Write_that_changes_nothing_succeeds_without_a_commit()
     {
-        await Writes.LogWorkstreamAsync("my-app", "step 1", false, CancellationToken.None);
+        await Writes.NewWorkstreamAsync(new WorkstreamInput("my-app", Summary: "App"), CancellationToken.None);
         var commits = Commits();
 
-        var outcome = await Writes.SetWorkstreamStatusAsync("my-app", "active", null, CancellationToken.None);
+        var outcome = await Writes.UpdateWorkstreamAsync(new WorkstreamInput("my-app", Status: "active"), CancellationToken.None);
 
         Assert.Equal(WriteStatus.Written, outcome.Status);
         Assert.Equal(commits, Commits());
@@ -362,13 +412,21 @@ public sealed class MemoryWritesTests : IDisposable
     }
 
     [Fact]
-    public async Task Secrets_in_a_section_name_or_blank_section_are_refused()
+    public async Task Replay_handles_legacy_workstream_operations()
     {
-        var section = await Writes.SetWorkstreamAsync("my-app", Secret, "text", null, false, CancellationToken.None);
-        var blank = await Writes.SetWorkstreamAsync("my-app", " ", "text", null, false, CancellationToken.None);
+        var set = await Writes.ReplayAsync(new WriteOp(WriteOp.WorkstreamSet, Name: "legacy", Section: "State", Content: "Migrating.", Summary: "Legacy ws", Id: "leg-1"), CancellationToken.None);
+        var log = await Writes.ReplayAsync(new WriteOp(WriteOp.WorkstreamLog, Name: "legacy", Content: "done 1", Id: "leg-2", Date: new DateOnly(2026, 11, 1)), CancellationToken.None);
+        var status = await Writes.ReplayAsync(new WriteOp(WriteOp.WorkstreamStatus, Name: "legacy", Status: "paused", Summary: "Paused legacy", Id: "leg-3"), CancellationToken.None);
 
-        Assert.All<WriteResult>([section, blank], result => Assert.Equal(WriteStatus.Refused, result.Status));
-        Assert.False(Exists("workstreams/my-app.md"));
+        Assert.All([set, log, status], entry =>
+        {
+            Assert.Equal(WriteStatus.Written, entry.Result.Status);
+            Assert.NotNull(entry.Commit);
+        });
+        var parsed = WorkstreamText.Parse(File("workstreams/legacy.md"));
+        Assert.Equal(("paused", "Paused legacy"), (parsed.Status, parsed.Summary));
+        Assert.Equal("Migrating.", parsed.Section("State")!.Body);
+        Assert.Equal("- 2026-11-01 (workstation): done 1", parsed.Section("Log")!.Body);
     }
 
     [Theory]

@@ -49,7 +49,7 @@ function formatExcerpt(card: NoteCard): string | null {
   if (!card.excerpt) {
     return null;
   }
-  if (card.excerptKind === "ws-status") {
+  if (card.excerptKind === "ws-status" || card.excerptKind === "ws-update") {
     const label = text.chapter.statusLabels[card.excerpt];
     if (label) {
       return text.chapter.statusChanged(label);

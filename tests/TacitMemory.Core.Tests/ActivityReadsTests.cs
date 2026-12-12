@@ -196,7 +196,7 @@ public sealed class ActivityReadsTests : IDisposable
     }
 
     [Fact]
-    public async Task Writes_extract_clean_excerpts_for_all_seven_write_kinds()
+    public async Task Writes_extract_clean_excerpts_for_all_write_kinds()
     {
         Commit("pages/old-pool.md", "---\ntitle: Old pool\ntype: decision\n---\nOld settings.\n", "page: new old-pool", Utc(11, 1, 10), op: "w0");
         Commit("pages/db-pool.md", "---\ntitle: DB pool\ntype: decision\nverified: 2026-11-02\n---\n\nUse `max_conns=20` with **PgBouncer**; see [[old-pool|previous config]].\n", "page: new db-pool", Utc(11, 2, 1), op: "w1");
@@ -211,6 +211,9 @@ public sealed class ActivityReadsTests : IDisposable
         Commit("workstreams/my-app.md", "---\nstatus: active\nsummary: \"Migrate billing service\"\n---\n\n## State\nShadow reads enabled in staging.\n\n## Log\n- 2026-11-02 (dev-box): Verified zero diff across `10k` invoices.\n", "ws: log my-app", Utc(11, 2, 5), op: "w5");
         Commit("workstreams/my-app.md", "---\nstatus: paused\nsummary: \"Waiting on vendor webhook\"\n---\n\n## State\nShadow reads enabled in staging.\n\n## Log\n- 2026-11-02 (dev-box): Verified zero diff across `10k` invoices.\n", "ws: status my-app paused", Utc(11, 2, 6), op: "w6");
         Commit("persona.md", "## Must\n- Keep commit messages concise.\n\n## Domains\n\n### deploy\n> when touching deploy scripts\n\n#### Defaults\n- Dry-run migrations before applying.\n", "persona: add rule", Utc(11, 2, 7), op: "w7");
+        Commit("workstreams/next-app.md", "---\nstatus: active\nsummary: \"Launch v2 indexer\"\n---\n\n## Background\nNew index.\n", "ws: new next-app", Utc(11, 2, 8), op: "w8");
+        Commit("workstreams/next-app.md", "---\nstatus: active\nsummary: \"Launch v2 indexer\"\n---\n\n## Background\nNew index.\n\n## State\nTesting load.\n\n## Log\n- 2026-11-02 (dev-box): Indexed `5k` docs cleanly.\n", "ws: update next-app", Utc(11, 2, 9), op: "w9");
+        Commit("workstreams/next-app.md", "---\nstatus: done\nsummary: \"Launch v2 indexer\"\n---\n\n## Background\nNew index.\n\n## State\nTesting load.\n\n## Log\n- 2026-11-02 (dev-box): Indexed `5k` docs cleanly.\n", "ws: update next-app", Utc(11, 2, 10), op: "w10");
 
         var day = await Reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None);
 
@@ -223,6 +226,9 @@ public sealed class ActivityReadsTests : IDisposable
                 (WriteOp.WorkstreamLog, "Verified zero diff across 10k invoices."),
                 (WriteOp.WorkstreamStatus, "Waiting on vendor webhook"),
                 (WriteOp.RuleAdd, "Keep commit messages concise."),
+                (WriteOp.WorkstreamNew, "Launch v2 indexer"),
+                (WriteOp.WorkstreamUpdate, "Indexed 5k docs cleanly."),
+                (WriteOp.WorkstreamUpdate, "done"),
             ],
             day.Writes.Select(write => (write.Kind, write.Excerpt)));
     }

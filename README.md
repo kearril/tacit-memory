@@ -54,7 +54,7 @@ See [`docs/benchmarks.md`](docs/benchmarks.md) for per-category breakdowns, thre
 | Layer | Storage | What it holds | How it enters context |
 | :--- | :--- | :--- | :--- |
 | **Persona** | `memory/persona.md` | Hard rules (`Must`), preferences (`Defaults`), background (`About me`), tooling (`Capabilities`), and triggered `Domain` blocks | Filtered by current machine and client into the managed block; `Domain` blocks inject triggers only and load on demand via `tacit persona <domain>` |
-| **Workstreams** | `memory/workstreams/<slug>.md` | Ongoing efforts (`Background`, `Conventions`, `State`, rolling 10-line `Log`) with `active \| paused \| done` status | One-line summaries of `active` workstreams stay resident; full handoff loads via `tacit ws show` |
+| **Workstreams** | `memory/workstreams/<slug>.md` | Ongoing efforts (`Background`, `Conventions`, `State`, rolling 4-line `Log`) with `active \| paused \| done` status | One-line summaries of `active` workstreams stay resident; full handoff loads via `tacit ws show` |
 | **Pages** | `memory/pages/<slug>.md` | Flat Markdown knowledge pages (`decision`, `lesson`, `reference`) with `[[slug]]` links, `supersedes` evolution chains, and `## Sources` | Retrieved on demand via `tacit search`, prioritized ahead of raw transcripts |
 | **Transcripts** | `raw/<machine>/<client>/<YYYY-MM>/<session>.jsonl` | Redacted primary conversation archives with native titles and single-line tool intents | Never injected; searched as the fallback layer returning exact line-range citations (`raw:<id>#L<from>-<to>`) |
 

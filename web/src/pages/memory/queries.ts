@@ -28,7 +28,7 @@ export function useSetStatus(name: string) {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (status: WorkstreamStatus) =>
-      call(api.PUT("/api/workstreams/{name}/status", { params: { path: { name } }, body: { status } })),
+      call(api.PUT("/api/workstreams/{name}", { params: { path: { name } }, body: { status } })),
     onSettled: () =>
       Promise.all([
         queries.invalidateQueries({ queryKey: ["workstreams"] }),

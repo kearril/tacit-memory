@@ -50,7 +50,7 @@ Trigger: When editing proxy rules or debugging routing latency.
   - 标签名限定 `[a-z0-9-]+`，可混写机器名与客户端名；
   - `,` 为 **AND**、`|` 为 **OR**，**`|` 优先级高于 `,`**（如 `{workstation,claude|omp}` = `workstation AND (claude OR omp)`）；
   - 省略表示全局生效；渲染托管区块或 `tacit persona <domain> --client <client>` 时自动剥离 `{...}` 前缀。
-- **直接编辑与校验**：不提供 CLI 写入子命令；用户或 Agent 经确认后直接编辑 `persona.md`（可经 `tacit guide` 获取本机实际绝对路径），编辑后运行 `tacit check` 校验格式，运行中的服务会在静默 5 秒后自动刷新各客户端托管区块、提交为 `manual: persona.md` 并推送。
+- **直接编辑与校验**：不提供 CLI 写入子命令；用户或 Agent 经确认后直接编辑 `persona.md`（可经 `tacit guide` 获取本机 `memory/` 根目录实际绝对路径），编辑后运行 `tacit check` 校验格式，运行中的服务会在静默 5 秒后自动刷新各客户端托管区块、提交为 `manual: persona.md` 并推送。
 
 ## 3. `workstreams/<slug>.md`
 
@@ -74,7 +74,7 @@ Core scheduler deployed; monitoring dead-letter retries.
 ```
 
 - **页头键**：仅允许 `status`（`active | paused | done`，必填）与单行 `summary`（可选；省略时依次回退取 `## State`、`## Now`、首个非空小节首句）。
-- **宽容解析与 `## Log`**：默认生成四节模板，解析时允许省略空节与新增自定义 `## <Section>`；经 `tacit ws log` 追加时自动补齐 `YYYY-MM-DD (<machine>): ` 前缀并截断保留最近 **10 条**（更早记录留存在 Git 历史）。
+- **宽容解析与 `## Log`**：`tacit ws new` 默认生成四节模板，解析时不校验节名，允许省略空节与新增自定义 `## <Section>`（低频精修或自定义小节可直接编辑文件并运行 `tacit check`）；经 `tacit ws update --log` 追加时自动补齐 `YYYY-MM-DD (<machine>): ` 前缀并截断保留最近 **4 条**（更早记录留存在 Git 历史）。
 
 ## 4. `pages/<slug>.md`
 

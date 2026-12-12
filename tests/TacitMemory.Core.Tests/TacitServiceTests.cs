@@ -100,12 +100,18 @@ public sealed class TacitServiceTests : IAsyncDisposable
         var service = Start("box-a");
         Assert.Contains("Answer in English.", File.ReadAllText(Path.Combine(_home.PathFor("box-a"), "CLAUDE.md")), StringComparison.Ordinal);
 
-        await service.Writes.SetWorkstreamAsync("my-app", "State", "Moving the cache.", "Cache move", false, CancellationToken.None);
+        await service.Writes.NewWorkstreamAsync(new Writing.WorkstreamInput("my-app", Summary: "Cache move", State: "Moving the cache."), CancellationToken.None);
         await service.IdleAsync();
 
-        Assert.Equal("ws: set my-app State", Remote("memory", "log", "-1", "--format=%s").Trim());
-        Assert.Contains("Cache move", File.ReadAllText(Path.Combine(_home.PathFor("box-a"), "CLAUDE.md")), StringComparison.Ordinal);
+        Assert.Equal("ws: new my-app", Remote("memory", "log", "-1", "--format=%s").Trim());
+        Assert.Contains("- my-app: Cache move", File.ReadAllText(Path.Combine(_home.PathFor("box-a"), "CLAUDE.md")), StringComparison.Ordinal);
         Assert.Equal(0, service.Memory.Status.Ahead);
+
+        await service.Writes.UpdateWorkstreamAsync(new Writing.WorkstreamInput("my-app", Status: "paused", Summary: "Paused move"), CancellationToken.None);
+        await service.IdleAsync();
+
+        Assert.Equal("ws: update my-app", Remote("memory", "log", "-1", "--format=%s").Trim());
+        Assert.DoesNotContain("my-app", File.ReadAllText(Path.Combine(_home.PathFor("box-a"), "CLAUDE.md")), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -130,11 +136,12 @@ public sealed class TacitServiceTests : IAsyncDisposable
         Assert.Contains("Answer in French.", File.ReadAllText(Path.Combine(_home.PathFor("box-a"), "CLAUDE.md")), StringComparison.Ordinal);
 
         // A service write seen by the watcher adds no manual commit.
-        await service.Writes.LogWorkstreamAsync("my-app", "done", false, CancellationToken.None);
+        await service.Writes.NewWorkstreamAsync(new Writing.WorkstreamInput("my-app", Summary: "App"), CancellationToken.None);
+        await service.Writes.UpdateWorkstreamAsync(new Writing.WorkstreamInput("my-app", Log: "done"), CancellationToken.None);
         service.OnFileChanged(Path.Combine(_home.PathFor("box-a"), "memory", "workstreams", "my-app.md"));
         _home.Clock.Elapse(TimeSpan.FromSeconds(5));
         await service.IdleAsync();
-        Assert.Equal("ws: log my-app", Remote("memory", "log", "-1", "--format=%s").Trim());
+        Assert.Equal("ws: update my-app", Remote("memory", "log", "-1", "--format=%s").Trim());
     }
 
     [Fact]

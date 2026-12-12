@@ -15,11 +15,15 @@ public sealed class CliTests : IAsyncLifetime
     public async Task Guide_prints_the_manual_without_a_running_service()
     {
         var result = await _cli.RunAsync("guide");
-        var personaPath = Path.GetFullPath(Path.Combine(_cli.Memory, "persona.md"));
+        var memoryPath = Path.GetFullPath(_cli.Memory);
 
         Assert.Equal(0, result.ExitCode);
-        Assert.Contains(personaPath, result.Stdout, StringComparison.Ordinal);
+        Assert.Contains($"Memory directory on this machine: {memoryPath}", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain(Path.Combine(memoryPath, "persona.md"), result.Stdout, StringComparison.Ordinal);
         Assert.Contains("tacit persona <domain>", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("tacit ws list", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("tacit ws new <name>", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("tacit ws update <name>", result.Stdout, StringComparison.Ordinal);
         Assert.Contains("tacit check", result.Stdout, StringComparison.Ordinal);
         Assert.Contains("Transcripts (raw/)", result.Stdout, StringComparison.Ordinal);
         Assert.Contains("tacit page supersede <new-slug> <old-slug>", result.Stdout, StringComparison.Ordinal);
@@ -27,6 +31,10 @@ public sealed class CliTests : IAsyncLifetime
         Assert.DoesNotContain("tacit rules", result.Stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("tacit review", result.Stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("candidates.md", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("tacit ws set", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("tacit ws log", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("tacit ws status", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("ws list --status", result.Stdout, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -37,12 +45,12 @@ public sealed class CliTests : IAsyncLifetime
 
         var configured = await _cli.RunAsync("guide");
         Assert.Equal(0, configured.ExitCode);
-        Assert.Contains(Path.GetFullPath(Path.Combine(customMemory, "persona.md")), configured.Stdout, StringComparison.Ordinal);
+        Assert.Contains($"Memory directory on this machine: {Path.GetFullPath(customMemory)}", configured.Stdout, StringComparison.Ordinal);
 
         File.Delete(Path.Combine(_cli.Home.TacitHome, "config.yaml"));
         var fallback = await _cli.RunAsync("guide");
         Assert.Equal(0, fallback.ExitCode);
-        Assert.Contains(Path.GetFullPath(Path.Combine(_cli.Home.TacitHome, "memory", "persona.md")), fallback.Stdout, StringComparison.Ordinal);
+        Assert.Contains($"Memory directory on this machine: {Path.GetFullPath(Path.Combine(_cli.Home.TacitHome, "memory"))}", fallback.Stdout, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -81,8 +89,15 @@ public sealed class CliTests : IAsyncLifetime
     [InlineData("search")]
     [InlineData("page", "get", "..")]
     [InlineData("page")]
-    [InlineData("ws", "status")]
-    [InlineData("ws", "status", "app")]
+    [InlineData("ws", "list", "--status", "active")]
+    [InlineData("ws", "set", "app", "--section", "State", "--body", "text")]
+    [InlineData("ws", "log", "app", "--body", "text")]
+    [InlineData("ws", "status", "app", "done")]
+    [InlineData("ws", "new")]
+    [InlineData("ws", "new", "app")]
+    [InlineData("ws", "new", "app", "--summary", "   ")]
+    [InlineData("ws", "update", "app")]
+    [InlineData("ws", "update", "", "--log", "hi")]
     public async Task Usage_errors_exit_with_2(params string[] args)
     {
         var result = await _cli.RunAsync(args);
@@ -133,12 +148,61 @@ public sealed class CliTests : IAsyncLifetime
         Assert.Contains("raw:box/omp/2026-12/s1", File.ReadAllText(page), StringComparison.Ordinal);
 
         // Text from standard input, when it is not a terminal.
-        Assert.Equal(0, (await _cli.RunAsync(["ws", "log", "app"], stdin: "done X", stdinIsTerminal: false)).ExitCode);
+        Assert.Equal(0, (await _cli.RunAsync(["page", "update", "test-dec", "--append"], stdin: "From stdin.", stdinIsTerminal: false)).ExitCode);
+        Assert.Contains("From stdin.", File.ReadAllText(page), StringComparison.Ordinal);
+
+        Assert.Equal(0, (await _cli.RunAsync("ws", "new", "app", "--summary", "App work", "--background", "App bg", "--conventions", "- Rule A", "--state", "Initial")).ExitCode);
+        Assert.Equal(0, (await _cli.RunAsync("ws", "update", "app", "--status", "done", "--summary", "App done", "--state", "Wrapped", "--log", "done X")).ExitCode);
         var shown = await _cli.RunAsync("ws", "show", "app");
+        Assert.Contains("status: done", shown.Stdout, StringComparison.Ordinal);
+        Assert.Contains("summary: App done", shown.Stdout, StringComparison.Ordinal);
         Assert.Contains("2026-11-02 (workstation): done X", shown.Stdout, StringComparison.Ordinal);
-        Assert.Contains("## State", shown.Stdout, StringComparison.Ordinal);
-        Assert.Equal(0, (await _cli.RunAsync(["ws", "status", "app", "done"], stdin: "", stdinIsTerminal: true)).ExitCode);
-        Assert.Contains("app  done", (await _cli.RunAsync("ws", "list")).Stdout, StringComparison.Ordinal);
+        Assert.Contains("Wrapped", shown.Stdout, StringComparison.Ordinal);
+        Assert.Contains("app  done  App done", (await _cli.RunAsync("ws", "list")).Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Workstreams_sort_by_status_cap_logs_to_four_and_enforce_guards()
+    {
+        await _cli.StartServiceAsync();
+
+        Assert.Equal(0, (await _cli.RunAsync("ws", "new", "zeta-done", "--summary", "Done work")).ExitCode);
+        Assert.Equal(0, (await _cli.RunAsync("ws", "update", "zeta-done", "--status", "done")).ExitCode);
+        Assert.Equal(0, (await _cli.RunAsync("ws", "new", "beta-paused", "--summary", "Paused work")).ExitCode);
+        Assert.Equal(0, (await _cli.RunAsync("ws", "update", "beta-paused", "--status", "paused")).ExitCode);
+        Assert.Equal(0, (await _cli.RunAsync("ws", "new", "omega-active", "--summary", "Active omega")).ExitCode);
+        Assert.Equal(0, (await _cli.RunAsync("ws", "new", "alpha-active", "--summary", "Active alpha")).ExitCode);
+
+        var listed = await _cli.RunAsync("ws", "list");
+        Assert.Equal(0, listed.ExitCode);
+        Assert.Equal(
+            [
+                "alpha-active  active  Active alpha",
+                "omega-active  active  Active omega",
+                "beta-paused  paused  Paused work",
+                "zeta-done  done  Done work",
+            ],
+            listed.Stdout.TrimEnd().Split('\n'));
+
+        // Duplicate new, missing update, invalid status, and secrets are refused (exit 1).
+        Assert.Equal(1, (await _cli.RunAsync("ws", "new", "alpha-active", "--summary", "Dup")).ExitCode);
+        Assert.Equal(1, (await _cli.RunAsync("ws", "update", "ghost", "--log", "hi")).ExitCode);
+        Assert.False(File.Exists(Path.Combine(_cli.Memory, "workstreams", "ghost.md")));
+        Assert.Equal(1, (await _cli.RunAsync("ws", "update", "alpha-active", "--status", "invalid")).ExitCode);
+        Assert.Equal(1, (await _cli.RunAsync("ws", "update", "alpha-active", "--summary", "line1\nline2")).ExitCode);
+
+        const string secret = "ghp_123456789012345678901234567890123456";
+        Assert.Equal(1, (await _cli.RunAsync("ws", "update", "alpha-active", "--log", "token " + secret)).ExitCode);
+        Assert.Equal(0, (await _cli.RunAsync("ws", "update", "alpha-active", "--log", "token " + secret, "--confirm-no-secret")).ExitCode);
+
+        // Rolling log retains only the latest 4 entries.
+        for (var i = 1; i <= 6; i++)
+            Assert.Equal(0, (await _cli.RunAsync("ws", "update", "omega-active", "--log", $"step {i}")).ExitCode);
+        var shown = (await _cli.RunAsync("ws", "show", "omega-active")).Stdout;
+        Assert.DoesNotContain("step 1", shown, StringComparison.Ordinal);
+        Assert.DoesNotContain("step 2", shown, StringComparison.Ordinal);
+        foreach (var i in Enumerable.Range(3, 4))
+            Assert.Contains($"- 2026-11-02 (workstation): step {i}", shown, StringComparison.Ordinal);
     }
 
     [Fact]

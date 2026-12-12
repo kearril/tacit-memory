@@ -5,32 +5,33 @@ namespace TacitMemory.Cli;
 /// <summary>What `tacit guide` prints: the manual an agent reads before it uses memory.</summary>
 internal static class AgentGuide
 {
-    public static string Build(string personaPath) => $$"""
+    public static string Build(string memoryPath) => $$"""
         # TacitMemory for agents
+
+        Memory directory on this machine: {{memoryPath}}
 
         Memory has four layers. Pick the layer that fits and write proactively when it will save time later; `page new` runs a
         duplicate check to catch overlap with existing pages.
 
-        - Persona ({{personaPath}}): how the user wants you to work. Edit this file directly with your file tools only when the
+        - Persona (persona.md): how the user wants you to work. Edit this file directly with your file tools only when the
           user asks or agrees; if you notice a lasting preference or correction on your own, mention it briefly in your reply
           and wait for confirmation.
-        - Workstreams (workstreams/<name>.md): one handoff per piece of work with a goal and a next step. Sections
-          Background, Conventions, State, Log; status active, paused or done.
+        - Workstreams (workstreams/<name>.md): one handoff per piece of work with a goal and a next step. Default sections
+          Background, Conventions, State, Log (latest 4 kept); status active, paused or done. Ask the user before creating a
+          new workstream; for fine edits or custom sections, edit `workstreams/<name>.md` directly and run `tacit check`.
         - Pages (pages/<slug>.md): decisions, troubleshooting lessons and reference facts useful in future sessions. Link other
           pages with `[[slug]]`; cite transcripts under `## Sources` as `raw:<machine>/<client>/<YYYY-MM>/<session>#L<from>-<to>`.
         - Transcripts (raw/): your sessions as captured. Never edited; search them, or read them by id.
 
         ## Editing persona.md
 
-        File path on this machine: {{personaPath}}
-
         - Global sections (exact `##` headings, no duplicates): `## Must`, `## Defaults`, `## About me`, `## Capabilities`.
         - Domain blocks: `## Domain: <slug>` (lowercase letters, digits, hyphens) followed by a non-empty `Trigger: <when>` line,
           then `### Must`, `### Defaults`, `### About me`, or `### Capabilities` subsections.
         - Scope prefix (optional): start a bullet with `{expr}` (comma = AND, `|` = OR, e.g. `- {workstation,claude|omp} ...`)
           to apply only on matching machines or clients. Keep each bullet self-contained and free of secrets.
-        - After editing `persona.md`, run `tacit check` to validate its format. The running service refreshes client managed
-          blocks, commits, and pushes automatically after a short quiet period.
+        - After editing `persona.md` (or a workstream file directly), run `tacit check` to validate its format. The running
+          service refreshes client managed blocks, commits, and pushes automatically after a short quiet period.
 
         ## Write guidelines
 
@@ -62,11 +63,10 @@ internal static class AgentGuide
           tacit page supersede <new-slug> <old-slug> --type <type> --title "<title>" [--tags a,b] [--sources raw:...] --body "<text>"
 
         Workstreams:
-          tacit ws list [--status active|paused|done]
+          tacit ws list
           tacit ws show <name>
-          tacit ws set <name> --section State --body "<text>" [--summary "<one line>"]
-          tacit ws log <name> --body "<what happened>"
-          tacit ws status <name> active|paused|done [--summary "<one line>"]
+          tacit ws new <name> --summary "<one line>" [--background "<text>"] [--conventions "<text>"] [--state "<text>"]
+          tacit ws update <name> [--status active|paused|done] [--summary "<one line>"] [--background "<text>"] [--conventions "<text>"] [--state "<text>"] [--log "<what happened>"]
 
         Transcripts:
           tacit raw list [--machine <name>] [--client <name>] [--month YYYY-MM] [--limit <n>]
@@ -96,9 +96,9 @@ internal static class AgentGuide
 
         """;
 
-    public static string Render(string personaPath, TerminalStyle style)
+    public static string Render(string memoryPath, TerminalStyle style)
     {
-        var text = Build(personaPath);
+        var text = Build(memoryPath);
         if (!style.Color)
             return text;
 

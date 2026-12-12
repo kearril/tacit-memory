@@ -4,7 +4,7 @@ using TacitMemory.Core.Documents;
 
 namespace TacitMemory.Core.Writing;
 
-/// <summary>Text changes shared by the page, workstream and persona writers. Every file is written with LF line ends.</summary>
+/// <summary>Text changes shared by the page and workstream writers. Every file is written with LF line ends.</summary>
 internal static partial class MarkdownEdit
 {
     public static string Join(IEnumerable<string> lines) => string.Join('\n', lines).TrimEnd('\n') + "\n";
@@ -22,7 +22,7 @@ internal static partial class MarkdownEdit
         var lines = body.ToList();
         var section = Markdown.Sections(lines, 0, lines.Count, level: 2)
             .FirstOrDefault(found => string.Equals(found.Name, name, StringComparison.OrdinalIgnoreCase));
-        var replacement = Lines(content);
+        List<string> replacement = string.IsNullOrWhiteSpace(content) ? [] : Lines(content);
         if (section is null)
         {
             TrimEnd(lines);

@@ -173,9 +173,7 @@ test("changing a workstream's status sends it to the service and says it is done
   await userEvent.click(screen.getByRole("menuitem", { name: text.workstreams.setStatus(paused) }));
 
   expect(await screen.findByText(text.workstreams.statusChanged(paused))).toBeTruthy();
-  expect(memory.sentTo("PUT", "/api/workstreams/tacit/status").map((sent) => sent.body)).toEqual([
-    { status: "paused" },
-  ]);
+  expect(memory.sentTo("PUT", "/api/workstreams/tacit").map((sent) => sent.body)).toEqual([{ status: "paused" }]);
   const group = (name: string) =>
     within(screen.getByRole("navigation", { name: text.tabs.workstreams }))
       .getByRole("link", { name: new RegExp(name) })
@@ -185,7 +183,7 @@ test("changing a workstream's status sends it to the service and says it is done
 
 test("a status change the service turns down says why, and the status stays", async () => {
   const memory = fakeMemory();
-  memory.on.set("PUT /api/workstreams/tacit/status", () => ({
+  memory.on.set("PUT /api/workstreams/tacit", () => ({
     status: 409,
     body: { error: "Conflict", message: "the file changed" },
   }));
