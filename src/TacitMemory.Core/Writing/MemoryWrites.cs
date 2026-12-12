@@ -1,4 +1,3 @@
-using System.Globalization;
 using TacitMemory.Core.Decisions;
 using TacitMemory.Core.Documents;
 using TacitMemory.Core.Git;
@@ -19,9 +18,6 @@ internal enum WriteStatus
 
     /// <summary>The decision model did not answer, so the duplicate check could not run; nothing was written.</summary>
     DecisionDown,
-
-    /// <summary>A review named the candidates it saw, and the list no longer matches them; nothing was written.</summary>
-    Stale,
 }
 
 internal sealed record WriteResult(WriteStatus Status, string Message, IReadOnlyList<SimilarEntry> Similar)
@@ -43,14 +39,6 @@ internal sealed record PageInput(
     bool Force = false,
     bool ConfirmNoSecret = false);
 
-/// <summary>A persona rule as a write records it; tags are the clauses of its apply tags.</summary>
-internal sealed record RuleOp(string Section, string? Domain, string? Trigger, IReadOnlyList<IReadOnlyList<string>>? Tags, string Text)
-{
-    public static RuleOp Of(RuleInput rule) => new(rule.Section, rule.Domain, rule.Trigger, rule.Tags?.Clauses, rule.Text);
-
-    public RuleInput Input => new(Section, Domain, Trigger, Tags is null ? null : new ApplyTags(Tags), Text);
-}
-
 /// <summary>
 /// One write as the main session asked it. Writes are recorded so that, when a pull conflicts with commits not yet
 /// pushed, the commits can be dropped and the writes done again on top of the remote.
@@ -65,13 +53,7 @@ internal sealed record WriteOp(
     string? Content = null,
     string? Summary = null,
     string? Status = null,
-    RuleOp? Rule = null,
-    bool Confirmed = false,
-    bool Force = false,
     bool ConfirmNoSecret = false,
-    IReadOnlyList<int>? Numbers = null,
-    IReadOnlyList<string>? Candidates = null,
-    IReadOnlyList<string>? Expected = null,
     DateOnly? Date = null,
     string? Id = null)
 {
@@ -85,6 +67,8 @@ internal sealed record WriteOp(
     public const string WorkstreamSet = "ws-set";
     public const string WorkstreamLog = "ws-log";
     public const string WorkstreamStatus = "ws-status";
+
+    // Retired write kinds kept for skipping old journal entries on replay and rendering historical activity commits.
     public const string RuleAdd = "rule-add";
     public const string ReviewApprove = "review-approve";
     public const string ReviewReject = "review-reject";
@@ -98,18 +82,17 @@ internal sealed record WriteOp(
 internal sealed record WriteHooks(Func<Func<Task<WriteResult>>, CancellationToken, Task<WriteResult>> AroundAsync, Action<WriteOp> Committed);
 
 /// <summary>
-/// The v2 writes of the main session to memory/: pages, workstreams, persona rules and candidates. Each write is checked
-/// for secrets, then (page new, rules add) by the gatekeeper, and lands as one commit. Nothing here deletes a file or
-/// rewrites what the user did not ask for; a file the parser reports problems in is refused rather than re-rendered.
+/// The v2 writes of the main session to memory/: pages and workstreams. Each write is checked for secrets, then
+/// (page new) by the gatekeeper, and lands as one commit. Nothing here deletes a file or rewrites what the user did not
+/// ask for; a file the parser reports problems in is refused rather than re-rendered.
 /// </summary>
 internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvider time, SearchIndex index, Gatekeeper gatekeeper, WriteHooks? hooks = null)
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
 
-    // Set under the lock by the write being run: its op id, commit, and resolved payload (candidate lines).
+    // Set under the lock by the write being run: its op id and resulting commit.
     private string? _currentOpId;
     private string? _lastCommit;
-    private WriteOp? _resolved;
 
     public Task<WriteResult> NewPageAsync(PageInput input, CancellationToken cancellationToken) =>
         RunAsync(new WriteOp(WriteOp.PageNew, Page: input), cancellationToken);
@@ -141,31 +124,16 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         RunAsync(new WriteOp(WriteOp.WorkstreamStatus, Name: name, Status: status, Summary: summary), cancellationToken);
 
     /// <summary>
-    /// Adds a persona rule: to candidates.md for review, or straight to persona.md when the user agreed on the spot
-    /// (<paramref name="confirmed"/>).
-    /// </summary>
-    public Task<WriteResult> AddRuleAsync(RuleInput rule, bool confirmed, bool force, bool confirmNoSecret, CancellationToken cancellationToken) =>
-        RunAsync(new WriteOp(WriteOp.RuleAdd, Rule: RuleOp.Of(rule), Confirmed: confirmed, Force: force, ConfirmNoSecret: confirmNoSecret), cancellationToken);
-
-    /// <summary>
-    /// Moves candidates (by 1-based number) into persona.md, all in one commit. With <paramref name="expected"/>, the
-    /// text each number had when it was read, the review is refused if any number now names another candidate.
-    /// </summary>
-    public Task<WriteResult> ApproveAsync(IReadOnlyList<int> numbers, CancellationToken cancellationToken, IReadOnlyList<string>? expected = null) =>
-        RunAsync(new WriteOp(WriteOp.ReviewApprove, Numbers: numbers, Expected: expected), cancellationToken);
-
-    /// <summary>Deletes candidates (by 1-based number) from candidates.md; <paramref name="expected"/> as for <see cref="ApproveAsync"/>.</summary>
-    public Task<WriteResult> RejectAsync(IReadOnlyList<int> numbers, CancellationToken cancellationToken, IReadOnlyList<string>? expected = null) =>
-        RunAsync(new WriteOp(WriteOp.ReviewReject, Numbers: numbers, Expected: expected), cancellationToken);
-
-    /// <summary>
     /// Does a recorded write again after its commit was dropped, without the gatekeeper (it passed it once) but with the
     /// secret check, and dated as first written. Returns the new commit, or null when the write no longer applies or
     /// changed nothing. Only for the memory sync, which holds the lock every write runs under.
     /// </summary>
     public async Task<(WriteResult Result, string? Commit)> ReplayAsync(WriteOp op, CancellationToken cancellationToken)
     {
-        var replayed = op with { Force = true, Page = op.Page is null ? null : op.Page with { Force = true } };
+        if (op.Kind is WriteOp.RuleAdd or WriteOp.ReviewApprove or WriteOp.ReviewReject)
+            return (WriteResult.Done($"Skipped retired write: {op.Kind}."), null);
+
+        var replayed = op with { Page = op.Page is null ? null : op.Page with { Force = true } };
         _currentOpId = replayed.Id;
         _lastCommit = null;
         try
@@ -186,12 +154,11 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         {
             _currentOpId = op.Id;
             _lastCommit = null;
-            _resolved = null;
             try
             {
                 var result = await DispatchAsync(op, cancellationToken);
                 if (result.Status == WriteStatus.Written && _lastCommit is not null)
-                    hooks?.Committed(_resolved ?? op);
+                    hooks?.Committed(op);
                 return result;
             }
             finally
@@ -223,9 +190,6 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         WriteOp.WorkstreamSet when op.Name is not null => DoSetWorkstreamAsync(op, cancellationToken),
         WriteOp.WorkstreamLog when op.Name is not null => DoLogWorkstreamAsync(op, cancellationToken),
         WriteOp.WorkstreamStatus when op.Name is not null => DoSetWorkstreamStatusAsync(op, cancellationToken),
-        WriteOp.RuleAdd when op.Rule is { } rule => DoAddRuleAsync(rule.Input, op.Confirmed, op.Force, op.ConfirmNoSecret, cancellationToken),
-        WriteOp.ReviewApprove => DoReviewAsync(op, approve: true, cancellationToken),
-        WriteOp.ReviewReject => DoReviewAsync(op, approve: false, cancellationToken),
         _ => Task.FromResult(WriteResult.Refuse($"Not a write: {op.Kind}.")),
     };
 
@@ -234,10 +198,6 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
     private string PagePath(string slug) => Path.Combine(memoryPath, "pages", slug + ".md");
 
     private string WorkstreamPath(string name) => Path.Combine(memoryPath, "workstreams", name + ".md");
-
-    private string PersonaPath => Path.Combine(memoryPath, "persona.md");
-
-    private string CandidatesPath => Path.Combine(memoryPath, "candidates.md");
 
     private async Task<WriteResult> DoNewPageAsync(PageInput input, CancellationToken cancellationToken)
     {
@@ -402,108 +362,6 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         var summary = newSummary?.Trim() ?? Markdown.ReadFrontMatter(lines).Scalar("summary")?.Trim();
         var note = await WriteAsync([(path, WorkstreamEdit.Compose(status ?? workstream.Status ?? "active", summary, body))], message, cancellationToken);
         return WriteResult.Done($"Updated workstream {name}.{note}");
-    }
-
-    private async Task<WriteResult> DoAddRuleAsync(RuleInput rule, bool confirmed, bool force, bool confirmNoSecret, CancellationToken cancellationToken)
-    {
-        if (PersonaText.SectionNames.FirstOrDefault(name => string.Equals(name, rule.Section, StringComparison.OrdinalIgnoreCase)) is not { } section)
-            return WriteResult.Refuse($"Section must be one of {string.Join(", ", PersonaText.SectionNames)}.");
-        if (rule.Domain is { } named && !Markdown.IsSlug(named))
-            return WriteResult.Refuse($"\"{named}\" is not a domain name: use a-z, 0-9 and '-'.");
-        var text = rule.Text.Trim();
-        if (text.Length == 0 || text.Contains('\n'))
-            return WriteResult.Refuse("A rule is one non-empty line.");
-        if (!confirmNoSecret && Secrets([new WrittenText("rule", text)]) is { } secret)
-            return secret;
-
-        if (Read(PersonaPath) is not { } personaText)
-            return Unreadable("persona.md");
-        var persona = PersonaText.Parse(personaText);
-        if (Broken(persona.Problems, "persona.md") is { } brokenPersona)
-            return brokenPersona;
-        var newDomain = rule.Domain is { } domain && persona.Domain(domain) is null;
-        if (newDomain && string.IsNullOrWhiteSpace(rule.Trigger))
-            return WriteResult.Refuse($"Domain {rule.Domain} does not exist yet, so the rule needs a trigger (when the domain applies).");
-        var trigger = newDomain ? rule.Trigger?.Trim() : null;
-        if (trigger?.Contains('\n') == true)
-            return WriteResult.Refuse("A domain trigger is one line.");
-        if (!confirmNoSecret && trigger is not null && Secrets([new WrittenText("trigger", trigger)]) is { } triggerSecret)
-            return triggerSecret;
-        var input = rule with { Section = section, Text = text, Trigger = trigger };
-
-        if (Read(CandidatesPath) is not { } candidatesText)
-            return Unreadable("candidates.md");
-        var candidates = CandidateList.Parse(candidatesText);
-        if (Broken(candidates.Problems, "candidates.md") is { } brokenCandidates)
-            return brokenCandidates;
-        if (!force)
-        {
-            var gate = await gatekeeper.CheckRuleAsync(input, persona, candidates, cancellationToken);
-            if (Stopped(gate) is { } stopped)
-                return stopped;
-        }
-
-        if (confirmed && PersonaEdit.AddRule(personaText, input) is { } withRule)
-        {
-            var written = await WriteAsync([(PersonaPath, withRule)], "persona: add rule", cancellationToken);
-            return WriteResult.Done($"Added the rule to {section} in persona.md.{written}");
-        }
-
-        var note = await WriteAsync([(CandidatesPath, PersonaEdit.AddCandidate(candidatesText, input))], "candidates: add", cancellationToken);
-        return WriteResult.Done($"Added candidate {candidates.Items.Count + 1}; it waits for review.{note}");
-    }
-
-    /// <summary>The candidates waiting for review; null when candidates.md is not valid UTF-8.</summary>
-    public CandidateList? Candidates() => Read(CandidatesPath) is { } text ? CandidateList.Parse(text) : null;
-
-    private static readonly WriteResult Stale = new(WriteStatus.Stale,
-        "candidates.md changed since it was read: a number no longer names the candidate shown. Read the candidates again.", []);
-
-    // Candidates are named by number when asked and by their line when replayed, since numbers shift with other writes.
-    private async Task<WriteResult> DoReviewAsync(WriteOp op, bool approve, CancellationToken cancellationToken)
-    {
-        if (Read(CandidatesPath) is not { } candidatesText)
-            return Unreadable("candidates.md");
-        var list = CandidateList.Parse(candidatesText);
-        if (Broken(list.Problems, "candidates.md") is { } broken)
-            return broken;
-        var lines = Markdown.Lines(candidatesText);
-        var numbers = op.Numbers ?? (op.Candidates ?? [])
-            .Select(line => list.Items.FirstOrDefault(candidate => lines[candidate.Line] == line)?.Number ?? 0)
-            .ToList();
-        var unknown = numbers.Where(number => number < 1 || number > list.Items.Count).ToList();
-        if (op.Expected is not null && unknown.Count > 0)
-            return Stale;
-        if (numbers.Count == 0 || unknown.Count > 0)
-            return WriteResult.Refuse(op.Numbers is null
-                ? "Some reviewed candidates are no longer in candidates.md."
-                : $"No candidate {string.Join(", ", unknown)}; there are {list.Items.Count}.");
-        if (op.Expected is { } expected
-            && (expected.Count != numbers.Count || numbers.Where((number, i) => list.Items[number - 1].Text != expected[i]).Any()))
-            return Stale;
-        var chosen = numbers.Distinct().Order().Select(number => list.Items[number - 1]).ToList();
-        _resolved = op with { Numbers = null, Expected = null, Candidates = chosen.Select(candidate => lines[candidate.Line]).ToList() };
-        var label = string.Join(", ", chosen.Select(candidate => candidate.Number.ToString(CultureInfo.InvariantCulture)));
-        var files = new List<(string Path, string Text)> { (CandidatesPath, PersonaEdit.RemoveCandidates(candidatesText, chosen)) };
-
-        if (approve)
-        {
-            if (Read(PersonaPath) is not { } personaText)
-                return Unreadable("persona.md");
-            if (Broken(PersonaText.Parse(personaText).Problems, "persona.md") is { } brokenPersona)
-                return brokenPersona;
-            foreach (var candidate in chosen)
-            {
-                if (PersonaEdit.AddRule(personaText, RuleInput.Of(candidate)) is not { } added)
-                    return WriteResult.Refuse($"Candidate {candidate.Number} names the new domain {candidate.Domain} without a trigger; add one in candidates.md.");
-                personaText = added;
-            }
-
-            files.Add((PersonaPath, personaText));
-        }
-
-        var note = await WriteAsync(files, $"review: {(approve ? "approve" : "reject")} {label}", cancellationToken);
-        return WriteResult.Done((approve ? $"Moved candidate {label} into persona.md." : $"Removed candidate {label}.") + note);
     }
 
     private static WriteResult? Stopped(GateResult gate) => gate.Verdict switch

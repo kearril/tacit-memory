@@ -17,10 +17,10 @@
 - **理由**：消除跨主题目录归属漂移与 `aliases` / `## Overturned` 双源状态冲突，同义词召回交由向量与决策模型处理。
 - **弃选**：按专题分目录存放 Pages；维护 `aliases` 或从正文推导废弃状态。
 
-## 4. Persona 去短码与硬字数上限，保留机器 + 客户端 `{expr}`
-- **决定**：取消条目短码与字数/条数硬限制，支持 `{machine,client|client}` 复合过滤；`candidates.md` 采用单行列表配合 `merge=union` 按序号审批。
-- **理由**：手改白盒 Markdown 比按短码 CLI 编辑更可靠，篇幅控制交还用户；同机多客户端确有差异化规则需求。
-- **弃选**：CLI 按哈希短码改删规则；仅按机器过滤或强制字数截断。
+## 4. Persona 极简化：直接编辑 `persona.md` 与单层 `tacit persona <domain>`
+- **决定**：取消条目短码与字数/条数硬限制，保留 `{machine,client|client}` 复合过滤；退役 `candidates.md` 两阶段审批流与 Persona 规则查重；CLI 仅保留按需过滤单个领域的只读命令 `tacit persona <domain> [--client <name>]`，`persona.md` 的增删改交由 Agent 在用户同意后使用原生文件工具直接编辑（由 `tacit guide` 离线输出本机绝对路径与格式规范，配合 `tacit check` 校验与文件监听 5 秒静默自动热刷新托管区块与提交）。
+- **理由**：全局四节常驻上下文、Domain 条目精简，服务端规则查重与异步候选队列弊大于利且显著增加 Agent 判断心智；单层只读命令避免暗示写入子命令，原生文件编辑叠加现有文件监听即可闭环。
+- **弃选**：继续维护 `candidates.md` 审批流与 `tacit review`；为 Persona 设计结构化 CLI 增删改子命令；在托管区块内直接塞入本地文件路径。
 
 ## 5. 移除 Reranker，改用双层配额融合 + 单次 17 选 1 决策门控
 - **决定**：检索只依赖 Embedding + Decision 两类模型，双层各自 RRF 融合并做 Pages 图扩展后，将至多 16 条完整切块与 `none` 一次性交给决策模型精排与弃答（默认 `abstainThreshold = 0.85`）。
@@ -28,7 +28,7 @@
 - **弃选**：保留本地 Reranker 两阶段精排；将候选截断为短摘要送审。
 
 ## 6. 写入采用 1 步查重报警，改写与废弃决策权归主会话
-- **决定**：新建 Page 或规则前仅发起 1 次 Top-5 + `none` 查重，`P(none) < 0.50` 即拦截并返回相似条目，由当前对话决定改用 `update` / `corroborate` / `supersede` 或 `--force`。
+- **决定**：新建 Page（`page new`）前仅发起 1 次 Top-5 + `none` 查重，`P(none) < 0.50` 即拦截并返回相似条目，由当前对话决定改用 `update` / `corroborate` / `supersede` 或 `--force`。
 - **理由**：轻量模型自动代写合并或废弃容易丢正文或误杀旧页；在决策模型标定集（基准用 `jev-latest`）上 `0.50` 相对 `0.75` 将独立项误拦率从 37.5% 压至 6.2% 且零漏放。
 - **弃选**：服务端 2 步自动路由并代写变更；与检索共用弃答阈值。
 

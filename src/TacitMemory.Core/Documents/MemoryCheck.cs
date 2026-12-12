@@ -6,7 +6,7 @@ namespace TacitMemory.Core.Documents;
 
 /// <summary>
 /// Reads a memory repository as v2 does and lists everything v2 would warn about or not read: format problems of
-/// persona.md, candidates.md, workstreams and pages; links and supersedes to pages that do not exist; and what a v1
+/// persona.md, workstreams and pages; links and supersedes to pages that do not exist; and what a v1
 /// repository leaves behind (recent/, workstreams.md, nested pages, source comments, v1 section names, Overturned
 /// sections, pages without verified). It only reads.
 /// </summary>
@@ -34,7 +34,6 @@ internal static partial class MemoryCheck
 
         if (Read(memoryPath, "persona.md", problems, PersonaText.Parse, persona => persona.Problems) is { } personaText)
             problems.AddRange(PersonaLeftovers(personaText.Text));
-        Read(memoryPath, "candidates.md", problems, CandidateList.Parse, candidates => candidates.Problems);
 
         foreach (var relative in Documents(memoryPath, "workstreams", "a workstream is workstreams/<name>.md", problems))
             Read(memoryPath, relative, problems, WorkstreamText.Parse, workstream => workstream.Problems);

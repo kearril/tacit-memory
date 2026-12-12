@@ -15,12 +15,34 @@ public sealed class CliTests : IAsyncLifetime
     public async Task Guide_prints_the_manual_without_a_running_service()
     {
         var result = await _cli.RunAsync("guide");
+        var personaPath = Path.GetFullPath(Path.Combine(_cli.Memory, "persona.md"));
 
         Assert.Equal(0, result.ExitCode);
-        Assert.Contains("Persona (persona.md)", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains(personaPath, result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("tacit persona <domain>", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("tacit check", result.Stdout, StringComparison.Ordinal);
         Assert.Contains("Transcripts (raw/)", result.Stdout, StringComparison.Ordinal);
         Assert.Contains("tacit page supersede <new-slug> <old-slug>", result.Stdout, StringComparison.Ordinal);
         Assert.Contains("--file", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("tacit rules", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("tacit review", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("candidates.md", result.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Guide_resolves_configured_memory_path_and_falls_back_when_config_is_missing()
+    {
+        var customMemory = _cli.Home.PathFor("custom-memory");
+        File.WriteAllText(Path.Combine(_cli.Home.TacitHome, "config.yaml"), $"memory:\n  path: {customMemory}\n");
+
+        var configured = await _cli.RunAsync("guide");
+        Assert.Equal(0, configured.ExitCode);
+        Assert.Contains(Path.GetFullPath(Path.Combine(customMemory, "persona.md")), configured.Stdout, StringComparison.Ordinal);
+
+        File.Delete(Path.Combine(_cli.Home.TacitHome, "config.yaml"));
+        var fallback = await _cli.RunAsync("guide");
+        Assert.Equal(0, fallback.ExitCode);
+        Assert.Contains(Path.GetFullPath(Path.Combine(_cli.Home.TacitHome, "memory", "persona.md")), fallback.Stdout, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -46,6 +68,14 @@ public sealed class CliTests : IAsyncLifetime
     [Theory]
     [InlineData("nonsense")]
     [InlineData("page", "new", "x", "--title", "X", "--body", "text")]
+    [InlineData("persona")]
+    [InlineData("persona", "")]
+    [InlineData("persona", "", "--json")]
+    [InlineData("persona", "   ")]
+    [InlineData("persona", "linux", "--all")]
+    [InlineData("rules", "list")]
+    [InlineData("rules", "show", "linux")]
+    [InlineData("review")]
     [InlineData("review", "approve")]
     [InlineData("sync", "--repo", "elsewhere")]
     [InlineData("search")]
@@ -84,7 +114,7 @@ public sealed class CliTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Pages_workstreams_and_rules_go_round_trip_through_the_service()
+    public async Task Pages_and_workstreams_go_round_trip_through_the_service()
     {
         await _cli.StartServiceAsync();
         var page = Path.Combine(_cli.Memory, "pages", "test-dec.md");
@@ -109,15 +139,6 @@ public sealed class CliTests : IAsyncLifetime
         Assert.Contains("## State", shown.Stdout, StringComparison.Ordinal);
         Assert.Equal(0, (await _cli.RunAsync(["ws", "status", "app", "done"], stdin: "", stdinIsTerminal: true)).ExitCode);
         Assert.Contains("app  done", (await _cli.RunAsync("ws", "list")).Stdout, StringComparison.Ordinal);
-
-        Assert.Equal(0, (await _cli.RunAsync("rules", "add", "--section", "defaults", "--body", "always use X")).ExitCode);
-        Assert.Contains("always use X", File.ReadAllText(Path.Combine(_cli.Memory, "candidates.md")), StringComparison.Ordinal);
-        Assert.StartsWith("1. [Defaults] always use X", (await _cli.RunAsync("review", "list")).Stdout, StringComparison.Ordinal);
-        Assert.Equal(0, (await _cli.RunAsync("review", "approve", "1")).ExitCode);
-        Assert.Contains("always use X", File.ReadAllText(Path.Combine(_cli.Memory, "persona.md")), StringComparison.Ordinal);
-        await _cli.IdleAsync();
-        Assert.Contains("always use X", File.ReadAllText(_cli.ContextFile), StringComparison.Ordinal);
-        Assert.Equal("No candidates.", (await _cli.RunAsync("review")).Stdout.Trim());
     }
 
     [Fact]
@@ -145,24 +166,31 @@ public sealed class CliTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Rules_show_filters_by_this_machine_and_the_client()
+    public async Task Persona_filters_domain_rules_by_this_machine_and_the_client()
     {
         CliHarness.Commit(_cli.Memory, "persona.md",
             "## Must\n\n## Domain: linux\nTrigger: when working on Linux boxes\n\n### Must\n- {workstation} Use apt.\n- {server-box} Use dnf.\n- {omp} Keep output short.\n- {claude} Use plan mode.\n");
         await _cli.StartServiceAsync();
 
-        var machine = (await _cli.RunAsync("rules", "show", "linux")).Stdout;
-        var omp = (await _cli.RunAsync("rules", "show", "linux", "--client", "omp")).Stdout;
-        var all = (await _cli.RunAsync("rules", "show", "linux", "--all")).Stdout;
+        var machine = await _cli.RunAsync("persona", "linux");
+        var omp = await _cli.RunAsync("persona", "linux", "--client", "omp");
+        var missing = await _cli.RunAsync("persona", "nonexistent");
 
-        Assert.Contains("Trigger: when working on Linux boxes", machine, StringComparison.Ordinal);
-        Assert.Contains("- Use apt.", machine, StringComparison.Ordinal);
-        Assert.Contains("{omp} Keep output short.", machine, StringComparison.Ordinal);
-        Assert.DoesNotContain("Use dnf.", machine, StringComparison.Ordinal);
-        Assert.Contains("Keep output short.", omp, StringComparison.Ordinal);
-        Assert.DoesNotContain("plan mode", omp, StringComparison.Ordinal);
-        Assert.Contains("Use dnf.", all, StringComparison.Ordinal);
-        Assert.Contains("linux: when working on Linux boxes", (await _cli.RunAsync("rules", "list")).Stdout, StringComparison.Ordinal);
+        Assert.Equal(0, machine.ExitCode);
+        Assert.Contains("Trigger: when working on Linux boxes", machine.Stdout, StringComparison.Ordinal);
+        Assert.Contains("- Use apt.", machine.Stdout, StringComparison.Ordinal);
+        Assert.Contains("- {omp} Keep output short.", machine.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("Use dnf.", machine.Stdout, StringComparison.Ordinal);
+
+        Assert.Equal(0, omp.ExitCode);
+        Assert.Contains("- Use apt.", omp.Stdout, StringComparison.Ordinal);
+        Assert.Contains("- Keep output short.", omp.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("{omp}", omp.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("plan mode", omp.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("Use dnf.", omp.Stdout, StringComparison.Ordinal);
+
+        Assert.Equal(1, missing.ExitCode);
+        Assert.Contains("nonexistent", missing.Stderr, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -228,6 +256,7 @@ public sealed class CliTests : IAsyncLifetime
         Assert.Contains("raw (", status.Stdout, StringComparison.Ordinal);
         Assert.Contains("API key from config.yaml", status.Stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("test-key", status.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("candidates", status.Stdout, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, sync.ExitCode);
         Assert.StartsWith("memory (", sync.Stdout, StringComparison.Ordinal);
         Assert.Contains(": local", sync.Stdout, StringComparison.Ordinal);

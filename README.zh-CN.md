@@ -30,7 +30,7 @@ TacitMemory 将个人记忆从工具里抽离出来，变成归你所有、人�
 - **双 Git 仓白盒分层 + 原始对话自动兜底**：长期提炼记忆（`memory/`：画像、主线、细节页）与自动采集并脱敏的原始对话（`raw/`）拆分为两个独立私有 Git 仓库。提炼层保持清爽、随时可用任意编辑器手改；即便某次对话没来得及写笔记，原始对话也会在后台自动归档（当前内置支持 Claude Code、Oh My Pi 与 Antigravity，后续将开放外部插件协议以支持任意客户端），跨端依然能搜回原话并精确定位到行号区间。
 - **零后台生成式 LLM，单次决策门控替代 Reranker**：不运行后台大模型偷偷总结或篡改旧记忆，也不产生隐性对话 Token 成本。检索在细节页（含 `supersedes` 与 `[[slug]]` 演进图扩展）和原始对话双层融合后，将至多 16 个完整切块原文一次性交给轻量概率型决策模型完成精排与弃答（无需额外维护 Reranker）；写入前同样只做 1 步查重拦截，把合并、更新或替代的决定权留给当前对话。
 - **单进程零外置库，私网开箱即用**：内置 SQLite FTS5 全文与零拷贝 SIMD 向量派生索引（可随时删库重建），双仓直接通过你的私有 Git 远端多机同步（含写入冲突自动重放）；面向个人局域网与私网（如 Tailscale）免登录直连，辅以写前凭据硬拦截与采集自动脱敏。
-- **白盒纸面书桌 Web 界面**：把记忆从冷冰冰的目录树变成一本可随时翻看的纸面书桌——按天回看对话与记下的事、一键拍板待审规则、浏览知识演进链与原始对话、在浏览器直测模型并即时重启生效，底层附带可按需开关的原生 WebGL2 纸面质感引擎。
+- **白盒纸面书桌 Web 界面**：把记忆从冷冰冰的目录树变成一本可随时翻看的纸面书桌——按天回看对话与记下的事、浏览知识演进链与原始对话、在浏览器直测模型并即时重启生效，底层附带可按需开关的原生 WebGL2 纸面质感引擎。
 
 ## 基准表现
 
@@ -53,7 +53,7 @@ TacitMemory 将个人记忆从工具里抽离出来，变成归你所有、人�
 
 | 层级 | 存储位置 | 内容 | 进入上下文方式 |
 | :--- | :--- | :--- | :--- |
-| **画像（Persona）** | `memory/persona.md` 与 `candidates.md` | 长期红线（`Must`）、默认偏好（`Defaults`）、个人背景（`About me`）、工具环境（`Capabilities`）与按场景触发的 `Domain` 规则 | 按当前机器与客户端过滤后注入托管区块；`Domain` 仅注入触发器，正文按需 `tacit rules show` |
+| **画像（Persona）** | `memory/persona.md` | 长期红线（`Must`）、默认偏好（`Defaults`）、个人背景（`About me`）、工具环境（`Capabilities`）与按场景触发的 `Domain` 规则 | 按当前机器与客户端过滤后注入托管区块；`Domain` 仅注入触发器，正文按需经 `tacit persona <domain>` 读取 |
 | **主线（Workstreams）** | `memory/workstreams/<slug>.md` | 持续推进事项（`Background`、`Conventions`、`State`、滚动 10 条 `Log`）与 `active \| paused \| done` 状态 | 活跃主线的一行摘要常驻托管区块；进入主线时 `tacit ws show` 读取全文 |
 | **细节页（Pages）** | `memory/pages/<slug>.md` | 扁平存放的决策（`decision`）、教训（`lesson`）与参考（`reference`），含 `[[slug]]` 互链、`supersedes` 演进链与 `## Sources` | 按需经 `tacit search` 检索，优先于原始对话返回 |
 | **原始对话（Transcripts）** | `raw/<machine>/<client>/<YYYY-MM>/<session>.jsonl` | 带原生标题与单行工具意图摘要的脱敏主会话归档 | 不注入上下文；作为兜底检索层，返回精确行号引用 `raw:<id>#L<from>-<to>` |
@@ -76,7 +76,7 @@ flowchart LR
 <details>
 <summary>展开查看纸面书桌界面截图（今天、画像、主线、细节页、原始对话、双层检索、纸面外观）</summary>
 
-![今天 — 18 周对话热力图、日光尺与待确认便利贴](docs/images/today.png)
+![今天 — 18 周对话热力图、日光尺与每日活动流](docs/images/today.png)
 
 | 画像与领域规则 | 主线与交接记录 |
 | :---: | :---: |
@@ -185,10 +185,9 @@ Agent 随时可运行 `tacit guide` 获取完整写入指南，或 `tacit <命�
 tacit search "缓存 TTL 抖动"                 # 双层混合检索（细节页 + 原始对话）
 tacit page new <slug> --type decision ...    # 新建细节页（触发 1 步查重守门员）
 tacit ws show <name>                         # 读取活跃主线完整交接记录
-tacit rules show <domain> --client claude    # 按需拉取领域规则
+tacit persona <domain> --client claude       # 按需拉取领域规则
 tacit raw list --limit 10                    # 按最后活跃时间查看近期原始对话
 tacit raw scan --force && tacit sync         # 切机前强制采集活跃会话并同步双仓
-tacit review list                            # 查看待审批候选规则
 tacit status                                 # 检查版本、双仓同步、模型与客户端状态
 ```
 

@@ -42,7 +42,6 @@ import {
   SearchDoodle,
   SpinnerDoodle,
   StarDoodle,
-  StrikeDoodle,
   SunDoodle,
   TeacupDoodle,
   TickDoodle,
@@ -61,7 +60,6 @@ import {
   PathText,
   SketchButton,
   Stamp,
-  Tag,
   TextButton,
   Unfold,
 } from "../components/pen";
@@ -121,8 +119,6 @@ export function Kit() {
           <CardHeading>{text.tags}</CardHeading>
           <p className="m-0 mb-3 text-sm text-ink-soft">{text.tagsBody}</p>
           <div className="flex flex-wrap items-center gap-2">
-            <Tag>Must</Tag>
-            <Tag tone="forest">Defaults</Tag>
             <span className="inline-flex items-center gap-1 rounded-sketch-soft border border-dashed border-pencil px-2 py-0.5 text-[12px] text-ink">
               <ScreenDoodle size={13} className="flex-none text-forest" />
               <span className="font-mono font-medium">workstation</span>
@@ -141,9 +137,6 @@ export function Kit() {
           <ul key={round} className="m-0 flex list-none flex-col gap-3 p-0">
             <li className="flex items-center gap-2">
               <TickDoodle drawn /> {text.kept}
-            </li>
-            <li className="flex items-center gap-2 text-ink-muted">
-              <StrikeDoodle drawn /> {text.dropped}
             </li>
             <li className="relative w-fit px-1 text-lg">
               18
@@ -209,7 +202,7 @@ export function Kit() {
             <DotsDoodle />
             <PlusDoodle />
             <MinusDoodle />
-            <StarDoodle sway />
+            <StarDoodle />
             <BlobDoodle />
             <BubblesDoodle />
             <WaveDoodle />

@@ -1,11 +1,9 @@
 using System.Globalization;
-using TacitMemory.Core.Documents;
-using TacitMemory.Core.Index;
 using TacitMemory.Core.Search;
 
 namespace TacitMemory.Core.Writing;
 
-/// <summary>An existing entry the new one may repeat: a page (label "page &lt;slug&gt;") or a persona rule or candidate.</summary>
+/// <summary>An existing page the new one may repeat (label "page &lt;slug&gt;").</summary>
 internal sealed record SimilarEntry(string Label, string Text, double Probability);
 
 internal enum GateVerdict
@@ -18,14 +16,14 @@ internal enum GateVerdict
 internal sealed record GateResult(GateVerdict Verdict, IReadOnlyList<SimilarEntry> Similar);
 
 /// <summary>
-/// The one-step duplicate check before a new page or rule: the five most similar existing entries and "none" go to the
+/// The one-step duplicate check before a new page: the five most similar existing pages and "none" go to the
 /// decision model once. A likely duplicate is not written; the main session decides what to do with the list. Nothing is
 /// rewritten or deprecated here.
 /// </summary>
 internal sealed class Gatekeeper(SearchIndex index, Embed embed, Decide decide)
 {
     /// <summary>
-    /// Calibrated on real decision-model scores (32 page/rule pairs: true duplicates/conflicts all scored P(none) &lt;= 0.03;
+    /// Calibrated on real decision-model scores (32 pairs: true duplicates/conflicts all scored P(none) &lt;= 0.03;
     /// 0.50 gave 0% missed duplicates and 6.2% false blocks vs. 37.5% at 0.75).
     /// </summary>
     public const double NoneThreshold = 0.50;
@@ -53,49 +51,6 @@ internal sealed class Gatekeeper(SearchIndex index, Embed embed, Decide decide)
             .ToList();
         return await AskAsync(state, options, cancellationToken);
     }
-
-    /// <summary>
-    /// Compares a rule with the rules and candidates of the same scope (global or its domain), leaving out those whose tags
-    /// can never apply together with its own.
-    /// </summary>
-    public async Task<GateResult> CheckRuleAsync(RuleInput rule, PersonaText persona, CandidateList candidates, CancellationToken cancellationToken)
-    {
-        var sections = rule.Domain is null ? persona.Sections : persona.Domain(rule.Domain)?.Sections ?? [];
-        var existing = sections
-            .SelectMany(section => section.Rules.Select(entry => (Label: $"{Where(rule.Domain, section.Name)} rule", entry.Tags, entry.Text)))
-            .Concat(candidates.Items.Where(candidate => candidate.Domain == rule.Domain)
-                .Select(candidate => (Label: $"{Where(rule.Domain, candidate.Section)} candidate {candidate.Number.ToString(CultureInfo.InvariantCulture)}", candidate.Tags, candidate.Text)))
-            .Where(entry => ApplyTags.Overlap(entry.Tags, rule.Tags))
-            .Select(entry => (entry.Label, Text: (entry.Tags is null ? "" : entry.Tags + " ") + entry.Text))
-            .ToList();
-        if (existing.Count == 0)
-            return new GateResult(GateVerdict.New, []);
-
-        var state = $"New rule for {Where(rule.Domain, rule.Section)}: {(rule.Tags is null ? "" : rule.Tags + " ")}{rule.Text}";
-        var ranked = await RankAsync(state, existing.Select(entry => entry.Text).ToList(), cancellationToken);
-        var options = ranked.Take(Options).Select(i => existing[i]).Select(entry => (entry.Label, $"[{entry.Label}] {entry.Text}")).ToList();
-        return await AskAsync(state, options, cancellationToken);
-    }
-
-    private static string Where(string? domain, string section) => domain is null ? section : $"{section} @{domain}";
-
-    // Nearest by vector; with the embedding model down, by shared full-text terms, and only those sharing any.
-    private async Task<IReadOnlyList<int>> RankAsync(string query, IReadOnlyList<string> texts, CancellationToken cancellationToken)
-    {
-        if (await embed([query, .. texts], cancellationToken) is { } vectors && vectors.Length == texts.Count + 1)
-            return Enumerable.Range(0, texts.Count).OrderByDescending(i => vectors[i + 1].Length == vectors[0].Length ? SearchIndex.Cosine(vectors[0], vectors[i + 1]) : 0).ThenBy(i => i).ToList();
-        var terms = Terms(query);
-        return Enumerable.Range(0, texts.Count)
-            .Select(i => (Index: i, Shared: Terms(texts[i]).Count(terms.Contains)))
-            .Where(item => item.Shared > 0)
-            .OrderByDescending(item => item.Shared)
-            .ThenBy(item => item.Index)
-            .Select(item => item.Index)
-            .ToList();
-    }
-
-    private static HashSet<string> Terms(string text) =>
-        IndexText.ForIndex(text.ToLowerInvariant()).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
 
     private async Task<GateResult> AskAsync(string state, IReadOnlyList<(string Label, string Text)> candidates, CancellationToken cancellationToken)
     {

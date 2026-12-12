@@ -8,7 +8,7 @@ TacitMemory 是围绕人本身、跨客户端与跨设备的本地个人记忆�
 
 | 层级 | 真相源 | 核心不变量 | 进入上下文方式 |
 | :--- | :--- | :--- | :--- |
-| **Persona** | `memory/persona.md`、`candidates.md` | 四固定节（`Must` / `Defaults` / `About me` / `Capabilities`）+ 按需 `Domain`；支持 `{machine,client\|client}` 过滤 | 过滤后注入托管区块；`Domain` 仅注触发器，正文按需读取 |
+| **Persona** | `memory/persona.md` | 四固定节（`Must` / `Defaults` / `About me` / `Capabilities`）+ 按需 `Domain`；支持 `{machine,client\|client}` 过滤 | 过滤后注入托管区块；`Domain` 仅注触发器，正文按需经 `tacit persona` 读取 |
 | **Workstreams** | `memory/workstreams/<slug>.md` | `status` 取 `active \| paused \| done`；`## Log` 滚动保留最近 10 条 | `active` 主线单行摘要注入托管区块；全文按需读取 |
 | **Pages** | `memory/pages/<slug>.md` | 扁平目录、永不硬删除；`deprecated: true` 为唯一废弃开关；`[[slug]]` 与 `supersedes` 构图 | 不注入；经检索管道按需召回并优先于 Transcripts |
 | **Transcripts** | `raw/<machine>/<client>/<YYYY-MM>/<session>.jsonl` | 仅存脱敏主会话文本与单行工具意图，只追加/原位更新不手改 | 不注入；作为检索兜底层，返回精确行号引用 `raw:<id>#L<from>-<to>` |
@@ -60,10 +60,10 @@ flowchart LR
 ```
 
 1. **凭据硬检测（`CredentialCheck`）**：正则拦截疑似明文密钥、私钥与账密。`--force` 仅跳过查重守门，绝不跳过凭据检测；确认误报须显式传 `--confirm-no-secret`。
-2. **1 步查重守门员（`Gatekeeper`）**：仅 `page new` 与 `rules add` 触发（`update` / `corroborate` / `supersede` 或 `--force` 跳过）：
-   - Page 在未废弃页中以向量 + FTS5 取 Top-5；Persona 在同作用域中排除 `{expr}` 互不相交条目后取 Top-5；无候选直接放行；
+2. **1 步查重守门员（`Gatekeeper`）**：仅 `page new` 触发（`update` / `corroborate` / `supersede` 或 `--force` 跳过）：
+   - Page 在未废弃页中以向量 + FTS5 取 Top-5；无候选直接放行；
    - 否则发起 1 次 Top-5 + `none` 决策：`P(none) >= 0.50` 放行；`< 0.50` 拒绝落盘并返回相似条目列表，由主会话决定改用 `update` / `corroborate` / `supersede` 或 `--force`；决策模型运行时不可用时中止写入，不盲写。
-3. **原子落盘与语义不变量**：所有文件以 UTF-8 无 BOM / LF 原子替换写盘并在单次提交落库（含 `supersede` 同时更新新页与标记旧页 `deprecated: true`）；`rules add` 默认暂存 `candidates.md`，仅 `--confirmed` 直写 `persona.md`；新建主线与修改 `Conventions` 由 `tacit guide` 约定先征得用户同意，服务端不另建审批队列。
+3. **原子落盘与语义不变量**：所有服务写入均以 UTF-8 无 BOM / LF 原子替换写盘并在单次提交落库（含 `supersede` 同时更新新页与标记旧页 `deprecated: true`）；`persona.md` 不再经服务端队列或 CLI 写入，而是在用户要求或同意后由 Agent 直接用原生文件工具编辑（路径与格式由 `tacit guide` 离线给出），随后运行 `tacit check` 校验；新建主线与修改 `Conventions` 同样由 `tacit guide` 约定先征得用户同意，服务端不另建审批队列。
 4. **手工编辑闭环**：文件监听忽略编辑器临时/交换文件，在 `memory/` 静默 **5 秒**后按文件逐个提交为 `manual: <path>`，刷新索引、托管区块并触发异步推送。
 
 ## 4. 双仓 Git 同步与冲突重放机制（Dual-Repo Sync & Replay）
@@ -89,8 +89,8 @@ flowchart LR
 服务按 `config.yaml` 中每个客户端（`name` + `contextFile`，禁止多个客户端共用同一文件）独立渲染 `<!-- tacit:begin ... -->` 至 `<!-- tacit:end -->` 区块：
 
 - 区块外手写内容字节级保留，仅当渲染输出变化时写盘，目标文件不存在时自动创建。
-- 渲染内容统一使用英文结构词，依次包含：本机标识、经当前机器名与客户端名 `{expr}` 过滤并剥离前缀后的 Persona 四节、过滤后非空的 `Domain` 触发器列表（命令提示带 `--client <name>`）、所有 `active` 主线单行索引，以及精炼读写引导。
-- `candidates.md` 与 `raw/` 永不注入托管区块。
+- 渲染内容统一使用英文结构词，依次包含：本机标识、经当前机器名与客户端名 `{expr}` 过滤并剥离前缀后的 Persona 四节、过滤后非空的 `Domain` 触发器列表（命令提示为 `tacit persona <domain> --client <name>`）、所有 `active` 主线单行索引，以及精炼读写与协作引导（不在托管区块输出本地 `persona.md` 路径，写前由 `tacit guide` 提供本机实际路径与格式规范）。
+- `raw/` 永不注入托管区块。
 
 ## 7. 安全模型与网络边界（Security Model）
 
@@ -99,4 +99,4 @@ TacitMemory 面向单用户本机或受信任私网（局域网 / Tailscale）�
 - **直连私网白名单**：监听 `0.0.0.0:<port>`，严格基于直连套接字对端 IP 放行回环、`10/8`、`172.16/12`、`192.168/16`、`100.64/10`、`fc00::/7`、`fe80::/10`，其余一律返回 `403 ApiSourceRefused`。不读取 `X-Forwarded-For`，禁止置于反向代理或公网负载均衡之后。
 - **CSRF、DNS 重绑定与路径边界**：所有 `/api/*` 与 `/ui/*` 请求校验 `Origin` 同源与 `Host`（回环地址、直连 IP、本机名含 `.local` / `.ts.net` 或 `server.allowedHosts`）；所有 `POST` / `PUT` 强制 `Content-Type: application/json`；所有 slug 与相对路径读取拒绝目录穿越。
 - **密钥与配置隔离**：`GET /api/settings` 永不回显 `apiKey` 明文（附 `Cache-Control: no-store`），环境变量密钥不可经网页修改；模型未配置时允许启动以便前往设置页填写，期间读写与检索统一返回 `503 ModelsNotConfigured`。
-- **Web 界面边界**：托管于 `/ui`（仅响应 `GET`/`HEAD`），定位为只读白盒浏览器与轻量控制台——仅提供候选审批（携带原文防错位，不匹配返回 `412`）、主线切状态、180 天未核验细节页「仍然有效」印证、设置保存与进程内重启；顶栏搜索直接复用 `/api/search`。
+- **Web 界面边界**：托管于 `/ui`（仅响应 `GET`/`HEAD`），定位为只读白盒浏览器与轻量控制台——仅提供主线切状态、180 天未核验细节页「仍然有效」印证、设置保存与进程内重启；顶栏搜索直接复用 `/api/search`。

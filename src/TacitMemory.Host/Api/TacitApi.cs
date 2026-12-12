@@ -9,7 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.OpenApi;
 using TacitMemory.Core;
-using TacitMemory.Core.Documents;
 using TacitMemory.Core.Logging;
 using TacitMemory.Core.Models;
 using TacitMemory.Core.Search;
@@ -42,13 +41,6 @@ internal sealed record LogBody(string Body, bool ConfirmNoSecret = false);
 
 internal sealed record StatusBody(string Status, string? Summary = null);
 
-internal sealed record RuleBody(
-    string Section, string Body, string? Domain = null, string? Trigger = null, string? When = null, bool Confirmed = false, bool Force = false,
-    bool ConfirmNoSecret = false);
-
-/// <summary>Candidates by 1-based number; <see cref="Expected"/>, when sent, holds the text each number showed, and the review is refused if one changed.</summary>
-internal sealed record NumbersBody(IReadOnlyList<int> Numbers, IReadOnlyList<string>? Expected = null);
-
 internal sealed record SyncBody(SyncTarget Repo = SyncTarget.All);
 
 internal sealed record ScanBody(bool DryRun = false, bool Force = false);
@@ -64,10 +56,6 @@ internal sealed record HistoryReply(string Slug, string Text);
 internal sealed record WorkstreamsReply(IReadOnlyList<WorkstreamItem> Workstreams);
 
 internal sealed record PersonaReply(string Text);
-
-internal sealed record DomainsReply(IReadOnlyList<DomainItem> Domains);
-
-internal sealed record CandidatesReply(IReadOnlyList<CandidateItem> Candidates);
 
 internal sealed record RawSessionsReply(IReadOnlyList<RawItem> Sessions);
 
@@ -254,33 +242,9 @@ internal static class TacitApi
 
         api.MapGet("/persona", () => Reply(new PersonaReply(reads.Persona() ?? throw NotFound("persona.md is missing or not valid UTF-8."))))
             .Produces<PersonaReply>().Errors(StatusCodes.Status404NotFound);
-        api.MapGet("/rules", () => Reply(new DomainsReply(reads.Domains()))).Produces<DomainsReply>().Errors();
-        api.MapGet("/rules/{domain}", (string domain, string? client, bool? all) =>
-            Reply(reads.Rules(domain, client, all ?? false) ?? throw NotFound($"There is no domain {domain} in persona.md.")))
+        api.MapGet("/persona/{domain}", (string domain, string? client) =>
+            Reply(reads.PersonaDomain(domain, client) ?? throw NotFound($"There is no domain {domain} in persona.md.")))
             .Produces<DomainRules>().Errors(StatusCodes.Status404NotFound);
-        api.MapPost("/rules", async Task<IResult> (HttpContext context) =>
-        {
-            var body = await Body<RuleBody>(context);
-            ApplyTags? tags = null;
-            if (body.When is { } when && (tags = ApplyTags.Parse(when)) is null)
-                throw new TacitException(TacitError.RequestInvalid, $"\"{when}\" is not a tag expression such as workstation,claude|omp.");
-            var rule = new RuleInput(SectionName(body.Section), body.Domain, body.Trigger, tags, body.Body);
-            return Written(await writes.AddRuleAsync(rule, body.Confirmed, body.Force, body.ConfirmNoSecret, context.RequestAborted));
-        }).Accepts<RuleBody>("application/json").Writes(service);
-        api.MapGet("/candidates", () => Reply(new CandidatesReply(reads.Candidates() ?? throw new TacitException(TacitError.FileNotUtf8, "candidates.md is not valid UTF-8."))))
-            .Produces<CandidatesReply>().Errors(StatusCodes.Status409Conflict);
-        api.MapPost("/candidates/approve", async Task<IResult> (HttpContext context) =>
-        {
-            var body = await Body<NumbersBody>(context);
-            return Written(await writes.ApproveAsync(body.Numbers, context.RequestAborted, body.Expected));
-        })
-            .Accepts<NumbersBody>("application/json").Writes(service).Produces<WriteResult>(StatusCodes.Status412PreconditionFailed);
-        api.MapPost("/candidates/reject", async Task<IResult> (HttpContext context) =>
-        {
-            var body = await Body<NumbersBody>(context);
-            return Written(await writes.RejectAsync(body.Numbers, context.RequestAborted, body.Expected));
-        })
-            .Accepts<NumbersBody>("application/json").Writes(service).Produces<WriteResult>(StatusCodes.Status412PreconditionFailed);
 
         api.MapGet("/workstreams", (string? status) => Reply(new WorkstreamsReply(reads.Workstreams(status))))
             .Produces<WorkstreamsReply>().Errors();
@@ -348,13 +312,6 @@ internal static class TacitApi
         app.MapOpenApi(Prefix + "/openapi.json");
     }
 
-    // The section names of the CLI, or the names persona.md uses.
-    private static string SectionName(string section) => section.Trim().ToLowerInvariant() switch
-    {
-        "about" => PersonaText.AboutMe,
-        _ => section,
-    };
-
     private static PageInput Input(string slug, PageBody body) => new(
         slug, body.Title, body.Type, body.Body, body.Tags, body.Sources, body.Section, body.Append, body.Force, body.ConfirmNoSecret);
 
@@ -388,15 +345,14 @@ internal static class TacitApi
     private static TacitException NotFound(string message) => new(TacitError.MemoryNotFound, message);
 
     /// <summary>
-    /// A write answers with its result: 200 written, 422 refused, 409 blocked as a likely duplicate, 412 when a review's
-    /// candidates moved since they were read, 503 when the decision model is down.
+    /// A write answers with its result: 200 written, 422 refused, 409 blocked as a likely duplicate, 503 when the
+    /// decision model is down.
     /// </summary>
     private static IResult Written(WriteResult result) => Reply(result, result.Status switch
     {
         WriteStatus.Written => StatusCodes.Status200OK,
         WriteStatus.Blocked => StatusCodes.Status409Conflict,
         WriteStatus.DecisionDown => StatusCodes.Status503ServiceUnavailable,
-        WriteStatus.Stale => StatusCodes.Status412PreconditionFailed,
         _ => StatusCodes.Status422UnprocessableEntity,
     });
 

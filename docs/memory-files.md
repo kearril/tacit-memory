@@ -1,6 +1,6 @@
 # TacitMemory 文件格式规范
 
-持久化数据分属两个独立私有 Git 仓库：长期提炼记忆（`memory/`，Markdown）与原始对话归档（`raw/`，JSONL）。服务写出的全部仓库文件均采用 **UTF-8 无 BOM + LF 换行**；`tacit init` 写入 `.gitattributes`（`* text=auto eol=lf`，`memory/` 另设 `/candidates.md merge=union`）。
+持久化数据分属两个独立私有 Git 仓库：长期提炼记忆（`memory/`，Markdown）与原始对话归档（`raw/`，JSONL）。服务写出的全部仓库文件均采用 **UTF-8 无 BOM + LF 换行**；`tacit init` 写入 `.gitattributes`（`* text=auto eol=lf`）。
 
 ## 1. 目录布局与命名
 
@@ -8,7 +8,6 @@
 memory/
 ├── .gitattributes
 ├── persona.md                  # 行为规则与按需加载的领域规则
-├── candidates.md               # 待审阅规则（单行列表，merge=union 安全）
 ├── workstreams/<slug>.md       # 持续推进的主线
 └── pages/<slug>.md             # 扁平存放的决策、教训与参考页
 
@@ -19,9 +18,7 @@ raw/
 
 文件名 `<slug>` 限定 `[a-z0-9-]` 且首尾非连字符；可用 `tacit check [--memory <路径>]` 离线校验全部格式与内链。
 
-## 2. `persona.md` 与 `candidates.md`
-
-### `persona.md`
+## 2. `persona.md`
 
 由四个固定顶层节（`Must`、`Defaults`、`About me`、`Capabilities`）与任意 `## Domain: <slug>` 块组成（块内三级小节同样使用这四个名称），支持多行规则，不设字数与条数上限：
 
@@ -52,19 +49,8 @@ Trigger: When editing proxy rules or debugging routing latency.
 - **适用标签前缀 `{expr}`**：仅识别紧贴列表项开头的 `^{<expr>}\s+`（不误判代码块或 JSON）：
   - 标签名限定 `[a-z0-9-]+`，可混写机器名与客户端名；
   - `,` 为 **AND**、`|` 为 **OR**，**`|` 优先级高于 `,`**（如 `{workstation,claude|omp}` = `workstation AND (claude OR omp)`）；
-  - 省略表示全局生效；渲染托管区块时自动剥离 `{...}` 前缀。
-
-### `candidates.md`
-
-严格单行列表，按从上到下 **1-based 序号** 审批，不维护持久条目 ID：
-
-```markdown
-- [defaults] Prefer explicit timeouts in automation scripts.
-- [must @network-proxy] {dev-box} Verify TLS SAN entries after rotating certificates.
-- [defaults @release-notes trigger: When drafting changelogs] Keep notes user-facing.
-```
-
-语法：`- [<section>] <rule>`、`- [<section> @<domain>] <rule>`，新增未知 Domain 时写在同一方括号内：`- [<section> @<domain> trigger: <触发条件>] <rule>`。
+  - 省略表示全局生效；渲染托管区块或 `tacit persona <domain> --client <client>` 时自动剥离 `{...}` 前缀。
+- **直接编辑与校验**：不提供 CLI 写入子命令；用户或 Agent 经确认后直接编辑 `persona.md`（可经 `tacit guide` 获取本机实际绝对路径），编辑后运行 `tacit check` 校验格式，运行中的服务会在静默 5 秒后自动刷新各客户端托管区块、提交为 `manual: persona.md` 并推送。
 
 ## 3. `workstreams/<slug>.md`
 

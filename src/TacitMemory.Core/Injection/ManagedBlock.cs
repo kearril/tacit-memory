@@ -9,7 +9,7 @@ internal sealed record ContextClient(string Name, string ContextFile);
 /// <summary>
 /// The v2 managed block of a client's context file: the machine, the persona rules that apply on this machine and
 /// client (with their {...} prefix dropped), the trigger of each domain that keeps a rule here, the active workstreams,
-/// and the fixed memory principles. Candidates and transcripts never go in.
+/// and the fixed memory principles. Transcripts never go in.
 /// </summary>
 internal static class ManagedBlock
 {
@@ -36,7 +36,7 @@ internal static class ManagedBlock
             .Select(domain => $"- {domain.Slug}: {Inline(domain.Trigger ?? "")}")
             .ToList();
         if (domains.Count > 0)
-            Section(block, "Domains", $"When one applies, run `tacit rules show <domain> --client {client}` and follow its rules.", domains);
+            Section(block, "Domains", $"When one applies, run `tacit persona <domain> --client {client}` and follow its rules.", domains);
 
         var active = workstreams
             .Where(workstream => workstream.Text.Status == "active")
@@ -49,8 +49,9 @@ internal static class ManagedBlock
         Section(block, "Memory", null, [
             "- Verify what files, commands or tools can show before acting on it.",
             "- Before guessing past decisions, preferences, setup details or prior fixes not visible in current files, run `tacit search <query>`.",
-            "- Write proactively: stage corrections and recurring preferences as candidates (`tacit rules add`, no need to ask; use `--confirmed` only when explicitly asked); update a workstream on milestones or pauses; save decisions, troubleshooting lessons and lookup facts useful in future sessions as pages; write right away when told to remember something.",
-            $"- Read: `tacit search <query>`, `tacit ws show <name>`, `tacit rules show <domain> --client {client}`. Run `tacit guide` before writing, or when unsure how.",
+            "- Write proactively: update a workstream on milestones or pauses; save decisions, troubleshooting lessons and lookup facts useful in future sessions as pages; write right away when told to remember something.",
+            "- Persona (`persona.md`): edit directly only when the user asks or agrees; when you notice a lasting preference or correction on your own, mention it briefly in your reply and wait for confirmation.",
+            $"- Read: `tacit search <query>`, `tacit ws show <name>`, `tacit persona <domain> --client {client}`. Run `tacit guide` before writing or editing `persona.md`, or when unsure how.",
         ]);
         block.Append(ResidentBlock.EndMarker);
         return block.ToString();

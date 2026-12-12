@@ -7,7 +7,7 @@ using TacitMemory.Host.Api;
 
 namespace TacitMemory.Cli;
 
-/// <summary>Reading and writing memory through the running service: search, pages, workstreams, rules, transcripts and review.</summary>
+/// <summary>Reading and writing memory through the running service: search, pages, workstreams, persona and transcripts.</summary>
 internal sealed class MemoryCommands(CommandRunner run)
 {
     /// <summary>Search pages and transcripts.</summary>
@@ -184,27 +184,19 @@ internal sealed class MemoryCommands(CommandRunner run)
         CancellationToken cancellationToken = default) => run.WithService(async api =>
         run.Written(await api.SendAsync(HttpMethod.Put, $"workstreams/{Segment(name)}/status", new StatusBody(status, summary), cancellationToken), json));
 
-    /// <summary>List the domains of persona.md with their triggers.</summary>
-    /// <param name="json">Print the service's JSON.</param>
-    [Command("rules list")]
-    public Task<int> RulesList(bool json = false, CancellationToken cancellationToken = default) =>
-        run.WithService(async api => run.Print<DomainsReply>(await api.GetAsync("rules", cancellationToken), json,
-            reply => reply.Domains.Count == 0 ? "No domains." : string.Join('\n', reply.Domains.Select(domain => $"{domain.Domain}: {domain.Trigger ?? "(no trigger)"}"))));
-
     /// <summary>
     /// Print a domain's rules for this machine. Without --client, rules for a client keep their prefix; with it, only
-    /// that client's apply. --all prints every rule.
+    /// that client's apply and all prefixes are stripped.
     /// </summary>
     /// <param name="domain">The domain.</param>
     /// <param name="client">Filter for this client too.</param>
-    /// <param name="all">Every rule, whatever its prefix.</param>
     /// <param name="json">Print the service's JSON.</param>
-    [Command("rules show")]
-    public Task<int> RulesShow([Argument] string domain, string? client = null, bool all = false, bool json = false, CancellationToken cancellationToken = default) =>
+    [Command("persona")]
+    public Task<int> Persona([Argument] string domain, string? client = null, bool json = false, CancellationToken cancellationToken = default) =>
         run.WithService(async api => run.Print<DomainRules>(
-            await api.GetAsync($"rules/{Segment(domain)}" + Query(("client", client), ("all", all ? "true" : null)), cancellationToken), json, RulesText));
+            await api.GetAsync($"persona/{Segment(domain)}" + Query(("client", client)), cancellationToken), json, PersonaDomainText));
 
-    private static string RulesText(DomainRules rules)
+    private static string PersonaDomainText(DomainRules rules)
     {
         var text = new StringBuilder($"## Domain: {rules.Domain}\n");
         if (rules.Trigger is not null)
@@ -217,26 +209,6 @@ internal sealed class MemoryCommands(CommandRunner run)
         }
         return text.ToString();
     }
-
-    /// <summary>Add a persona rule: to candidates.md for review, or with --confirmed to persona.md. The duplicate check runs first.</summary>
-    /// <param name="section">must, defaults, about or capabilities.</param>
-    /// <param name="domain">The rule's domain; a new domain needs --trigger.</param>
-    /// <param name="trigger">When a new domain applies.</param>
-    /// <param name="when">Where the rule applies, such as workstation,claude|omp.</param>
-    /// <param name="confirmed">The user agreed to the rule: write it to persona.md.</param>
-    /// <param name="body">The rule.</param>
-    /// <param name="file">A UTF-8 file holding the rule.</param>
-    /// <param name="force">Write even when the duplicate check finds a likely duplicate.</param>
-    /// <param name="confirmNoSecret">The text only looks like a secret: write it.</param>
-    /// <param name="json">Print the service's JSON.</param>
-    [Command("rules add")]
-    public Task<int> RulesAdd(string? section = null, string? domain = null, string? trigger = null, string? when = null, bool confirmed = false,
-        string? body = null, string? file = null, bool force = false, bool confirmNoSecret = false, bool json = false,
-        CancellationToken cancellationToken = default) => run.WithService(async api =>
-    {
-        var rule = new RuleBody(section ?? throw new UsageException("Missing --section."), run.Body(body, file), domain, trigger, when, confirmed, force, confirmNoSecret);
-        return run.Written(await api.SendAsync(HttpMethod.Post, "rules", rule, cancellationToken), json);
-    });
 
     /// <summary>List captured sessions: id, last active time, entry count and title.</summary>
     /// <param name="machine">Only this machine's.</param>
@@ -268,37 +240,6 @@ internal sealed class MemoryCommands(CommandRunner run)
                 return text.ToString();
             }));
 
-    /// <summary>List the candidates in candidates.md, numbered for approve and reject.</summary>
-    /// <param name="json">Print the service's JSON.</param>
-    [Command("review")]
-    public Task<int> Review(bool json = false, CancellationToken cancellationToken = default) => ReviewList(json, cancellationToken);
-
-    /// <summary>List the candidates in candidates.md, numbered for approve and reject.</summary>
-    /// <param name="json">Print the service's JSON.</param>
-    [Command("review list")]
-    public Task<int> ReviewList(bool json = false, CancellationToken cancellationToken = default) =>
-        run.WithService(async api => run.Print<CandidatesReply>(await api.GetAsync("candidates", cancellationToken), json,
-            reply => reply.Candidates.Count == 0 ? "No candidates." : string.Join('\n', reply.Candidates.Select(candidate =>
-                $"{candidate.Number}. [{candidate.Section}{(candidate.Domain is null ? "" : " @" + candidate.Domain)}] "
-                + (candidate.Tags is null ? "" : candidate.Tags + " ") + candidate.Text))));
-
-    /// <summary>Move candidates into persona.md, by their numbers in `tacit review list`.</summary>
-    /// <param name="numbers">The candidates' numbers.</param>
-    /// <param name="json">Print the service's JSON.</param>
-    [Command("review approve")]
-    public Task<int> ReviewApprove(bool json = false, CancellationToken cancellationToken = default, [Argument] params int[] numbers) =>
-        run.WithService(async api => run.Written(await api.SendAsync(HttpMethod.Post, "candidates/approve", new NumbersBody(Numbers(numbers)), cancellationToken), json));
-
-    /// <summary>Delete candidates, by their numbers in `tacit review list`.</summary>
-    /// <param name="numbers">The candidates' numbers.</param>
-    /// <param name="json">Print the service's JSON.</param>
-    [Command("review reject")]
-    public Task<int> ReviewReject(bool json = false, CancellationToken cancellationToken = default, [Argument] params int[] numbers) =>
-        run.WithService(async api => run.Written(await api.SendAsync(HttpMethod.Post, "candidates/reject", new NumbersBody(Numbers(numbers)), cancellationToken), json));
-
-    private static int[] Numbers(int[] numbers) =>
-        numbers.Length > 0 ? numbers : throw new UsageException("Give the candidates' numbers, as `tacit review list` shows them.");
-
     private static void Require(params (string Option, string? Value)[] options)
     {
         var missing = options.Where(option => string.IsNullOrWhiteSpace(option.Value)).Select(option => option.Option).ToList();
@@ -306,9 +247,9 @@ internal sealed class MemoryCommands(CommandRunner run)
             throw new UsageException($"Missing {string.Join(", ", missing)}.");
     }
 
-    // "." and ".." would be resolved away as path steps and reach another endpoint.
+    // Blank segments, "." and ".." would resolve to the parent collection endpoint (e.g. GET /api/persona).
     private static string Segment(string value) =>
-        value is "." or ".." ? throw new UsageException($"'{value}' is not a name.") : Uri.EscapeDataString(value);
+        string.IsNullOrWhiteSpace(value) || value is "." or ".." ? throw new UsageException($"'{value}' is not a name.") : Uri.EscapeDataString(value);
 
     private static string? Number(int? value) => value?.ToString(CultureInfo.InvariantCulture);
 

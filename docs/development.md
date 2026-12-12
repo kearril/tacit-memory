@@ -43,7 +43,7 @@ flowchart LR
 | 目录 | 核心职责 |
 | :--- | :--- |
 | `Settings/`、`Configuration/` | `SettingsLoader` 严检 `config.yaml`；`ConfigFile` 按固定顺序只落盘非默认项；`SettingsEditor` 组装 `/api/settings` 与哈希校验；`ClientPresets`；`TacitInit` |
-| `Documents/` | `PersonaText`、`CandidateList`、`WorkstreamText`、`PageText`、`ApplyTags`、`MemoryCheck`（`tacit check`） |
+| `Documents/` | `PersonaText`、`WorkstreamText`、`PageText`、`ApplyTags`、`MemoryCheck`（`tacit check`） |
 | `Writing/`、`Decisions/` | `MemoryWrites` 串联 `CredentialCheck`、`Gatekeeper`（`NoneThreshold = 0.50`）、定点编辑与单次原子提交 |
 | `Search/`、`Index/` | `SearchIndex`（`Pooling=False`、损坏自愈、`Rebuild`）、`Chunker`、`MemorySearch`（双层 RRF、图扩展、17 选 1 门控） |
 | `Transcripts/`、`Injection/` | `SessionFormats` 经 `Formats/ITranscriptFormat` 注册表分发解析；`Redaction`；`TranscriptCollector`；`TranscriptFiles`（O(1) 头尾读）；`ContextInjector` + `ManagedBlock` + `TextFile`（UTF-8 无 BOM / LF） |
@@ -51,7 +51,7 @@ flowchart LR
 
 ### 新增客户端会话采集格式（5 步）
 1. 在 `Core/Transcripts/Formats/` 实现 `ITranscriptFormat`（发现主会话并排除子代理、提取对话/工具意图与可选 `meta`、清洗客户端噪音）；
-2. 在 `SessionFormats.cs` 注册名称与别名（`SettingsLoader`、`ApplyTags` 与客户端过滤自动同步）；
+2. 在 `SessionFormats.cs` 注册名称与别名（`SettingsLoader` 与客户端过滤自动同步）；
 3. 按需在 `Settings/ClientPresets.cs` 补充上下文文件与会话目录预设；
 4. 遵守隐私与容错不变量：先经 `Redaction` 脱敏再截断，损坏行按行跳过，不写入 thinking / 工具输出 / 图片；
 5. 在 `tests/TacitMemory.Core.Tests/TranscriptCaptureTests.cs` 补齐脱敏样本与边界测试。
@@ -61,7 +61,7 @@ flowchart LR
 - **契约与请求**：`web/openapi.json` 为 `/api/openapi.json` 快照，`bun run generate` 生成 `src/api/schema.ts`；所有请求统一经 `src/api/client.ts`（`api` / `call`）发出。
 - **路由**：今天（`/ui/`、往日 `/ui/day/YYYY-MM-DD`）、记忆、设置（配置 / 外观 / 运行日志 / 关于），集中在 `src/app/router.tsx` 与 `src/lib/routes.ts`；开发模式下含 `/ui/kit` 组件画廊（构建产物不含）。
 - **文案与结构词**：所有界面文案（含 `aria-label` / `placeholder` / `title`）集中在 `src/copy/`，组件不写中文硬编码。记忆文件结构词（`Must`、`Defaults`、`About me`、`Capabilities`、`Domain`、`Trigger`、`Background`、`State`、`Log` 等）保持英文原文不翻译，中文说明放旁边，确保与白盒文件一致。
-- **视觉与纸面引擎**：令牌集中在 `src/styles/index.css` `@theme`，手绘组件统一由 `src/components/pen.tsx` 与 `doodles.tsx` 提供（和纸胶带仅用于待确认便利贴）。底层纸面由原生 WebGL2 画布（`PaperCanvas.tsx`）按需渲染、静置休眠至 `0 FPS`，关闭或无 WebGL2 时无缝退回 CSS `bg-dotted`；外观偏好仅存浏览器 `localStorage`（`paper-prefs.ts`）；自运行动效限定于 `prefers-reduced-motion: no-preference`。字体全部分片自托管（WOFF2），运行时零外部域名请求。
+- **视觉与纸面引擎**：令牌集中在 `src/styles/index.css` `@theme`，手绘组件统一由 `src/components/pen.tsx` 与 `doodles.tsx` 提供。底层纸面由原生 WebGL2 画布（`PaperCanvas.tsx`）按需渲染、静置休眠至 `0 FPS`，关闭或无 WebGL2 时无缝退回 CSS `bg-dotted`；外观偏好仅存浏览器 `localStorage`（`paper-prefs.ts`）；自运行动效限定于 `prefers-reduced-motion: no-preference`。字体全部分片自托管（WOFF2），运行时零外部域名请求。
 - **开发实例与测试**：`bun run dev` 强制要求 `TACIT_SERVICE_PORT` 防止误连真实记忆，日常用 `just web-dev`（独立 `.dev/home`，服务 `18990` + Vite `5199`，`just dev-reset` 清空，局域网主机名放根目录 `.env` 的 `TACIT_DEV_HOSTS`）。Vitest 用 Node 测纯逻辑、jsdom + Testing Library 测交互；`src/test-dom-setup.ts` 补齐 popover polyfill 与简易 `<dialog>` 替身（真实模态焦点与 Esc 行为在浏览器验收）。
 
 ## 3. 测试接缝与内置措辞
@@ -81,7 +81,7 @@ flowchart LR
 | 中文 | 英文 | 不用 |
 | :--- | :--- | :--- |
 | 原始对话 / 原始仓 | Transcripts / `raw/` | 聊天记录、日志库、trace |
-| 画像 / 待审候选 / 领域规则 | Persona / Candidates / Domain rules | 人设、建议库、场景提示 |
+| 画像 / 领域规则 | Persona / Domain rules | 人设、场景提示 |
 | 主线 / 交接记录 | Workstream / Log | 项目、流水账、日报 |
 | 细节页 / 页头 / 废弃 / 替代 | Page / Header / Deprecated / Supersedes | 笔记、卡片、front matter、删除 |
 | 适用标签前缀 | Apply tags (`{expr}`) | 环境标签、作用域码 |

@@ -28,13 +28,27 @@ internal sealed class Commands(CommandRunner run)
             : "No command given. Run tacit --help to list the commands.");
     });
 
-    /// <summary>Print the agent's manual: the four layers, the write rules and every command. Needs no running service.</summary>
+    /// <summary>Print the agent's manual: the four layers, persona editing rules and every command. Needs no running service.</summary>
     [Command("guide")]
     public Task<int> Guide() => run.Execute(() =>
     {
-        Console.Out.Write(AgentGuide.Render(Console.OutStyle));
+        Console.Out.Write(AgentGuide.Render(ResolvePersonaPath(run.Options), Console.OutStyle));
         return Task.FromResult(0);
     });
+
+    private static string ResolvePersonaPath(TacitOptions options)
+    {
+        string memoryPath;
+        try
+        {
+            memoryPath = SettingsLoader.MemoryPath(options);
+        }
+        catch (Exception e) when (e is TacitException or IOException or UnauthorizedAccessException)
+        {
+            memoryPath = Path.Combine(options.TacitHome, "memory");
+        }
+        return Path.GetFullPath(Path.Combine(memoryPath, "persona.md"));
+    }
 
     /// <summary>
     /// Create ~/.tacit: config.yaml with only what differs from the defaults, and the memory and raw git repositories. A folder that already is a
@@ -235,7 +249,7 @@ internal sealed class Commands(CommandRunner run)
         return 1;
     }
 
-    /// <summary>Show the service: repositories, candidates waiting for review, models, transcripts and clients.</summary>
+    /// <summary>Show the service: repositories, models, transcripts and clients.</summary>
     /// <param name="json">Print the service's JSON.</param>
     [Command("status")]
     public Task<int> Status(bool json = false, CancellationToken cancellationToken = default) => run.WithService(async api =>
@@ -279,13 +293,6 @@ internal sealed class Commands(CommandRunner run)
         text.Append("  ").Append(style.Accent("decision")).Append("   ").Append(ModelLine(status.Decision, style)).Append('\n');
 
         text.Append('\n').Append(style.Heading("State:")).Append('\n');
-        var candidates = status.Candidates switch
-        {
-            null => style.Red("candidates.md is not valid UTF-8"),
-            0 => style.Dim("none waiting"),
-            var count => style.Yellow($"{count} waiting; see `tacit review`"),
-        };
-        text.Append("  ").Append(style.Accent("candidates")).Append("   ").Append(candidates).Append('\n');
         text.Append("  ").Append(style.Accent("transcripts")).Append("  ").Append($"{status.Transcripts} on this machine").Append('\n');
 
         if (status.Clients.Count > 0)

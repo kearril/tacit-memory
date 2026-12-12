@@ -5,10 +5,9 @@ namespace TacitMemory.Host.Tests;
 public sealed class ActivityApiTests : TacitApiTestBase
 {
     [Fact]
-    public async Task A_day_lists_its_sessions_writes_and_waiting_rules()
+    public async Task A_day_lists_its_sessions_and_writes_without_candidate_fields()
     {
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/pages", new { slug = "db-upgrade", title = "Database upgrade", type = "decision", body = "Kept.", force = true })).Status);
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/rules", new { section = "defaults", body = "Prefer small commits.", force = true })).Status);
 
         // Commits carry the real time; the test clock's today is long past, so the day asked is the commit's own.
         var today = DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
@@ -17,8 +16,8 @@ public sealed class ActivityApiTests : TacitApiTestBase
 
         var write = Assert.Single(day["writes"]!.AsArray())!;
         Assert.Equal(("page-new", "db-upgrade", "Database upgrade"), (write["kind"]!.GetValue<string>(), write["target"]!.GetValue<string>(), write["title"]!.GetValue<string>()));
-        var candidate = Assert.Single(day["candidates"]!.AsArray())!;
-        Assert.Equal((1, "Prefer small commits."), (candidate["number"]!.GetValue<int>(), candidate["text"]!.GetValue<string>()));
+        Assert.Null(day["candidates"]);
+        Assert.Null(day["earlierCandidates"]);
         var session = Assert.Single(past["sessions"]!.AsArray())!;
         Assert.Equal(("workstation", "claude", "line 1"), (session["machine"]!.GetValue<string>(), session["client"]!.GetValue<string>(), session["title"]!.GetValue<string>()));
         Assert.DoesNotContain("line 2", past.ToJsonString(), StringComparison.Ordinal);
@@ -49,19 +48,5 @@ public sealed class ActivityApiTests : TacitApiTestBase
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("RequestInvalid", (await Node(response))["error"]!.GetValue<string>());
-    }
-
-    [Fact]
-    public async Task A_review_naming_a_candidate_that_changed_is_refused()
-    {
-        await SendAsync(HttpMethod.Post, "/api/rules", new { section = "defaults", body = "Prefer small commits.", force = true });
-        var persona = (await GetAsync("/api/persona"))["text"]!.GetValue<string>();
-
-        var stale = await SendAsync(HttpMethod.Post, "/api/candidates/approve", new { numbers = new[] { 1 }, expected = new[] { "Something else." } });
-
-        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.Status);
-        Assert.Equal(persona, (await GetAsync("/api/persona"))["text"]!.GetValue<string>());
-        Assert.Single((await GetAsync("/api/candidates"))["candidates"]!.AsArray());
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/candidates/reject", new { numbers = new[] { 1 }, expected = new[] { "Prefer small commits." } })).Status);
     }
 }

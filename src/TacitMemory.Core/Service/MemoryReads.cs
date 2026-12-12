@@ -13,13 +13,9 @@ internal sealed record WorkstreamItem(string Name, string Status, string Summary
 
 internal sealed record WorkstreamDocument(string Name, string Text);
 
-internal sealed record DomainItem(string Domain, string? Trigger);
-
 internal sealed record RuleGroup(string Section, IReadOnlyList<string> Rules);
 
 internal sealed record DomainRules(string Domain, string? Trigger, IReadOnlyList<RuleGroup> Sections);
-
-internal sealed record CandidateItem(int Number, string Section, string? Domain, string? Trigger, string? Tags, string Text);
 
 /// <summary>A transcript in the list: where it was kept, its start and last active times, line count and display title.</summary>
 internal sealed record RawItem(string Id, string Machine, string Client, string? Started, string? Ended, int Entries, string? Title);
@@ -84,22 +80,17 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
 
     public string? Persona() => Load(Path.Combine(memoryPath, "persona.md"));
 
-    public IReadOnlyList<DomainItem> Domains() =>
-        Persona() is { } text ? PersonaText.Parse(text).Domains.Select(domain => new DomainItem(domain.Slug, domain.Trigger)).ToList() : [];
-
     /// <summary>
     /// The rules of a domain as they apply here. With a client, a rule applies when its tags name this machine or that
     /// client, and is shown without them. Without one, rules for other machines are dropped and rules that name a client
-    /// are kept as written, tags and all; rules for this machine alone are shown without their tags. <paramref name="all"/> shows every rule as written.
+    /// are kept as written, tags and all; rules for this machine alone are shown without their tags.
     /// </summary>
-    public DomainRules? Rules(string domain, string? client, bool all)
+    public DomainRules? PersonaDomain(string domain, string? client)
     {
         if (Persona() is not { } text || PersonaText.Parse(text).Domain(domain) is not { } found)
             return null;
         string? Shown(PersonaRule rule)
         {
-            if (all)
-                return rule.Tags is null ? rule.Text : $"{rule.Tags} {rule.Text}";
             if (rule.Tags is null)
                 return rule.Text;
             if (client is not null)
@@ -115,16 +106,6 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
             .Where(section => section.Rules.Count > 0)
             .ToList();
         return new DomainRules(found.Slug, found.Trigger, sections);
-    }
-
-    public IReadOnlyList<CandidateItem>? Candidates()
-    {
-        var path = Path.Combine(memoryPath, "candidates.md");
-        if (!File.Exists(path))
-            return [];
-        return TextFile.Read(path)?.Text is { } text
-            ? CandidateList.Parse(text).Items.Select(item => new CandidateItem(item.Number, item.Section, item.Domain, item.Trigger, item.Tags?.ToString(), item.Text)).ToList()
-            : null;
     }
 
     public IReadOnlyList<RawItem> RawSessions(string? machineName, string? client, string? month, int? limit = null)

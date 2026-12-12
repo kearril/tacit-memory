@@ -4,6 +4,26 @@ All user-visible changes are recorded here starting from `1.0.0`. When a `v*` ta
 
 Format: each release has a `## <version> - <date>` heading (without the `v` prefix), with English above and Chinese below. Upcoming changes live under `## Unreleased`.
 
+## Unreleased
+
+### Breaking Changes & Removals
+- **Single-command read-only Persona CLI**: Replaced `tacit rules` (`list`, `show`, `add`, `--all`) and `tacit review` (`list`, `approve`, `reject`) with `tacit persona <domain> [--client <name>]`.
+- **Retired `candidates.md` approval flow & Persona duplicate gate**: Removed `candidates.md` staging/review, Persona rule duplicate checking (keeping the 1-step duplicate gate for `page new`), the `/api/rules*` and `/api/candidates*` HTTP endpoints, candidate counts in `GET /api/status` and `GET /api/activity/{date}`, and the Today page's sticky-note review board. Domain filtering moved to `GET /api/persona/{domain}` (keeping `GET /api/persona` for the raw file).
+
+### Improvements & Compatibility
+- **Direct file editing for `persona.md`**: Agents now edit `persona.md` directly with native file tools after user confirmation, validate with `tacit check`, and rely on the existing file watcher to refresh managed blocks, commit, and push automatically. Managed blocks stay concise with `tacit persona <domain> --client <client>` and no local file paths; offline `tacit guide` resolves and prints the machine's actual `persona.md` path (from `config.yaml` `memory.path`, falling back to `<TACIT_HOME>/memory/persona.md`) alongside format rules.
+- **Upgrade compatibility**: `tacit init` no longer creates `candidates.md` or writes `/candidates.md merge=union` to `memory/.gitattributes`. `tacit check` silently ignores any leftover `candidates.md` in existing repositories (you may remove it at your convenience), and conflict replay gracefully skips retired `rule-add`, `review-approve`, and `review-reject` entries in older `state/journal-memory.json` files. Historical `persona: add rule` commits continue to render in the Today activity stream.
+
+---
+
+### 破坏性变更与移除
+- **收敛为单层只读 Persona CLI**：以 `tacit persona <domain> [--client <name>]` 替代 `tacit rules`（`list` / `show` / `add`、`--all`）与 `tacit review`（`list` / `approve` / `reject`）。
+- **退役 `candidates.md` 候选审批流与 Persona 规则查重**：移除 `candidates.md` 暂存与审批流程、Persona 规则查重守门员（`page new` 1 步查重保持不变）、全部 `/api/rules*` 与 `/api/candidates*` HTTP 端点、`GET /api/status` 与 `GET /api/activity/{date}` 中的候选字段，以及 Web 今日页待审便利贴板；领域过滤查询迁至 `GET /api/persona/{domain}`（保留 `GET /api/persona` 读取原文）。
+
+### 体验改进与升级兼容
+- **`persona.md` 交还原生文件编辑**：Agent 经用户同意后使用原生文件工具直接编辑 `persona.md`，配合 `tacit check` 校验格式与现有文件监听 5 秒静默自动刷新托管区块、提交与推送；托管区块不再写入本地路径，离线 `tacit guide` 按本机 `config.yaml`（`memory.path`，缺省回退 `<TACIT_HOME>/memory/persona.md`）输出精确绝对路径与格式规范。
+- **旧仓库平滑兼容**：`tacit init` 不再生成 `candidates.md` 或写入 `/candidates.md merge=union`；`tacit check` 静默忽略旧仓库残留的 `candidates.md`（用户可按需清理）；旧 `state/journal-memory.json` 中残留的 `rule-add` / `review-approve` / `review-reject` 记录在冲突重放时优雅跳过；今日页活动流继续兼容渲染历史 `persona: add rule` 提交。
+
 ## 2.0.0 - 2026-12-10
 
 Major v2 release built around a person-centered, dual-repo white-box memory architecture, a pure CLI workflow, single-shot decision-gated retrieval, automatic transcript capture, and a rebuilt paper-desk Web UI.

@@ -19,6 +19,16 @@ public sealed class MemoryCheckTests : IDisposable
         Write("pages/old-cache.md", Page("decision", "Superseded."));
         Write("pages/.obsidian/workspace.md", "editor state");
         Write("pages/.DS_Store", "finder");
+        Write("candidates.md", "- [defaults] leftover candidate\n");
+
+        Assert.Empty(MemoryCheck.Run(Memory));
+    }
+
+    [Fact]
+    public void Leftover_candidates_file_is_ignored_even_when_corrupt()
+    {
+        Write("persona.md", "## Must\n- Answer briefly.\n");
+        File.WriteAllBytes(Path.Combine(Memory, "candidates.md"), [0x2D, 0x20, 0xFF, 0xFE, 0x0A]);
 
         Assert.Empty(MemoryCheck.Run(Memory));
     }
@@ -48,7 +58,6 @@ public sealed class MemoryCheckTests : IDisposable
 
         Assert.Equal(
             [
-                "candidates.md: not UTF-8.",
                 "pages/notes.md: links to [[missing-page]], which is not a page.",
                 "pages/old.md: has an Overturned section but no deprecated: true; v2 reads only the header.",
                 "pages/old.md: no verified date.",

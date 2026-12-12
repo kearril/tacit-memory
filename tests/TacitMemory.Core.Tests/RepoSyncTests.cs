@@ -17,7 +17,7 @@ public sealed class RepoSyncTests : IDisposable
         var seed = _home.PathFor("seed");
         Directory.CreateDirectory(seed);
         TestHome.Git(seed, "init", "-q", "-b", "main");
-        File.WriteAllText(Path.Combine(seed, ".gitattributes"), "* text=auto eol=lf\n/candidates.md merge=union\n");
+        File.WriteAllText(Path.Combine(seed, ".gitattributes"), "* text=auto eol=lf\n");
         TestHome.Git(seed, "add", ".");
         TestHome.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
         TestHome.Git(seed, "remote", "add", "origin", Remote);
@@ -354,5 +354,57 @@ public sealed class RepoSyncTests : IDisposable
 
         Assert.Equal(RepoState.Local, status.State);
         Assert.Empty(a.Journal.Entries);
+    }
+
+    [Fact]
+    public async Task Replay_skips_retired_journal_entries_without_blocking_active_writes()
+    {
+        var a = Clone("box-a");
+        var b = Clone("box-b");
+        await a.Writes.LogWorkstreamAsync("same-ws", "done on a", false, CancellationToken.None);
+        await b.Writes.LogWorkstreamAsync("same-ws", "done on b", false, CancellationToken.None);
+        await a.SyncAsync();
+
+        // Inject legacy retired entries (with their old JSON fields) into box-b's journal beside the active ws-log op.
+        var journalPath = _home.PathFor("box-b/state/journal-memory.json");
+        var existing = File.ReadAllText(journalPath).Trim();
+        var retired = """
+            [
+              {
+                "opId": "legacy-rule-1",
+                "op": {
+                  "kind": "rule-add",
+                  "rule": { "section": "Defaults", "text": "Legacy rule" },
+                  "confirmed": false,
+                  "force": false,
+                  "id": "legacy-rule-1"
+                }
+              },
+              {
+                "opId": "legacy-approve-1",
+                "op": {
+                  "kind": "review-approve",
+                  "numbers": [1],
+                  "candidates": ["- [defaults] Legacy rule"],
+                  "expected": ["Legacy rule"],
+                  "id": "legacy-approve-1"
+                }
+              },
+              {
+                "opId": "legacy-reject-1",
+                "op": {
+                  "kind": "review-reject",
+                  "numbers": [2],
+                  "id": "legacy-reject-1"
+                }
+              },
+            """ + existing[1..];
+        File.WriteAllText(journalPath, retired);
+
+        var status = await b.SyncAsync();
+
+        Assert.Equal((RepoState.Synced, 0, null), (status.State, status.Ahead, status.Message));
+        Assert.Equal(["- 2026-11-02 (box-a): done on a", "- 2026-11-02 (box-b): done on b"], LogLines(b));
+        Assert.Empty(b.Journal.Entries);
     }
 }

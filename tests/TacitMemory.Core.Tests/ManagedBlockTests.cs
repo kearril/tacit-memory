@@ -73,7 +73,7 @@ public sealed class ManagedBlockTests : IDisposable
             - Backend developer.
 
             ## Domains
-            When one applies, run `tacit rules show <domain> --client omp` and follow its rules.
+            When one applies, run `tacit persona <domain> --client omp` and follow its rules.
             - network: DNS or proxy work
 
             ## Workstreams
@@ -83,8 +83,9 @@ public sealed class ManagedBlockTests : IDisposable
             ## Memory
             - Verify what files, commands or tools can show before acting on it.
             - Before guessing past decisions, preferences, setup details or prior fixes not visible in current files, run `tacit search <query>`.
-            - Write proactively: stage corrections and recurring preferences as candidates (`tacit rules add`, no need to ask; use `--confirmed` only when explicitly asked); update a workstream on milestones or pauses; save decisions, troubleshooting lessons and lookup facts useful in future sessions as pages; write right away when told to remember something.
-            - Read: `tacit search <query>`, `tacit ws show <name>`, `tacit rules show <domain> --client omp`. Run `tacit guide` before writing, or when unsure how.
+            - Write proactively: update a workstream on milestones or pauses; save decisions, troubleshooting lessons and lookup facts useful in future sessions as pages; write right away when told to remember something.
+            - Persona (`persona.md`): edit directly only when the user asks or agrees; when you notice a lasting preference or correction on your own, mention it briefly in your reply and wait for confirmation.
+            - Read: `tacit search <query>`, `tacit ws show <name>`, `tacit persona <domain> --client omp`. Run `tacit guide` before writing or editing `persona.md`, or when unsure how.
             <!-- tacit:end -->
 
             """.ReplaceLineEndings("\n"),
@@ -102,6 +103,10 @@ public sealed class ManagedBlockTests : IDisposable
             Assert.DoesNotContain("Candidate rule", text, StringComparison.Ordinal);
             Assert.DoesNotContain("old-app", text, StringComparison.Ordinal);
             Assert.DoesNotContain("side-app", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("tacit rules", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("candidates.md", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("--confirmed", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(_home.PathFor("memory/persona.md"), text, StringComparison.Ordinal);
         });
     }
 

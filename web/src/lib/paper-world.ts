@@ -1,6 +1,6 @@
 import { type Period, periodOf } from "./today";
 
-export type InkDropKind = "forest" | "erase";
+export type InkDropKind = "forest";
 
 export interface ScreenPoint {
   readonly x: number;

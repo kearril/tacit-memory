@@ -17,11 +17,11 @@ afterEach(() => {
 
 describe("call", () => {
   it("returns the parsed body of a successful answer", async () => {
-    answerWith(json({ items: [] }));
+    answerWith(json({ text: "## Must\n" }));
 
-    const reply = await call(api.GET("/api/candidates"));
+    const reply = await call(api.GET("/api/persona"));
 
-    expect(reply).toEqual({ items: [] });
+    expect(reply).toEqual({ text: "## Must\n" });
   });
 
   it("sends the JSON content type with a write, even without a body", async () => {
@@ -44,13 +44,13 @@ describe("call", () => {
   });
 
   it("throws a refused write's message without an error name", async () => {
-    answerWith(json({ status: "refused", message: "candidates.md has a broken line.", similar: [] }, 422));
+    answerWith(json({ status: "refused", message: "Page exists.", similar: [] }, 422));
 
-    const failure = await call(api.POST("/api/candidates/approve", { body: { numbers: [1] } })).catch(
-      (error: unknown) => error,
-    );
+    const failure = await call(
+      api.POST("/api/pages", { body: { slug: "dup", type: "decision", title: "Dup", body: "Text" } }),
+    ).catch((error: unknown) => error);
 
-    expect(failure).toMatchObject({ status: 422, error: null, message: "candidates.md has a broken line." });
+    expect(failure).toMatchObject({ status: 422, error: null, message: "Page exists." });
   });
 
   it("throws an unnamed error when the failure is not the service's", async () => {

@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, call } from "../../api/client";
-import { browserZone, type DayCandidate, shiftKey } from "../../lib/today";
+import { useQuery } from "@tanstack/react-query";
+import { api, call } from "../../api/client";
+import { browserZone, shiftKey } from "../../lib/today";
 
 /** Days the heatmap covers, as many as the API answers in one request. */
 export const HISTORY_DAYS = 18 * 7;
@@ -30,33 +30,4 @@ export function useActiveWorkstreams() {
     queryKey: ["workstreams", "active"],
     queryFn: () => call(api.GET("/api/workstreams", { params: { query: { status: "active" } } })),
   });
-}
-
-export type Verdict = "keep" | "drop";
-
-/**
- * Approves or rejects one candidate, naming the text it showed: if the list moved since it was read, the service
- * refuses rather than acting on another rule.
- */
-export function useReview(date: string) {
-  const queries = useQueryClient();
-  return useMutation({
-    mutationFn: ({ candidate, verdict }: { candidate: DayCandidate; verdict: Verdict }) =>
-      call(
-        api.POST(verdict === "keep" ? "/api/candidates/approve" : "/api/candidates/reject", {
-          body: { numbers: [candidate.number], expected: [candidate.text] },
-        }),
-      ),
-    // Returned, so the mutation stays pending until the day is read again: a second review then sends fresh numbers.
-    onSettled: () =>
-      Promise.all([
-        queries.invalidateQueries({ queryKey: ["activity", date] }),
-        queries.invalidateQueries({ queryKey: ["status"] }),
-      ]),
-  });
-}
-
-/** Whether a review failed because the list changed under it (412), rather than for another reason. */
-export function isMovedList(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 412;
 }

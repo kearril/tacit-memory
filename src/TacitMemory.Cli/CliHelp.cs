@@ -53,9 +53,8 @@ internal static class CliHelp
             ("search", "Search pages and transcripts"),
             ("page", "Manage knowledge pages (get, list, new, update, supersede, ...)"),
             ("ws", "Manage workstream handoffs (list, show, set, log, status)"),
-            ("rules", "Read and add persona rules (list, show, add)"),
+            ("persona", "Read filtered persona rules for a domain"),
             ("raw", "Browse and capture transcripts (list, show, scan)"),
-            ("review", "Review candidate persona rules (list, approve, reject)"),
         ]),
         ("Service & Setup", [
             ("serve", "Run the background HTTP API, watcher, sync and capture"),
@@ -83,18 +82,9 @@ internal static class CliHelp
             "List, inspect and update workstream handoffs in memory/workstreams/.",
             ["list", "show", "set", "log", "status"]),
         new(
-            "rules",
-            "Inspect domain triggers, read filtered rules and propose or add persona rules.",
-            ["list", "show", "add"]),
-        new(
             "raw",
             "List captured sessions, read transcript lines and trigger an immediate scan.",
             ["list", "show", "scan"]),
-        new(
-            "review",
-            "List, approve or reject candidate rules waiting in candidates.md. Running `tacit review` alone lists candidates.",
-            ["list", "approve", "reject"],
-            DirectCommand: "review"),
         new(
             "probe",
             "Send one fixed request to each configured model and report latency without running `tacit serve`. Running `tacit probe` alone probes both models.",
@@ -331,54 +321,20 @@ internal static class CliHelp
             RequiresArguments: true),
 
         new(
-            "rules list",
-            "List persona domains and triggers",
-            "List every Domain block in persona.md with its trigger.",
-            "tacit rules list [options]",
-            [],
-            [JsonOption],
-            ["tacit rules list"]),
-
-        new(
-            "rules show",
-            "Print rules for a domain",
-            "Print a domain's rules for this machine. Pass --client to filter by client, or --all to print every rule unfiltered.",
-            "tacit rules show <domain> [options]",
+            "persona",
+            "Read rules for a persona domain",
+            "Print a domain's rules for this machine. Without --client, client-scoped rules keep their prefix; with --client, only rules matching this machine and client are printed with all prefixes stripped.",
+            "tacit persona <domain> [options]",
             [new("<domain>", "Domain slug")],
             [
                 new("--client", "<name>", "Filter rules for this client as well"),
-                new("--all", null, "Print every rule regardless of machine or client prefix"),
                 JsonOption,
             ],
             [
-                "tacit rules show release-notes --client claude",
-                "tacit rules show release-notes --all",
+                "tacit persona release-notes",
+                "tacit persona release-notes --client claude",
             ],
             RequiresArguments: true),
-
-        new(
-            "rules add",
-            "Add a persona rule or candidate",
-            "Add a one-line persona rule. Writes to candidates.md for review by default, or directly to persona.md with --confirmed. Runs secret and duplicate checks first.",
-            "tacit rules add --section <section> [options]",
-            [],
-            [
-                new("--section", "<section>", "Target section: must | defaults | about | capabilities", Required: true),
-                new("--domain", "<slug>", "Target domain slug (omit for global persona)"),
-                new("--trigger", "<when>", "When a new domain applies (required if --domain is new)"),
-                new("--when", "<expr>", "Apply-tag expression (e.g. workstation,claude|omp)"),
-                new("--confirmed", null, "Write directly to persona.md (only when the user agreed just now)"),
-                BodyOption,
-                FileOption,
-                ForceOption,
-                ConfirmNoSecretOption,
-                JsonOption,
-            ],
-            [
-                "tacit rules add --section defaults --body \"Prefer concise commit summaries.\"",
-                "tacit rules add --section must --domain deploy --trigger \"When deploying\" --confirmed --body \"Run smoke checks first.\"",
-            ],
-            [BodyTextNote]),
 
         new(
             "raw list",
@@ -432,47 +388,6 @@ internal static class CliHelp
             ]),
 
         new(
-            "review",
-            "List candidate persona rules",
-            "List candidate rules waiting in candidates.md, numbered for approve and reject.",
-            "tacit review [list|approve|reject] [options]",
-            [],
-            [JsonOption],
-            [
-                "tacit review",
-                "tacit review approve 1 2",
-            ]),
-
-        new(
-            "review list",
-            "List candidate persona rules",
-            "List candidate rules waiting in candidates.md with 1-based numbers.",
-            "tacit review list [options]",
-            [],
-            [JsonOption],
-            ["tacit review list"]),
-
-        new(
-            "review approve",
-            "Approve candidates into persona.md",
-            "Move numbered candidates from candidates.md into persona.md in one commit.",
-            "tacit review approve <n...> [options]",
-            [new("<n...>", "One or more 1-based numbers from `tacit review list`")],
-            [JsonOption],
-            ["tacit review approve 1 3"],
-            RequiresArguments: true),
-
-        new(
-            "review reject",
-            "Reject and remove candidates",
-            "Remove numbered candidates from candidates.md in one commit.",
-            "tacit review reject <n...> [options]",
-            [new("<n...>", "One or more 1-based numbers from `tacit review list`")],
-            [JsonOption],
-            ["tacit review reject 2"],
-            RequiresArguments: true),
-
-        new(
             "serve",
             "Run the background service",
             "Run the HTTP API, web UI, file watcher, managed block injector, git sync and transcript capture until Ctrl+C.",
@@ -484,7 +399,7 @@ internal static class CliHelp
         new(
             "status",
             "Show service health and state",
-            "Show version, repositories, pending candidates, configured models, transcripts and clients.",
+            "Show version, repositories, configured models, transcripts and clients.",
             "tacit status [options]",
             [],
             [JsonOption],
