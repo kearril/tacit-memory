@@ -4,29 +4,29 @@ All user-visible changes are recorded here starting from `1.0.0`. When a `v*` ta
 
 Format: each release has a `## <version> - <date>` heading (without the `v` prefix), with English above and Chinese below. Upcoming changes live under `## Unreleased`.
 
-## Unreleased
+## 2.0.1 - 2026-12-12
 
 ### Breaking Changes & Removals
 - **Single-command read-only Persona CLI**: Replaced `tacit rules` (`list`, `show`, `add`, `--all`) and `tacit review` (`list`, `approve`, `reject`) with `tacit persona <domain> [--client <name>]`.
 - **Retired `candidates.md` approval flow & Persona duplicate gate**: Removed `candidates.md` staging/review, Persona rule duplicate checking (keeping the 1-step duplicate gate for `page new`), the `/api/rules*` and `/api/candidates*` HTTP endpoints, candidate counts in `GET /api/status` and `GET /api/activity/{date}`, and the Today page's sticky-note review board. Domain filtering moved to `GET /api/persona/{domain}` (keeping `GET /api/persona` for the raw file).
-- **Simplified Workstream CLI & HTTP write API**: Replaced `tacit ws set`, `tacit ws log`, and `tacit ws status` with `tacit ws new <name> --summary ...` and `tacit ws update <name> [--status ...] [--summary ...] [--background ...] [--conventions ...] [--state ...] [--log ...]` (combining multiple field updates in one atomic commit and refusing typos against missing workstreams). Removed `--status` filtering from `tacit ws list` and `GET /api/workstreams` (now always returning all workstreams grouped by `active` → `paused` → `done`), and collapsed the three write endpoints (`/section`, `/log`, `/status`) into `POST /api/workstreams` and `PUT /api/workstreams/{name}`.
+- **Simplified Workstream CLI & HTTP write API**: Replaced `tacit ws set`, `tacit ws log`, and `tacit ws status` with `tacit ws new <name> --summary ...` and `tacit ws update <name> [--status ...] [--summary ...] [--background ...] [--conventions ...] [--state ...] [--log ...]` (single atomic commit, refusing overwrites and missing targets). Removed `--status` filtering from `tacit ws list` and `GET /api/workstreams` (now grouped by `active` → `paused` → `done`), and collapsed `/section`, `/log`, `/status` into `POST /api/workstreams` and `PUT /api/workstreams/{name}`.
 
-### Improvements & Compatibility
-- **Direct file editing for `persona.md` and custom workstream sections**: Agents edit `persona.md` directly with native file tools after user confirmation (and may edit `workstreams/<name>.md` directly for custom sections or fine-grained edits), validate with `tacit check`, and rely on the existing file watcher to refresh managed blocks, commit, and push automatically. Offline `tacit guide` now resolves and prints the machine's actual `memory/` root directory (from `config.yaml` `memory.path`, falling back to `<TACIT_HOME>/memory`) with relative layer paths.
-- **Tighter Workstream `## Log` cap**: Reduced the rolling `## Log` retention limit from `10` to `4` entries so `tacit ws show` stays concise in agent context (older entries remain in Git history).
-- **Upgrade compatibility**: `tacit init` no longer creates `candidates.md` or writes `/candidates.md merge=union` to `memory/.gitattributes`. `tacit check` silently ignores any leftover `candidates.md` in existing repositories (you may remove it at your convenience), and conflict replay gracefully handles retired `rule-add`, `review-approve`, `review-reject` (skipped) and legacy `ws-set`, `ws-log`, `ws-status` (replayed) entries in older `state/journal-memory.json` files. Historical `persona: add rule` and `ws: set/log/status` commits continue to render in the Today activity stream.
+### Workflow & Compatibility
+- **Direct file editing for `persona.md` and custom workstream sections**: Agents edit `persona.md` directly after user confirmation (and may edit `workstreams/<name>.md` directly for custom sections), validate with `tacit check`, and rely on the file watcher to refresh managed blocks, commit, and push automatically. Offline `tacit guide` now prints the machine's resolved `memory/` root directory with relative layer paths.
+- **Workstream `## Log` cap reduced to 4**: Rolling `## Log` retention decreased from `10` to `4` entries (older entries stay in Git history).
+- **Upgrade compatibility**: `tacit init` no longer creates `candidates.md` or writes `/candidates.md merge=union` to `memory/.gitattributes`. `tacit check` ignores leftover `candidates.md`; conflict replay skips retired `rule-add`/`review-*` entries and still replays legacy `ws-set`/`ws-log`/`ws-status` entries; Today activity renders historical `persona: add rule` and `ws: set/log/status` commits.
 
 ---
 
 ### 破坏性变更与移除
 - **收敛为单层只读 Persona CLI**：以 `tacit persona <domain> [--client <name>]` 替代 `tacit rules`（`list` / `show` / `add`、`--all`）与 `tacit review`（`list` / `approve` / `reject`）。
 - **退役 `candidates.md` 候选审批流与 Persona 规则查重**：移除 `candidates.md` 暂存与审批流程、Persona 规则查重守门员（`page new` 1 步查重保持不变）、全部 `/api/rules*` 与 `/api/candidates*` HTTP 端点、`GET /api/status` 与 `GET /api/activity/{date}` 中的候选字段，以及 Web 今日页待审便利贴板；领域过滤查询迁至 `GET /api/persona/{domain}`（保留 `GET /api/persona` 读取原文）。
-- **主线 CLI 与写入 API 极简化**：以 `tacit ws new <name> --summary ...` 与 `tacit ws update <name> [--status ...] [--summary ...] [--background ...] [--conventions ...] [--state ...] [--log ...]` 替代 `tacit ws set`、`tacit ws log` 与 `tacit ws status`（多字段变更在单次原子提交中完成，并拒绝向不存在主线静默误建）；移除 `tacit ws list` 与 `GET /api/workstreams` 的 `status` 过滤参数（统一按 `active` → `paused` → `done` 分组返回全部主线）；后端三个主线写端点（`/section`、`/log`、`/status`）收拢为 `POST /api/workstreams` 与 `PUT /api/workstreams/{name}`。
+- **主线 CLI 与写入 API 极简化**：以 `tacit ws new <name> --summary ...` 与 `tacit ws update <name> [--status ...] [--summary ...] [--background ...] [--conventions ...] [--state ...] [--log ...]` 替代 `tacit ws set`、`tacit ws log` 与 `tacit ws status`（多字段单次原子提交，拒绝覆盖已有主线或向不存在主线误建）；移除 `tacit ws list` 与 `GET /api/workstreams` 的 `status` 过滤（按 `active` → `paused` → `done` 分组返回全部主线）；后端 `/section`、`/log`、`/status` 收拢为 `POST /api/workstreams` 与 `PUT /api/workstreams/{name}`。
 
-### 体验改进与升级兼容
-- **`persona.md` 与主线自定义节交还原生文件编辑**：Agent 经用户同意后使用原生文件工具直接编辑 `persona.md`（低频精修主线或维护自定义小节同样可直接编辑 `workstreams/<name>.md`），配合 `tacit check` 校验格式与现有文件监听 5 秒静默自动刷新托管区块、提交与推送；离线 `tacit guide` 改为按本机 `config.yaml`（`memory.path`，缺省回退 `<TACIT_HOME>/memory`）统一输出 `memory/` 根目录绝对路径。
-- **收紧主线 `## Log` 滚动上限**：将 `## Log` 保留条数从 `10` 条降为 `4` 条，减少 `tacit ws show` 进入 Agent 上下文时的历史噪音（更早记录留存于 Git 历史）。
-- **旧仓库平滑兼容**：`tacit init` 不再生成 `candidates.md` 或写入 `/candidates.md merge=union`；`tacit check` 静默忽略旧仓库残留的 `candidates.md`（用户可按需清理）；旧 `state/journal-memory.json` 中残留的 `rule-add` / `review-approve` / `review-reject` 记录在冲突重放时优雅跳过，旧 `ws-set` / `ws-log` / `ws-status` 记录继续兼容重放；今日页活动流继续兼容渲染历史 `persona: add rule` 与 `ws: set/log/status` 提交。
+### 工作流与升级兼容
+- **`persona.md` 与主线自定义节直接编辑**：Agent 经用户确认后直接编辑 `persona.md`（低频精修主线或维护自定义小节可直接编辑 `workstreams/<name>.md`），配合 `tacit check` 校验与文件监听自动刷新托管区块、提交与推送；离线 `tacit guide` 改为输出本机 `memory/` 根目录绝对路径。
+- **主线 `## Log` 上限收紧至 4 条**：`## Log` 滚动保留条数由 `10` 条降为 `4` 条，更早记录留存于 Git 历史。
+- **旧仓库平滑兼容**：`tacit init` 不再创建 `candidates.md` 或写入 `/candidates.md merge=union`；`tacit check` 忽略旧仓库残留的 `candidates.md`；冲突重放自动跳过已退役的 `rule-add` / `review-*` 并继续重放旧 `ws-set` / `ws-log` / `ws-status` 记录；今日页活动流继续渲染历史 `persona: add rule` 与 `ws: set/log/status` 提交。
 
 ## 2.0.0 - 2026-12-10
 
