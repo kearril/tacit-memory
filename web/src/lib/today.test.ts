@@ -11,7 +11,6 @@ import {
   isNewer,
   periodOf,
   problemOf,
-  relativeAge,
   shadeOf,
   shiftKey,
   summarize,
@@ -29,8 +28,6 @@ const empty: ActivityDay = {
   date: "2026-12-07",
   sessions: [],
   writes: [],
-  candidates: [],
-  earlierCandidates: [],
 };
 
 describe("dates", () => {
@@ -65,47 +62,26 @@ describe("periodOf", () => {
   });
 });
 
-describe("relativeAge", () => {
-  it("classifies today, yesterday, days ago and older dates", () => {
-    expect(relativeAge(at(9, 0, 7), "2026-12-07").kind).toBe("today");
-    expect(relativeAge(at(22, 0, 6), "2026-12-07").kind).toBe("yesterday");
-    expect(relativeAge(at(10, 0, 4), "2026-12-07")).toMatchObject({ kind: "daysAgo", days: 3 });
-    expect(relativeAge(at(10, 0, 1), "2026-12-10")).toMatchObject({ kind: "date", days: 9 });
-  });
-});
-
 describe("headingKind", () => {
-  it("leads with sessions, then writes, then waiting rules, then quiet", () => {
-    expect(headingKind(3, 2, 1)).toBe("sessions");
-    expect(headingKind(0, 4, 1)).toBe("writes");
-    expect(headingKind(0, 0, 2)).toBe("waiting");
-    expect(headingKind(0, 0, 0)).toBe("quiet");
+  it("leads with sessions, then writes, then quiet", () => {
+    expect(headingKind(3, 2)).toBe("sessions");
+    expect(headingKind(0, 4)).toBe("writes");
+    expect(headingKind(0, 0)).toBe("quiet");
   });
 });
 
 describe("dayMarks", () => {
-  it("projects sessions, writes and today's candidates onto the 24-hour horizon in order", () => {
+  it("projects sessions and writes onto the 24-hour horizon in order", () => {
     const day: ActivityDay = {
       ...empty,
       sessions: [session(at(0, 0))],
       writes: [{ at: at(12, 0), kind: "page-new", target: "web-v2", title: "Web rebuild", excerpt: "New layout." }],
     };
-    const marks = dayMarks(day, [
-      {
-        number: 1,
-        section: "Must",
-        domain: null,
-        trigger: null,
-        tags: null,
-        text: "Rehearse on staging.",
-        added: at(23, 59),
-      },
-    ]);
+    const marks = dayMarks(day);
 
-    expect(marks.map((mark) => mark.kind)).toEqual(["chat", "note", "ask"]);
+    expect(marks.map((mark) => mark.kind)).toEqual(["chat", "note"]);
     expect(marks[0]?.position).toBeGreaterThanOrEqual(1);
     expect(marks[1]?.position).toBeCloseTo(50, 0);
-    expect(marks[2]?.position).toBeLessThanOrEqual(99);
   });
 });
 
@@ -186,27 +162,23 @@ describe("buildChapters", () => {
     expect(buildChapters(busyDay, { period: "afternoon" }).map((chapter) => chapter.period)).toEqual(["afternoon"]);
     const notesOnly = buildChapters(busyDay, { filter: "note" });
     expect(notesOnly.every((chapter) => chapter.sessionCount === 0 && chapter.writeCount > 0)).toBe(true);
-    expect(buildChapters(busyDay, { filter: "ask" })).toEqual([]);
   });
 });
 
 describe("summarize", () => {
   it("counts writes and names each workstream that moved once", () => {
-    const summary = summarize(
-      {
-        ...empty,
-        sessions: [session(at(9)), session(at(10))],
-        writes: [
-          { at: at(10), kind: "ws-log", target: "my-app", title: null, excerpt: "Shipped patch." },
-          { at: at(11), kind: "ws-status", target: "my-app", title: null, excerpt: "paused" },
-          { at: at(12), kind: "page-new", target: "db-upgrade", title: "DB upgrade", excerpt: "Plan." },
-          { at: at(13), kind: "rule-add", target: null, title: null, excerpt: "Prefer small diffs." },
-        ],
-      },
-      2,
-    );
+    const summary = summarize({
+      ...empty,
+      sessions: [session(at(9)), session(at(10))],
+      writes: [
+        { at: at(10), kind: "ws-log", target: "my-app", title: null, excerpt: "Shipped patch." },
+        { at: at(11), kind: "ws-status", target: "my-app", title: null, excerpt: "paused" },
+        { at: at(12), kind: "page-new", target: "db-upgrade", title: "DB upgrade", excerpt: "Plan." },
+        { at: at(13), kind: "rule-add", target: null, title: null, excerpt: "Prefer small diffs." },
+      ],
+    });
 
-    expect(summary).toEqual({ sessions: 2, writes: 4, workstreams: ["my-app"], waiting: 2 });
+    expect(summary).toEqual({ sessions: 2, writes: 4, workstreams: ["my-app"] });
   });
 });
 
@@ -220,7 +192,6 @@ describe("problemOf", () => {
       { repo: "memory", path: "/m", state: "synced", ahead: 3, message: null, pulled: false },
       { repo: "raw", path: "/r", state: "local", ahead: 0, message: null, pulled: false },
     ],
-    candidates: 0,
     embedding: { url: "http://127.0.0.1:9/v1", model: "stub", key: null },
     decision: { url: "http://127.0.0.1:9/v1", model: "stub", key: null },
     transcripts: 0,

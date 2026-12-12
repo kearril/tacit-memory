@@ -28,9 +28,9 @@ public sealed class InitAndServeTests : IAsyncLifetime
         Assert.Contains("settings page", first.Stdout, StringComparison.Ordinal);
         foreach (var folder in new[] { "memory/.git", "raw/.git", "cache", "state", "logs" })
             Assert.True(Directory.Exists(Path.Combine(Home, folder)), folder);
-        foreach (var absent in new[] { "prompts", "skills", "backups", "bindings.json", "memory/recent" })
+        foreach (var absent in new[] { "prompts", "skills", "backups", "bindings.json", "memory/recent", "memory/candidates.md" })
             Assert.False(Path.Exists(Path.Combine(Home, absent)), absent);
-        Assert.Equal("* text=auto eol=lf\n/candidates.md merge=union\n", File.ReadAllText(Path.Combine(_cli.Memory, ".gitattributes")));
+        Assert.Equal("* text=auto eol=lf\n", File.ReadAllText(Path.Combine(_cli.Memory, ".gitattributes")));
         Assert.Equal("* text=auto eol=lf\n", File.ReadAllText(Path.Combine(_cli.Raw, ".gitattributes")));
         Assert.Contains("## About me", File.ReadAllText(Path.Combine(_cli.Memory, "persona.md")), StringComparison.Ordinal);
         Assert.Empty(TestHome.Git(_cli.Memory, "status", "--porcelain"));

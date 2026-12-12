@@ -6,7 +6,6 @@ import type { components } from "../api/schema";
 export type ActivityDay = components["schemas"]["ActivityDay"];
 export type DaySession = components["schemas"]["DaySession"];
 export type DayWrite = components["schemas"]["DayWrite"];
-export type DayCandidate = components["schemas"]["DayCandidate"];
 export type TacitStatus = components["schemas"]["TacitStatus"];
 
 /** Gap between consecutive events that begins a new working chapter on the day spread. */
@@ -76,54 +75,24 @@ export interface ClientCount {
   readonly count: number;
 }
 
-export type Filter = "all" | "note" | "ask";
+export type Filter = "all" | "note";
 
-/** Two candidates are the same while their text and the moment they were added agree; numbers shift. */
-export function candidateKey(candidate: DayCandidate): string {
-  return `${candidate.added}\u0000${candidate.text}`;
-}
+export type HeadingKind = "sessions" | "writes" | "quiet";
 
-export type RelativeAge =
-  | { readonly kind: "today"; readonly date: Date }
-  | { readonly kind: "yesterday"; readonly date: Date }
-  | { readonly kind: "daysAgo"; readonly days: number; readonly date: Date }
-  | { readonly kind: "date"; readonly days: number; readonly date: Date };
-
-/** How many local calendar days before `referenceKey` a candidate was added. */
-export function relativeAge(added: string, referenceKey: string): RelativeAge {
-  const date = new Date(added);
-  const days = daysBetween(dateKey(date), referenceKey);
-  if (days <= 0) {
-    return { kind: "today", date };
-  }
-  if (days === 1) {
-    return { kind: "yesterday", date };
-  }
-  if (days <= 6) {
-    return { kind: "daysAgo", days, date };
-  }
-  return { kind: "date", days, date };
-}
-
-export type HeadingKind = "sessions" | "writes" | "waiting" | "quiet";
-
-/** Picks the day's leading headline so a day with writes or waiting rules never announces "0 conversations". */
-export function headingKind(sessions: number, writes: number, waiting: number): HeadingKind {
+/** Picks the day's leading headline so a day with writes never announces "0 conversations". */
+export function headingKind(sessions: number, writes: number): HeadingKind {
   if (sessions > 0) {
     return "sessions";
   }
   if (writes > 0) {
     return "writes";
   }
-  if (waiting > 0) {
-    return "waiting";
-  }
   return "quiet";
 }
 
 export interface DayMark {
   readonly id: string;
-  readonly kind: "chat" | "note" | "ask";
+  readonly kind: "chat" | "note";
   readonly at: Date;
   readonly period: Period;
   /** Horizontal percentage across the 24-hour local day, inset slightly so edge marks stay inside the track. */
@@ -138,7 +107,7 @@ function dayPosition(at: Date): number {
 }
 
 /** Projects the day's own events onto the 24-hour daylight horizon, chronologically ascending. */
-export function dayMarks(day: ActivityDay, todayCandidates: readonly DayCandidate[]): DayMark[] {
+export function dayMarks(day: ActivityDay): DayMark[] {
   const marks: DayMark[] = [];
   for (const session of day.sessions) {
     const at = new Date(session.ended);
@@ -162,17 +131,6 @@ export function dayMarks(day: ActivityDay, todayCandidates: readonly DayCandidat
       label: write.title ?? write.target ?? write.excerpt ?? write.kind,
     });
   });
-  for (const candidate of todayCandidates) {
-    const at = new Date(candidate.added);
-    marks.push({
-      id: `ask:${candidateKey(candidate)}`,
-      kind: "ask",
-      at,
-      period: periodOf(at),
-      position: dayPosition(at),
-      label: candidate.text,
-    });
-  }
   return marks.sort((a, b) => a.at.getTime() - b.at.getTime());
 }
 
@@ -318,9 +276,6 @@ export function buildChapters(
   day: ActivityDay,
   { filter = "all", period = null }: { readonly filter?: Filter; readonly period?: Period | null } = {},
 ): Chapter[] {
-  if (filter === "ask") {
-    return [];
-  }
   const items: ChapterItem[] = [];
   for (const write of day.writes) {
     const at = new Date(write.at);
@@ -375,19 +330,18 @@ export function buildChapters(
 
 const WORKSTREAM_WRITES = new Set(["ws-set", "ws-log", "ws-status"]);
 
-/** What the summary under the heading counts: things written down, workstreams that moved, rules still waiting. */
+/** What the summary under the heading counts: things written down and workstreams that moved. */
 export interface Summary {
   readonly sessions: number;
   readonly writes: number;
   readonly workstreams: readonly string[];
-  readonly waiting: number;
 }
 
-export function summarize(day: ActivityDay, waiting: number): Summary {
+export function summarize(day: ActivityDay): Summary {
   const workstreams = day.writes.flatMap((write) =>
     WORKSTREAM_WRITES.has(write.kind) && write.target !== null ? [write.target] : [],
   );
-  return { sessions: day.sessions.length, writes: day.writes.length, workstreams: [...new Set(workstreams)], waiting };
+  return { sessions: day.sessions.length, writes: day.writes.length, workstreams: [...new Set(workstreams)] };
 }
 
 /** The one thing wrong with the service that the status card leads with, or null when all is well. */

@@ -68,7 +68,7 @@ internal sealed class TacitService : IAsyncDisposable
             new WriteHooks((write, ct) => Memory.WriteAsync(write, ct), OnCommitted));
         Search = new MemorySearch(Index, embed, decide, settings.AbstainThreshold);
         Reads = new MemoryReads(settings.MemoryPath, settings.RawPath, settings.Machine.Name, settings.Clients.Select(client => client.Name).ToList());
-        Activity = new ActivityReads(settings.MemoryPath, settings.RawPath, time);
+        Activity = new ActivityReads(settings.MemoryPath, settings.RawPath);
 
         _vectors = new Background("Embedding", logger,
             () => settings.Embedding is null ? Task.CompletedTask : Index.FillVectorsAsync(embed.Invoke, _stopping.Token));
@@ -131,7 +131,6 @@ internal sealed class TacitService : IAsyncDisposable
             _settings.Machine.Name,
             _settings.Machine.Description,
             [Memory.Status, Raw.Status],
-            Reads.Candidates()?.Count,
             ModelStatusOf(_settings.Embedding),
             ModelStatusOf(_settings.Decision),
             Directory.Exists(transcripts) ? Directory.EnumerateFiles(transcripts, "*.jsonl", SearchOption.AllDirectories).Count() : 0,

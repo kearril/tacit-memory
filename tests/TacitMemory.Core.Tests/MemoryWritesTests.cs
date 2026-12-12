@@ -73,29 +73,20 @@ public sealed class MemoryWritesTests : IDisposable
     private Task<WriteResult> NewPage(string slug, string title, string body, bool force = false, bool confirmNoSecret = false, string type = "decision") =>
         Writes.NewPageAsync(new PageInput(slug, title, type, body, Force: force, ConfirmNoSecret: confirmNoSecret), CancellationToken.None);
 
-    private static RuleInput Rule(string section, string text, string? domain = null, string? trigger = null)
-    {
-        var (tags, rest) = ApplyTags.Split(text);
-        return new RuleInput(section, domain, trigger, tags, rest);
-    }
-
     [Fact]
     public async Task Secrets_are_refused_everywhere_even_with_force_and_pass_with_confirm_no_secret()
     {
-        Seed("persona.md", "## Must\n- Never push to main without asking.\n");
         var commits = Commits();
 
         var page = await NewPage("deploy-key", "Deploy key", "The key is " + Secret, force: true);
         var pem = await NewPage("tls", "TLS", PemKey, force: true);
         var log = await Writes.LogWorkstreamAsync("my-app", "token " + Secret, false, CancellationToken.None);
-        var rule = await Writes.AddRuleAsync(Rule("Defaults", "Use key " + Secret), confirmed: true, force: true, confirmNoSecret: false, CancellationToken.None);
 
-        Assert.All<WriteResult>([page, pem, log, rule], outcome => Assert.Equal(WriteStatus.Refused, outcome.Status));
+        Assert.All<WriteResult>([page, pem, log], outcome => Assert.Equal(WriteStatus.Refused, outcome.Status));
         Assert.Contains("--confirm-no-secret", page.Message, StringComparison.Ordinal);
         Assert.False(Exists("pages/deploy-key.md"));
         Assert.False(Exists("pages/tls.md"));
         Assert.False(Exists("workstreams/my-app.md"));
-        Assert.DoesNotContain(Secret, File("persona.md"), StringComparison.Ordinal);
         Assert.Equal(commits, Commits());
         Assert.Empty(_asked);
 
@@ -249,35 +240,16 @@ public sealed class MemoryWritesTests : IDisposable
     }
 
     [Fact]
-    public async Task Rules_for_two_machines_do_not_check_each_other_but_untagged_ones_do()
-    {
-        Seed("persona.md", "## Defaults\n- {workstation} Use pwsh 7 for scripts.\n");
-
-        var other = await Writes.AddRuleAsync(Rule("Defaults", "{server-box} Use bash for scripts."), confirmed: true, force: false, confirmNoSecret: false, CancellationToken.None);
-        Assert.Equal(WriteStatus.Written, other.Status);
-        Assert.Empty(_asked);
-
-        var client = await Writes.AddRuleAsync(Rule("Defaults", "{workstation,claude} Use pwsh for scripts."), confirmed: true, force: false, confirmNoSecret: false, CancellationToken.None);
-        Assert.Equal(WriteStatus.Written, client.Status);
-        Assert.Equal(["o1", "none"], Assert.Single(_asked).Keys);
-        Assert.Contains("{workstation} Use pwsh 7", _asked[0]["o1"], StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task Decision_model_down_aborts_the_write()
     {
         await NewPage("old-page", "Session cache choice", "Use Valkey for the session cache.", force: true);
-        Seed("persona.md", "## Defaults\n- Use pwsh 7 for scripts.\n");
         var commits = Commits();
         _answer = _ => null;
 
         var page = await NewPage("new-page", "Cache", "Valkey for the session cache.");
-        var rule = await Writes.AddRuleAsync(Rule("Defaults", "Use pwsh for scripts."), confirmed: false, force: false, confirmNoSecret: false, CancellationToken.None);
 
         Assert.Equal(WriteStatus.DecisionDown, page.Status);
-        Assert.Equal(WriteStatus.DecisionDown, rule.Status);
         Assert.False(Exists("pages/new-page.md"));
-        Assert.False(Exists("candidates.md"));
         Assert.Equal(commits, Commits());
         Assert.Equal("", Status());
     }
@@ -286,19 +258,14 @@ public sealed class MemoryWritesTests : IDisposable
     public async Task Embedding_model_down_still_gates_with_full_text_candidates()
     {
         await NewPage("old-page", "Session cache choice", "Use Valkey for the session cache.", force: true);
-        Seed("persona.md", "## Defaults\n- Use pwsh 7 for scripts.\n- Keep commits small.\n");
         _embedDown = true;
         _answer = _ => new Dictionary<string, double> { ["o1"] = 0.9, ["none"] = 0.1 };
 
         var page = await NewPage("new-page", "Cache", "Valkey for the session cache.");
-        var rule = await Writes.AddRuleAsync(Rule("Defaults", "Use pwsh for scripts."), confirmed: false, force: false, confirmNoSecret: false, CancellationToken.None);
 
         Assert.Equal(WriteStatus.Blocked, page.Status);
         Assert.Equal("page old-page", page.Similar[0].Label);
-        Assert.Equal(WriteStatus.Blocked, rule.Status);
-        Assert.Equal("Defaults rule", rule.Similar[0].Label);
-        Assert.Contains("pwsh 7", rule.Similar[0].Text, StringComparison.Ordinal);
-        Assert.Equal(2, _asked.Count);
+        Assert.Single(_asked);
     }
 
     [Fact]
@@ -331,80 +298,6 @@ public sealed class MemoryWritesTests : IDisposable
     }
 
     [Fact]
-    public async Task Rules_go_to_candidates_until_approved_or_rejected()
-    {
-        Seed("persona.md", "## Must\n- Never push to main without asking.\n");
-
-        var added = await Writes.AddRuleAsync(Rule("defaults", "Prefer small commits."), confirmed: false, force: false, confirmNoSecret: false, CancellationToken.None);
-        await Writes.AddRuleAsync(Rule("Must", "Ask before deleting a branch."), confirmed: false, force: false, confirmNoSecret: false, CancellationToken.None);
-
-        Assert.Equal(WriteStatus.Written, added.Status);
-        Assert.Equal("## Must\n- Never push to main without asking.\n", File("persona.md"));
-        var candidates = Writes.Candidates()!.Items;
-        Assert.Equal([1, 2], candidates.Select(candidate => candidate.Number));
-        Assert.Equal(("Defaults", "Prefer small commits."), (candidates[0].Section, candidates[0].Text));
-
-        Assert.Equal(WriteStatus.Written, (await Writes.ApproveAsync([1], CancellationToken.None)).Status);
-        Assert.Equal(["Prefer small commits."], PersonaText.Parse(File("persona.md")).Section("Defaults")!.Rules.Select(rule => rule.Text));
-        Assert.Equal(["Ask before deleting a branch."], Writes.Candidates()!.Items.Select(candidate => candidate.Text));
-        Assert.Equal(["candidates.md", "persona.md"], TestHome.Git(Memory, "show", "--name-only", "--format=", "HEAD").Trim().Split('\n'));
-
-        Assert.Equal(WriteStatus.Written, (await Writes.RejectAsync([1], CancellationToken.None)).Status);
-        Assert.Empty(Writes.Candidates()!.Items);
-        Assert.DoesNotContain("Ask before deleting", File("persona.md"), StringComparison.Ordinal);
-        Assert.Equal(WriteStatus.Refused, (await Writes.ApproveAsync([1], CancellationToken.None)).Status);
-    }
-
-    [Fact]
-    public async Task A_review_of_a_candidate_that_moved_is_refused_and_changes_nothing()
-    {
-        Seed("persona.md", "## Must\n- Never push to main without asking.\n");
-        Seed("candidates.md", "- [defaults] Prefer small commits.\n- [must] Ask before deleting a branch.\n");
-        // Read while both were waiting; then the first was dealt with elsewhere, so number 2 is gone and 1 is the other rule.
-        TestHome.Git(Memory, "rm", "-q", "candidates.md");
-        Seed("candidates.md", "- [must] Ask before deleting a branch.\n");
-        var persona = File("persona.md");
-        var candidates = File("candidates.md");
-
-        var approved = await Writes.ApproveAsync([1], CancellationToken.None, expected: ["Prefer small commits."]);
-        var rejected = await Writes.RejectAsync([1], CancellationToken.None, expected: ["Prefer small commits."]);
-
-        Assert.Equal(WriteStatus.Stale, approved.Status);
-        Assert.Equal(WriteStatus.Stale, rejected.Status);
-        Assert.Equal(persona, File("persona.md"));
-        Assert.Equal(candidates, File("candidates.md"));
-        Assert.Equal(WriteStatus.Written, (await Writes.ApproveAsync([1], CancellationToken.None, expected: ["Ask before deleting a branch."])).Status);
-        Assert.Contains("Ask before deleting a branch.", File("persona.md"), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task Confirmed_rule_in_a_new_domain_needs_a_trigger()
-    {
-        Seed("persona.md", "## Must\n- Never push to main without asking.\n");
-
-        var refused = await Writes.AddRuleAsync(Rule("Must", "Use 1.1.1.1 for DNS.", domain: "network"), confirmed: true, force: false, confirmNoSecret: false, CancellationToken.None);
-        var added = await Writes.AddRuleAsync(Rule("Must", "Use 1.1.1.1 for DNS.", domain: "network", trigger: "DNS or proxy work"), confirmed: true, force: false, confirmNoSecret: false, CancellationToken.None);
-
-        Assert.Equal(WriteStatus.Refused, refused.Status);
-        Assert.Equal(WriteStatus.Written, added.Status);
-        var domain = PersonaText.Parse(File("persona.md")).Domain("network")!;
-        Assert.Equal("DNS or proxy work", domain.Trigger);
-        Assert.Equal(["Use 1.1.1.1 for DNS."], domain.Sections.Single().Rules.Select(rule => rule.Text));
-    }
-
-    [Fact]
-    public async Task Broken_persona_is_refused_rather_than_rewritten()
-    {
-        Seed("persona.md", "## Preferences\n- old v1 heading\n");
-
-        var outcome = await Writes.AddRuleAsync(Rule("Must", "Ask first."), confirmed: true, force: true, confirmNoSecret: false, CancellationToken.None);
-
-        Assert.Equal(WriteStatus.Refused, outcome.Status);
-        Assert.Contains("persona.md", outcome.Message, StringComparison.Ordinal);
-        Assert.Equal("## Preferences\n- old v1 heading\n", File("persona.md"));
-    }
-
-    [Fact]
     public async Task Supersede_needs_the_old_page_and_changes_both_in_one_commit()
     {
         var missing = await Writes.SupersedePageAsync(new PageInput("new-dec", "Valkey", "decision", "Use Valkey."), "missing-slug", CancellationToken.None);
@@ -424,19 +317,6 @@ public sealed class MemoryWritesTests : IDisposable
         Assert.True(old.Deprecated);
         Assert.Contains("Use Redis.", File("pages/old-slug.md"), StringComparison.Ordinal);
         Assert.Empty(_index.Search(Layers.Page, "Redis", null, new SearchFilter(ActiveOnly: true)));
-    }
-
-    [Fact]
-    public async Task Persona_that_is_not_utf8_is_refused_rather_than_overwritten()
-    {
-        var path = Path.Combine(Memory, "persona.md");
-        byte[] gbk = [0x23, 0x23, 0x20, 0x4D, 0x75, 0x73, 0x74, 0x0A, 0x2D, 0x20, 0xC4, 0xE3, 0xBA, 0xC3, 0x0A];
-        System.IO.File.WriteAllBytes(path, gbk);
-
-        var outcome = await Writes.AddRuleAsync(Rule("Must", "Ask first."), confirmed: true, force: true, confirmNoSecret: false, CancellationToken.None);
-
-        Assert.Equal(WriteStatus.Refused, outcome.Status);
-        Assert.Equal(gbk, System.IO.File.ReadAllBytes(path));
     }
 
     [Fact]
@@ -482,26 +362,27 @@ public sealed class MemoryWritesTests : IDisposable
     }
 
     [Fact]
-    public async Task Secrets_in_a_trigger_or_section_name_are_refused()
+    public async Task Secrets_in_a_section_name_or_blank_section_are_refused()
     {
-        Seed("persona.md", "## Must\n- Never push to main without asking.\n");
-
-        var trigger = await Writes.AddRuleAsync(Rule("Must", "x", domain: "db", trigger: Secret), confirmed: true, force: true, confirmNoSecret: false, CancellationToken.None);
         var section = await Writes.SetWorkstreamAsync("my-app", Secret, "text", null, false, CancellationToken.None);
         var blank = await Writes.SetWorkstreamAsync("my-app", " ", "text", null, false, CancellationToken.None);
 
-        Assert.All<WriteResult>([trigger, section, blank], result => Assert.Equal(WriteStatus.Refused, result.Status));
-        Assert.DoesNotContain(Secret, File("persona.md"), StringComparison.Ordinal);
+        Assert.All<WriteResult>([section, blank], result => Assert.Equal(WriteStatus.Refused, result.Status));
         Assert.False(Exists("workstreams/my-app.md"));
     }
 
-    [Fact]
-    public async Task Rule_is_not_inserted_into_a_fenced_block()
+    [Theory]
+    [InlineData(WriteOp.RuleAdd)]
+    [InlineData(WriteOp.ReviewApprove)]
+    [InlineData(WriteOp.ReviewReject)]
+    public async Task Replay_skips_retired_persona_and_review_operations(string kind)
     {
-        Seed("persona.md", "## Must\n- Ask first.\n\n## About me\n```md\n## Not a heading\n```\n");
+        var commits = Commits();
 
-        await Writes.AddRuleAsync(Rule("About me", "Works across two machines."), confirmed: true, force: true, confirmNoSecret: false, CancellationToken.None);
+        var (result, commit) = await Writes.ReplayAsync(new WriteOp(kind, Id: "legacy-" + kind), CancellationToken.None);
 
-        Assert.Equal("## Must\n- Ask first.\n\n## About me\n```md\n## Not a heading\n```\n- Works across two machines.\n", File("persona.md"));
+        Assert.Equal(WriteStatus.Written, result.Status);
+        Assert.Null(commit);
+        Assert.Equal(commits, Commits());
     }
 }

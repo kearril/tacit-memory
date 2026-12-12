@@ -6,8 +6,8 @@
 # Uses a throwaway TACIT_HOME and free ports, so it never touches the user's memory or a running service. Both models
 # are a small local stub (Python): embeddings are a fixed vector and the decision model always answers "none", which is
 # enough to pass the write path's duplicate check. It runs init, starts serve in the background, waits for it, then reads
-# and writes once through every kind of request: the API's reads, a settings save and restart, and the CLI's page, workstream, rule
-# and review commands. The release is trimmed, so this is where a part it lost would show. It stops the service and the
+# and writes once through every kind of request: the API's reads, a settings save and restart, and the CLI's page, workstream
+# and persona commands. The release is trimmed, so this is where a part it lost would show. It stops the service and the
 # stub and removes the throwaway folder whatever happened. Without an expected version, any non-empty one passes.
 # The web interface must be in the folder and served under /ui; set TACIT_SMOKE_SKIP_WEB=1 to check a folder published
 # with TacitSkipWebBuild=true. Exits non-zero on the first failed check, after printing the service's output and log. Needs bash 3.2 or later, curl,
@@ -196,7 +196,7 @@ done
 api GET persona > /dev/null
 api GET raw > /dev/null
 api POST raw/scan '{"dryRun": true}' > /dev/null
-for removed in mcp api/session api/backup; do
+for removed in mcp api/session api/backup api/rules api/candidates; do
     code=$(curl -s -o /dev/null -w '%{http_code}' "$base/$removed")
     [ "$code" = 404 ] || fail "/$removed answered $code, not 404"
 done
@@ -226,10 +226,18 @@ cli page list --json > /dev/null
 echo "Written through standard input." | cli ws log smoke > /dev/null
 cli ws status smoke done > /dev/null
 cli ws show smoke > /dev/null
-cli rules add --section defaults --body "Run the smoke check before a release." > /dev/null
-[ "$(cli review list --json | jq_value '.candidates | length')" = 1 ] || fail "tacit review list does not show the new candidate"
-cli review approve 1 > /dev/null
-cli rules list > /dev/null
+cat >> "$tacit_home/memory/persona.md" << 'MD'
+
+## Domain: release
+Trigger: When cutting a release
+### Defaults
+- Run the smoke check before a release.
+MD
+cli check > /dev/null
+case $(cli persona release) in
+    *"Run the smoke check before a release."*) ;;
+    *) fail "tacit persona release did not return the domain rule" ;;
+esac
 cli search "release package" > /dev/null
 cli reindex > /dev/null
 cli sync > /dev/null

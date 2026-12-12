@@ -15,7 +15,7 @@ internal sealed record InitTargets(string? Memory = null, string? Raw = null, st
 /// </summary>
 internal static class TacitInit
 {
-    public const string MemoryAttributes = "* text=auto eol=lf\n/candidates.md merge=union\n";
+    public const string MemoryAttributes = "* text=auto eol=lf\n";
 
     public const string RawAttributes = "* text=auto eol=lf\n";
 
@@ -33,7 +33,7 @@ internal static class TacitInit
         var report = new StringBuilder();
         // The repositories come first, so a clone that fails leaves no config naming them.
         report.AppendLine(await RepositoryAsync("memory", memory, request.MemoryRemote, MemoryAttributes,
-            [("persona.md", PersonaTemplate), ("candidates.md", "")], cancellationToken));
+            [("persona.md", PersonaTemplate)], cancellationToken));
         report.AppendLine(await RepositoryAsync("raw", raw, request.RawRemote, RawAttributes, [], cancellationToken));
         foreach (var folder in new[] { "cache", "state", "logs" })
             Directory.CreateDirectory(Path.Combine(options.TacitHome, folder));

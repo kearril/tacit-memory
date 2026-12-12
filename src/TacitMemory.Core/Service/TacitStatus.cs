@@ -17,7 +17,6 @@ internal sealed record TacitStatus(
     string Machine,
     string? Description,
     IReadOnlyList<RepoStatus> Repos,
-    int? Candidates,
     ModelStatus? Embedding,
     ModelStatus? Decision,
     int Transcripts,

@@ -26,9 +26,7 @@
 - 删除条目前的来源注释（`<!-- ... quote「…」 -->`）。
 
 ### `candidates.md`
-- 改为单行列表：`- [<section>] <可选 {expr}> 正文`，领域条目写 `- [<section> @<domain>] …`，未知领域写 `- [<section> @<domain> trigger: <触发条件>] …`。
-- `Scope: workstream:<name>` 候选直接移入对应主线 `## Conventions` 并在报告中列出。
-- 删除 `## Candidates`、`## Rejection list` 标题、证据行与拒绝列表；无待审条目时直接删除文件。
+- v2 不再使用 `candidates.md` 候选审批流：仍有效的规则直接并入 `persona.md`（`Scope: workstream:<name>` 并入对应主线 `## Conventions` 并在报告中列出），其余与拒绝列表直接丢弃并删除 `candidates.md`（若旧仓残留，新版 `tacit check` 亦静默忽略）。
 
 ### `workstreams/<slug>.md`
 将 `workstreams.md` 条目、`recent/*.md` 中 `[<name>]` 活动、原 `pages/<name>/` 下 `type: work` 页及 `persona.md` 中该主线约定汇总为一页（文件名中 `.` / `_` 改 `-`，同步更新引用）：
@@ -70,7 +68,7 @@ summary: 一句话概述（可选）
 ## 2. 验收与交付
 
 1. 运行 `tacit check --memory <记忆库路径>` 直到输出 `no problems`（退出码 `0`），禁止为过检删除有效内容。
-2. 按类型分次提交（`migrate: persona & candidates`、`migrate: workstreams`、`migrate: pages`、`migrate: remove v1 files`）。
+2. 按类型分次提交（`migrate: persona`、`migrate: workstreams`、`migrate: pages`、`migrate: remove v1 files`）。
 3. 交付 `git diff <原分支>...<迁移分支>` 与简洁迁移报告（各类文件数量变化、重命名与消歧项、归属存疑项、丢弃项统计），由用户决定合并与各设备切换时机。
 
 ## 3. 配置与环境切换收尾

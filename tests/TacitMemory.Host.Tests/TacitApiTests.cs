@@ -125,6 +125,7 @@ public sealed class TacitApiTests : TacitApiTestBase
         Assert.True(status["clients"]![0]!["injected"]!.GetValue<bool>());
         Assert.Equal(_home.TacitHome, status["files"]!["home"]!.GetValue<string>());
         Assert.Equal(Path.Combine(_home.TacitHome, "config.yaml"), status["files"]!["config"]!.GetValue<string>());
+        Assert.Null(status["candidates"]);
         Assert.DoesNotContain("embed-secret", status.ToJsonString(), StringComparison.Ordinal);
     }
 
@@ -148,9 +149,15 @@ public sealed class TacitApiTests : TacitApiTestBase
     [Fact]
     public async Task Removed_routes_are_not_found()
     {
-        foreach (var path in new[] { "/mcp", "/api/session", "/api/backup", "/api/bindings" })
+        foreach (var path in new[] { "/mcp", "/api/session", "/api/backup", "/api/bindings", "/api/rules", "/api/rules/linux", "/api/candidates" })
         {
             using var response = await _local.GetAsync(Url(path));
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+        foreach (var path in new[] { "/api/rules", "/api/candidates/approve", "/api/candidates/reject" })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, Url(path)) { Content = Json(new { }) };
+            using var response = await _local.SendAsync(request);
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         }
     }
@@ -194,20 +201,17 @@ public sealed class TacitApiTests : TacitApiTestBase
     }
 
     [Fact]
-    public async Task Rules_go_through_review_and_show_by_machine_and_client()
+    public async Task Persona_text_and_domain_rules_filter_by_machine_and_client()
     {
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/rules", new { section = "defaults", body = "always use X", force = true })).Status);
-        var candidates = (await GetAsync("/api/candidates"))["candidates"]!.AsArray();
-        Assert.Equal(1, candidates.Single()!["number"]!.GetValue<int>());
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/candidates/approve", new { numbers = new[] { 1 } })).Status);
-        Assert.Contains("always use X", (await GetAsync("/api/persona"))["text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Contains("Answer in English.", (await GetAsync("/api/persona"))["text"]!.GetValue<string>(), StringComparison.Ordinal);
 
         static string[] Rules(JsonNode view) => view["sections"]![0]!["rules"]!.AsArray().Select(rule => rule!.GetValue<string>()).ToArray();
-        Assert.Equal(["Use apt.", "{omp} Keep output short.", "{agy} Use the browser."], Rules(await GetAsync("/api/rules/linux")));
-        Assert.Equal(["Use apt.", "Keep output short."], Rules(await GetAsync("/api/rules/linux?client=omp")));
-        Assert.Equal(["Use apt."], Rules(await GetAsync("/api/rules/linux?client=claude")));
-        Assert.Equal(4, Rules(await GetAsync("/api/rules/linux?all=true")).Length);
-        Assert.Equal("linux", (await GetAsync("/api/rules"))["domains"]![0]!["domain"]!.GetValue<string>());
+        Assert.Equal(["Use apt.", "{omp} Keep output short.", "{agy} Use the browser."], Rules(await GetAsync("/api/persona/linux")));
+        Assert.Equal(["Use apt.", "Keep output short."], Rules(await GetAsync("/api/persona/linux?client=omp")));
+        Assert.Equal(["Use apt."], Rules(await GetAsync("/api/persona/linux?client=claude")));
+
+        using var missing = await _local.GetAsync(Url("/api/persona/nonexistent"));
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 
     [Fact]
@@ -451,11 +455,10 @@ public sealed class TacitApiTests : TacitApiTestBase
     {
         Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(HttpMethod.Post, "/api/search", new { })).Status);
         Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(HttpMethod.Post, "/api/workstreams/app/log", new { })).Status);
-        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(HttpMethod.Post, "/api/candidates/approve", new { })).Status);
     }
 
     [Fact]
-    public async Task Supersede_deprecates_the_old_page_and_reject_drops_a_candidate()
+    public async Task Supersede_deprecates_the_old_page()
     {
         await SendAsync(HttpMethod.Post, "/api/pages", new { slug = "old", type = "decision", title = "Old", body = "Use Redis.", force = true });
 
@@ -466,10 +469,6 @@ public sealed class TacitApiTests : TacitApiTestBase
         var both = (await GetAsync("/api/pages?deprecated=true"))["pages"]!.AsArray();
         Assert.Equal(2, both.Count);
         Assert.Equal(["old"], both.Single(page => page!["slug"]!.GetValue<string>() == "new")!["supersedes"]!.AsArray().Select(slug => slug!.GetValue<string>()));
-
-        await SendAsync(HttpMethod.Post, "/api/rules", new { section = "must", body = "never push to main", force = true });
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/candidates/reject", new { numbers = new[] { 1 } })).Status);
-        Assert.Empty((await GetAsync("/api/candidates"))["candidates"]!.AsArray());
     }
 
     [Fact]
@@ -556,7 +555,6 @@ public sealed class UnconfiguredModelsTests : TacitApiTestBase
             await SendAsync(HttpMethod.Post, "/api/search", new { query = "anything" }),
             await SendAsync(HttpMethod.Post, "/api/pages", new { slug = "cache", type = "decision", title = "Cache", body = "Use Valkey.", force = true }),
             await SendAsync(HttpMethod.Post, "/api/workstreams/app/log", new { body = "Shipped." }),
-            await SendAsync(HttpMethod.Post, "/api/candidates/approve", new { numbers = new[] { 1 } }),
         };
 
         foreach (var (status, body) in refused)
@@ -624,7 +622,9 @@ public sealed class OpenApiTests : TacitApiTestBase
 
         Assert.Contains("/api/update-check", paths);
         Assert.Contains("/api/pages/{slug}/supersede", paths);
-        foreach (var removed in new[] { "/api/session", "/api/access-password", "/api/backup", "/api/restore", "/api/consolidation", "/api/prompts", "/api/recall/trace", "/api/bindings", "/api/sync/preview", "/api/sync/side" })
+        Assert.Contains("/api/persona", paths);
+        Assert.Contains("/api/persona/{domain}", paths);
+        foreach (var removed in new[] { "/api/session", "/api/access-password", "/api/backup", "/api/restore", "/api/consolidation", "/api/prompts", "/api/recall/trace", "/api/bindings", "/api/sync/preview", "/api/sync/side", "/api/rules", "/api/candidates" })
             Assert.DoesNotContain(paths, path => path.StartsWith(removed, StringComparison.Ordinal));
         Assert.DoesNotContain("\"401\"", json, StringComparison.Ordinal);
 

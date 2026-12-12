@@ -16,7 +16,7 @@ public sealed class ActivityReadsTests : IDisposable
     {
         Directory.CreateDirectory(Memory);
         TestHome.Git(Memory, "init", "-q", "-b", "main");
-        Reads = new ActivityReads(Memory, Raw, TimeProvider.System);
+        Reads = new ActivityReads(Memory, Raw);
     }
 
     public void Dispose() => _home.Dispose();
@@ -112,34 +112,6 @@ public sealed class ActivityReadsTests : IDisposable
     }
 
     [Fact]
-    public async Task A_waiting_candidate_belongs_to_the_day_of_the_commit_that_added_it()
-    {
-        Commit("candidates.md", "- [defaults] Prefer small commits.\n", "candidates: add", Utc(11, 1, 23), op: "c1");
-        Commit("candidates.md", "- [defaults] Prefer small commits.\n- [must] Ask before deleting a branch.\n", "candidates: add", Utc(11, 2, 9, 30), op: "c2");
-
-        var first = await Reads.DayAsync(new DateOnly(2026, 11, 1), TimeZoneInfo.Utc, CancellationToken.None);
-        var second = await Reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None);
-
-        Assert.Equal([(1, "Prefer small commits.")], first.Candidates.Select(candidate => (candidate.Number, candidate.Text)));
-        var added = Assert.Single(second.Candidates);
-        Assert.Equal((2, "Must", "Ask before deleting a branch.", Utc(11, 2, 9, 30)), (added.Number, added.Section, added.Text, added.Added.ToUniversalTime()));
-        Assert.Empty(second.Writes);
-    }
-
-    [Fact]
-    public async Task A_candidate_not_yet_committed_counts_from_the_service_clock()
-    {
-        Commit("candidates.md", "- [defaults] Prefer small commits.\n", "candidates: add", Utc(11, 1, 23), op: "c1");
-        File.AppendAllText(Path.Combine(Memory, "candidates.md"), "- [must] Ask before deleting a branch.\n");
-        var reads = new ActivityReads(Memory, Raw, new FixedTime(Utc(11, 2, 9, 30)));
-
-        var day = await reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None);
-
-        var added = Assert.Single(day.Candidates);
-        Assert.Equal(("Ask before deleting a branch.", Utc(11, 2, 9, 30)), (added.Text, added.Added.ToUniversalTime()));
-    }
-
-    [Fact]
     public async Task A_session_near_utc_midnight_falls_on_the_local_day_of_the_zone_asked()
     {
         // 2026-11-01 17:30 UTC is the 2nd in Shanghai (01:30) and still the 1st in New York (12:30).
@@ -221,22 +193,6 @@ public sealed class ActivityReadsTests : IDisposable
         Assert.Equal(
             [("claude", "dev-box", Utc(11, 1, 8)), ("omp", "workstation", Utc(11, 2, 7))],
             clients.Select(client => (client.Client, client.Machine, client.Ended.ToUniversalTime())));
-    }
-
-    [Fact]
-    public async Task Earlier_waiting_candidates_are_returned_separately_from_the_requested_day()
-    {
-        Commit("candidates.md", "- [defaults] Prefer small commits.\n", "candidates: add", Utc(11, 1, 23), op: "c1");
-        Commit("candidates.md", "- [defaults] Prefer small commits.\n- [must] Ask before deleting a branch.\n", "candidates: add", Utc(11, 2, 9, 30), op: "c2");
-
-        var yesterday = await Reads.DayAsync(new DateOnly(2026, 11, 1), TimeZoneInfo.Utc, CancellationToken.None);
-        var today = await Reads.DayAsync(new DateOnly(2026, 11, 2), TimeZoneInfo.Utc, CancellationToken.None);
-
-        Assert.Equal(["Prefer small commits."], yesterday.Candidates.Select(candidate => candidate.Text));
-        Assert.Empty(yesterday.EarlierCandidates);
-        Assert.Equal(["Ask before deleting a branch."], today.Candidates.Select(candidate => candidate.Text));
-        var earlier = Assert.Single(today.EarlierCandidates);
-        Assert.Equal((1, "Prefer small commits.", Utc(11, 1, 23)), (earlier.Number, earlier.Text, earlier.Added.ToUniversalTime()));
     }
 
     [Fact]

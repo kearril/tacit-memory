@@ -43,9 +43,7 @@ public sealed class HelpAndFormattingTests : IAsyncLifetime
     [Theory]
     [InlineData("page")]
     [InlineData("ws")]
-    [InlineData("rules")]
     [InlineData("raw")]
-    [InlineData("review")]
     [InlineData("probe")]
     public async Task Group_help_lists_all_subcommands_via_flag_or_help_command(string groupName)
     {
@@ -123,7 +121,6 @@ public sealed class HelpAndFormattingTests : IAsyncLifetime
     [InlineData("page", "--", "-h")]
     [InlineData("ws")]
     [InlineData("ws", "--status", "active")]
-    [InlineData("rules")]
     [InlineData("raw")]
     public async Task Group_missing_subcommand_exits_2_and_prints_group_subcommands_to_stderr(params string[] args)
     {
@@ -140,7 +137,6 @@ public sealed class HelpAndFormattingTests : IAsyncLifetime
     [Theory]
     [InlineData("page", "new", "foo")]
     [InlineData("ws", "set", "my-app")]
-    [InlineData("rules", "add")]
     [InlineData("sync", "--repo", "bogus")]
     public async Task Usage_exceptions_print_consistent_error_and_help_hint(params string[] args)
     {
@@ -177,13 +173,16 @@ public sealed class HelpAndFormattingTests : IAsyncLifetime
         Assert.DoesNotContain("\x1b[", plain.Stdout, StringComparison.Ordinal);
         Assert.Contains("\x1b[", colored.Stdout, StringComparison.Ordinal);
 
-        foreach (var section in new[] { "Search:", "Pages:", "Workstreams:", "Rules:", "Transcripts:" })
+        foreach (var section in new[] { "Search:", "Persona:", "Pages:", "Workstreams:", "Transcripts:" })
             Assert.Contains(section, plain.Stdout, StringComparison.Ordinal);
         foreach (var offline in new[] { "`guide`", "`init`", "`check`", "`probe`" })
             Assert.Contains(offline, plain.Stdout, StringComparison.Ordinal);
-        Assert.Contains("[--confirmed]", plain.Stdout, StringComparison.Ordinal);
+        Assert.Contains("tacit persona <domain>", plain.Stdout, StringComparison.Ordinal);
         Assert.Contains("tacit page supersede <new-slug> <old-slug>", plain.Stdout, StringComparison.Ordinal);
         Assert.Contains("--file", plain.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("tacit rules", plain.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("tacit review", plain.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("candidates.md", plain.Stdout, StringComparison.Ordinal);
     }
 
     [Fact]

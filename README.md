@@ -30,7 +30,7 @@ TacitMemory separates personal memory from any single tool and turns it into a l
 - **White-box dual Git repos + automatic transcript fallback**: Curated long-term memory (`memory/`: Persona, Workstreams, Pages) and automatically captured, redacted primary transcripts (`raw/`) live in two separate private Git repositories. Curated notes stay clean and directly editable in any text editor; even when a session ends without explicit note-taking, raw transcripts are archived in the background (with built-in support for Claude Code, Oh My Pi, and Antigravity, and an upcoming external plugin protocol to support any client) so past details remain searchable down to exact line ranges across clients.
 - **Zero background generative LLMs, single-shot decision gating instead of a reranker**: No hidden background LLM ever summarizes or silently rewrites your memory, incurring zero background chat token overhead. Retrieval fuses Pages (with `supersedes` and `[[slug]]` graph expansion) and Transcripts into up to 16 full chunks and scores them alongside `none` in a single call to a lightweight probability-based decision model—eliminating a separate reranker. Writes run a single duplicate-check gate and return control to the active session to update, corroborate, or supersede.
 - **Single-process with no external database, ready for private networks**: Bundles an embedded SQLite FTS5 + zero-copy SIMD vector index (strictly a disposable cache) and syncs both repos over your own private Git remotes with automatic write replay on rebase conflicts. Accessible password-free on localhost and trusted private networks (LAN / Tailscale), backed by hard pre-write secret blocking and automatic transcript redaction.
-- **White-box paper-desk Web UI**: Turns your memory folder into a readable desk—review sessions and recorded updates on a daily daylight ruler, approve or reject staged rules in one click, inspect knowledge evolution links and raw transcripts, probe model configs live in the browser, and toggle an optional native WebGL2 tactile paper-surface engine.
+- **White-box paper-desk Web UI**: Turns your memory folder into a readable desk—review sessions and recorded updates on a daily daylight ruler, inspect knowledge evolution links and raw transcripts, probe model configs live in the browser, and toggle an optional native WebGL2 tactile paper-surface engine.
 
 ## Benchmarks
 
@@ -53,7 +53,7 @@ See [`docs/benchmarks.md`](docs/benchmarks.md) for per-category breakdowns, thre
 
 | Layer | Storage | What it holds | How it enters context |
 | :--- | :--- | :--- | :--- |
-| **Persona** | `memory/persona.md` & `candidates.md` | Hard rules (`Must`), preferences (`Defaults`), background (`About me`), tooling (`Capabilities`), and triggered `Domain` blocks | Filtered by current machine and client into the managed block; `Domain` blocks inject triggers only and load on demand via `tacit rules show` |
+| **Persona** | `memory/persona.md` | Hard rules (`Must`), preferences (`Defaults`), background (`About me`), tooling (`Capabilities`), and triggered `Domain` blocks | Filtered by current machine and client into the managed block; `Domain` blocks inject triggers only and load on demand via `tacit persona <domain>` |
 | **Workstreams** | `memory/workstreams/<slug>.md` | Ongoing efforts (`Background`, `Conventions`, `State`, rolling 10-line `Log`) with `active \| paused \| done` status | One-line summaries of `active` workstreams stay resident; full handoff loads via `tacit ws show` |
 | **Pages** | `memory/pages/<slug>.md` | Flat Markdown knowledge pages (`decision`, `lesson`, `reference`) with `[[slug]]` links, `supersedes` evolution chains, and `## Sources` | Retrieved on demand via `tacit search`, prioritized ahead of raw transcripts |
 | **Transcripts** | `raw/<machine>/<client>/<YYYY-MM>/<session>.jsonl` | Redacted primary conversation archives with native titles and single-line tool intents | Never injected; searched as the fallback layer returning exact line-range citations (`raw:<id>#L<from>-<to>`) |
@@ -76,7 +76,7 @@ flowchart LR
 <details>
 <summary>Expand screenshots of the Paper-Desk Web UI (Today, Persona, Workstreams, Pages, Transcripts, Search, Appearance)</summary>
 
-![Today — 18-week activity heatmap, daylight ruler, and staged rule notes](docs/images/today.png)
+![Today — 18-week activity heatmap, daylight ruler, and daily chapters](docs/images/today.png)
 
 | Persona & Domain Rules | Workstreams & Handoff Log |
 | :---: | :---: |
@@ -185,10 +185,9 @@ Agents can run `tacit guide` anytime for the full writing manual, or `tacit <com
 tacit search "cache ttl jitter"              # Two-layer hybrid search (Pages + Transcripts)
 tacit page new <slug> --type decision ...    # Create a curated page (1-step duplicate gate)
 tacit ws show <name>                         # Read an active workstream handoff
-tacit rules show <domain> --client claude    # Load on-demand domain rules
+tacit persona <domain> --client claude       # Load on-demand domain rules
 tacit raw list --limit 10                    # Inspect recently active captured transcripts
 tacit raw scan --force && tacit sync         # Capture active sessions & sync before switching devices
-tacit review list                            # Inspect staged rule candidates
 tacit status                                 # Check version, sync state, models, and clients
 ```
 

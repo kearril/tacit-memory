@@ -12,8 +12,8 @@ function PeriodIcon({ period }: { readonly period: Period }) {
 }
 
 /**
- * Hand-drawn 24-hour daylight horizon: projects conversations, distilled memory writes and waiting rules along the
- * day's clock, and lets the reader narrow the desk spread to a single part of the day.
+ * Hand-drawn 24-hour daylight horizon: projects conversations and distilled memory writes along the day's clock, and
+ * lets the reader narrow the desk spread to a single part of the day.
  */
 export function DaylightRibbon({
   marks,
@@ -79,10 +79,6 @@ export function DaylightRibbon({
               <span aria-hidden="true" className="size-2 rounded-full bg-forest" />
               {text.ribbon.legend.note}
             </span>
-            <span className="flex items-center gap-1">
-              <span aria-hidden="true" className="size-1.5 rotate-45 rounded-[1px] bg-amber" />
-              {text.ribbon.legend.ask}
-            </span>
           </div>
           {period !== null && (
             <TextButton onClick={() => onSelectPeriod(null)} className="text-xs">
@@ -123,9 +119,7 @@ export function DaylightRibbon({
           const look =
             mark.kind === "note"
               ? "top-1/2 z-20 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-forest ring-2 ring-paper"
-              : mark.kind === "ask"
-                ? "top-1/2 z-30 size-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[2px] bg-amber ring-2 ring-paper"
-                : "top-1/2 z-10 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-pencil/80 ring-2 ring-paper";
+              : "top-1/2 z-10 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-pencil/80 ring-2 ring-paper";
           return (
             <span
               key={mark.id}

@@ -811,150 +811,7 @@
         }
       }
     },
-    "/api/rules": {
-      "get": {
-        "tags": [
-          "tacit"
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DomainsReply"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "tacit"
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RuleBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WriteResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WriteResult"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported Media Type",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WriteResult"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiFailure"
-                    },
-                    {
-                      "$ref": "#/components/schemas/WriteResult"
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/rules/{domain}": {
+    "/api/persona/{domain}": {
       "get": {
         "tags": [
           "tacit"
@@ -973,13 +830,6 @@
             "in": "query",
             "schema": {
               "type": "string"
-            }
-          },
-          {
-            "name": "all",
-            "in": "query",
-            "schema": {
-              "type": "boolean"
             }
           }
         ],
@@ -1020,287 +870,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/candidates": {
-      "get": {
-        "tags": [
-          "tacit"
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CandidatesReply"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/candidates/approve": {
-      "post": {
-        "tags": [
-          "tacit"
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NumbersBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WriteResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WriteResult"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "Precondition Failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WriteResult"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported Media Type",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WriteResult"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiFailure"
-                    },
-                    {
-                      "$ref": "#/components/schemas/WriteResult"
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/candidates/reject": {
-      "post": {
-        "tags": [
-          "tacit"
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NumbersBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WriteResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WriteResult"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "Precondition Failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WriteResult"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported Media Type",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WriteResult"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiFailure"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiFailure"
-                    },
-                    {
-                      "$ref": "#/components/schemas/WriteResult"
-                    }
-                  ]
                 }
               }
             }
@@ -2704,9 +2273,7 @@
         "required": [
           "date",
           "sessions",
-          "writes",
-          "candidates",
-          "earlierCandidates"
+          "writes"
         ],
         "type": "object",
         "properties": {
@@ -2724,18 +2291,6 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DayWrite"
-            }
-          },
-          "candidates": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DayCandidate"
-            }
-          },
-          "earlierCandidates": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DayCandidate"
             }
           }
         }
@@ -2805,61 +2360,6 @@
           },
           "variable": {
             "type": "string"
-          }
-        }
-      },
-      "CandidateItem": {
-        "required": [
-          "number",
-          "section",
-          "domain",
-          "trigger",
-          "tags",
-          "text"
-        ],
-        "type": "object",
-        "properties": {
-          "number": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "section": {
-            "type": "string"
-          },
-          "domain": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "trigger": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "tags": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "text": {
-            "type": "string"
-          }
-        }
-      },
-      "CandidatesReply": {
-        "required": [
-          "candidates"
-        ],
-        "type": "object",
-        "properties": {
-          "candidates": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CandidateItem"
-            }
           }
         }
       },
@@ -2984,52 +2484,6 @@
           }
         }
       },
-      "DayCandidate": {
-        "required": [
-          "number",
-          "section",
-          "domain",
-          "trigger",
-          "tags",
-          "text",
-          "added"
-        ],
-        "type": "object",
-        "properties": {
-          "number": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "section": {
-            "type": "string"
-          },
-          "domain": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "trigger": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "tags": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "text": {
-            "type": "string"
-          },
-          "added": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
       "DayCount": {
         "required": [
           "date",
@@ -3117,24 +2571,6 @@
           }
         }
       },
-      "DomainItem": {
-        "required": [
-          "domain",
-          "trigger"
-        ],
-        "type": "object",
-        "properties": {
-          "domain": {
-            "type": "string"
-          },
-          "trigger": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
       "DomainRules": {
         "required": [
           "domain",
@@ -3156,20 +2592,6 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RuleGroup"
-            }
-          }
-        }
-      },
-      "DomainsReply": {
-        "required": [
-          "domains"
-        ],
-        "type": "object",
-        "properties": {
-          "domains": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DomainItem"
             }
           }
         }
@@ -3364,30 +2786,6 @@
                 "$ref": "#/components/schemas/SecretSource"
               }
             ]
-          }
-        }
-      },
-      "NumbersBody": {
-        "required": [
-          "numbers"
-        ],
-        "type": "object",
-        "properties": {
-          "numbers": {
-            "type": "array",
-            "items": {
-              "type": "integer",
-              "format": "int32"
-            }
-          },
-          "expected": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "type": "string"
-            }
           }
         }
       },
@@ -3778,51 +3176,6 @@
         "properties": {
           "message": {
             "type": "string"
-          }
-        }
-      },
-      "RuleBody": {
-        "required": [
-          "section",
-          "body"
-        ],
-        "type": "object",
-        "properties": {
-          "section": {
-            "type": "string"
-          },
-          "body": {
-            "type": "string"
-          },
-          "domain": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "trigger": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "when": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "confirmed": {
-            "type": "boolean",
-            "default": false
-          },
-          "force": {
-            "type": "boolean",
-            "default": false
-          },
-          "confirmNoSecret": {
-            "type": "boolean",
-            "default": false
           }
         }
       },
@@ -4587,7 +3940,6 @@
           "machine",
           "description",
           "repos",
-          "candidates",
           "embedding",
           "decision",
           "transcripts",
@@ -4618,13 +3970,6 @@
             "items": {
               "$ref": "#/components/schemas/RepoStatus"
             }
-          },
-          "candidates": {
-            "type": [
-              "null",
-              "integer"
-            ],
-            "format": "int32"
           },
           "embedding": {
             "oneOf": [
@@ -4775,8 +4120,7 @@
           "written",
           "refused",
           "blocked",
-          "decisionDown",
-          "stale"
+          "decisionDown"
         ]
       }
     }

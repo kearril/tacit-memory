@@ -15,7 +15,6 @@ function testStatus(overrides: Partial<TacitStatus> = {}): TacitStatus {
     machine: "workstation",
     description: null,
     repos: [],
-    candidates: 0,
     embedding: { url: "http://127.0.0.1:9000/v1/embeddings", model: "bge-m3", key: "configFile" },
     decision: null,
     transcripts: 0,

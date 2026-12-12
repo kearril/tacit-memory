@@ -5,29 +5,40 @@ namespace TacitMemory.Cli;
 /// <summary>What `tacit guide` prints: the manual an agent reads before it uses memory.</summary>
 internal static class AgentGuide
 {
-    public const string Text = """
+    public static string Build(string personaPath) => $$"""
         # TacitMemory for agents
 
-        Memory has four layers. Pick the layer that fits and write proactively when it will save time later; the duplicate
-        check catches overlap if an entry already exists.
+        Memory has four layers. Pick the layer that fits and write proactively when it will save time later; `page new` runs a
+        duplicate check to catch overlap with existing pages.
 
-        - Persona (persona.md): how the user wants you to work. Sections Must, Defaults, About me, Capabilities, and
-          `## Domain: <slug>` blocks with a `Trigger:` line. A rule may start with `{machine,client|client}` to apply only there.
-          By default, `tacit rules add` stages candidates in candidates.md for async review without interrupting; pass `--confirmed`
-          only when the user explicitly asks to keep a rule right now.
+        - Persona ({{personaPath}}): how the user wants you to work. Edit this file directly with your file tools only when the
+          user asks or agrees; if you notice a lasting preference or correction on your own, mention it briefly in your reply
+          and wait for confirmation.
         - Workstreams (workstreams/<name>.md): one handoff per piece of work with a goal and a next step. Sections
           Background, Conventions, State, Log; status active, paused or done.
         - Pages (pages/<slug>.md): decisions, troubleshooting lessons and reference facts useful in future sessions. Link other
           pages with `[[slug]]`; cite transcripts under `## Sources` as `raw:<machine>/<client>/<YYYY-MM>/<session>#L<from>-<to>`.
         - Transcripts (raw/): your sessions as captured. Never edited; search them, or read them by id.
 
-        ## Write rules
+        ## Editing persona.md
+
+        File path on this machine: {{personaPath}}
+
+        - Global sections (exact `##` headings, no duplicates): `## Must`, `## Defaults`, `## About me`, `## Capabilities`.
+        - Domain blocks: `## Domain: <slug>` (lowercase letters, digits, hyphens) followed by a non-empty `Trigger: <when>` line,
+          then `### Must`, `### Defaults`, `### About me`, or `### Capabilities` subsections.
+        - Scope prefix (optional): start a bullet with `{expr}` (comma = AND, `|` = OR, e.g. `- {workstation,claude|omp} ...`)
+          to apply only on matching machines or clients. Keep each bullet self-contained and free of secrets.
+        - After editing `persona.md`, run `tacit check` to validate its format. The running service refreshes client managed
+          blocks, commits, and pushes automatically after a short quiet period.
+
+        ## Write guidelines
 
         - Write whatever will save time in a future session: design decisions and trade-offs, root causes and workarounds,
-          non-obvious setup or API facts, and recurring user preferences. Skip what the code or git history already shows,
-          and skip one-off scratch notes.
-        - New pages and rules pass a duplicate check. When it reports likely duplicates, update, corroborate, or supersede
-          the named entry; use `--force` only when the entry is truly separate.
+          non-obvious setup or API facts, and workstream handoffs. Skip what the code or git history already shows, and skip
+          one-off scratch notes.
+        - `tacit page new` runs a one-step duplicate check. When it reports likely duplicates, update, corroborate, or supersede
+          the named page; use `--force` only when the page is truly separate.
         - Text that looks like a secret is refused. If it is not one, repeat with `--confirm-no-secret`.
         - When a page proves right again, run `tacit page corroborate`; when it proves wrong, run `tacit page supersede`.
 
@@ -37,6 +48,9 @@ internal static class AgentGuide
 
         Search:
           tacit search "<query>" [--scope all|pages|raw] [--tag <tag>] [--type decision|lesson|reference] [--limit <n>]
+
+        Persona:
+          tacit persona <domain> [--client <name>]
 
         Pages:
           tacit page get <slug>
@@ -54,11 +68,6 @@ internal static class AgentGuide
           tacit ws log <name> --body "<what happened>"
           tacit ws status <name> active|paused|done [--summary "<one line>"]
 
-        Rules:
-          tacit rules list
-          tacit rules show <domain> [--client <name>] [--all]
-          tacit rules add --section must|defaults|about|capabilities [--domain <slug> --trigger "<when>"] [--when <expr>] [--confirmed] --body "<rule>"
-
         Transcripts:
           tacit raw list [--machine <name>] [--client <name>] [--month YYYY-MM] [--limit <n>]
           tacit raw show <id>[#L<from>-<to>] [--from <line>] [--limit <n>]
@@ -69,10 +78,8 @@ internal static class AgentGuide
           tacit status
           tacit probe [embedding|decision]
           tacit check [--memory <path>]
-          tacit review [list]
 
         State-changing admin commands (ask the user before running on their behalf):
-          tacit review approve <n...> | review reject <n...>
           tacit init [--memory <path>] [--raw <path>] [--memory-remote <url>] [--raw-remote <url>]
           tacit serve
           tacit sync [--repo memory|raw|all]
@@ -89,13 +96,14 @@ internal static class AgentGuide
 
         """;
 
-    public static string Render(TerminalStyle style)
+    public static string Render(string personaPath, TerminalStyle style)
     {
+        var text = Build(personaPath);
         if (!style.Color)
-            return Text;
+            return text;
 
-        var rendered = new StringBuilder(Text.Length + 512);
-        foreach (var rawLine in Text.Split('\n'))
+        var rendered = new StringBuilder(text.Length + 512);
+        foreach (var rawLine in text.Split('\n'))
         {
             var line = rawLine.TrimEnd('\r');
             if (line.StartsWith("# ", StringComparison.Ordinal))

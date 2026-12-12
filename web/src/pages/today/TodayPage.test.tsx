@@ -27,7 +27,6 @@ const healthyStatus: TacitStatus = {
     { repo: "memory", path: "/m", state: "synced", ahead: 0, message: null, pulled: false },
     { repo: "raw", path: "/r", state: "synced", ahead: 0, message: null, pulled: false },
   ],
-  candidates: 0,
   embedding: { url: "http://127.0.0.1:9/v1", model: "stub", key: null },
   decision: { url: "http://127.0.0.1:9/v1", model: "stub", key: null },
   transcripts: 0,
@@ -40,18 +39,15 @@ const healthyStatus: TacitStatus = {
 function stubTodayApi(
   day: ActivityDay,
   {
-    onApprove,
     status = healthyStatus,
   }: {
-    readonly onApprove?: (body: unknown) => Response | void;
     readonly status?: TacitStatus;
   } = {},
 ) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
-      const method = input instanceof Request ? input.method : (init?.method ?? "GET");
       if (url.pathname === `/api/activity/${day.date}`) {
         return json(day);
       }
@@ -66,18 +62,6 @@ function stubTodayApi(
       }
       if (url.pathname === "/api/release") {
         return json({ latestVersion: null, releaseUrl: null });
-      }
-      if (url.pathname === "/api/candidates/approve" && method === "POST") {
-        const body =
-          input instanceof Request
-            ? await input.clone().json()
-            : typeof init?.body === "string"
-              ? JSON.parse(init.body)
-              : null;
-        return onApprove?.(body) ?? json({ status: "done", message: "Approved." });
-      }
-      if (url.pathname === "/api/candidates/reject" && method === "POST") {
-        return json({ status: "done", message: "Rejected." });
       }
       return json({ error: "not_found", message: url.pathname }, 404);
     }),
@@ -111,71 +95,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("quiet day with no sessions, writes or candidates shows the quiet empty state", async () => {
-  stubTodayApi({ date: "2026-12-10", sessions: [], writes: [], candidates: [], earlierCandidates: [] });
+test("quiet day with no sessions or writes shows the quiet empty state", async () => {
+  stubTodayApi({ date: "2026-12-10", sessions: [], writes: [] });
   open("/");
 
   expect(await screen.findByRole("heading", { level: 1, name: text.quietTodayHeading })).toBeTruthy();
   expect(screen.getByText(text.quiet)).toBeTruthy();
 });
 
-test("today with only earlier waiting candidates shows the sticky board with age tags and allows approval", async () => {
-  const approved: unknown[] = [];
-  const day: ActivityDay = {
-    date: "2026-12-10",
-    sessions: [],
-    writes: [],
-    candidates: [],
-    earlierCandidates: [
-      {
-        number: 1,
-        section: "Defaults",
-        domain: null,
-        trigger: null,
-        tags: null,
-        text: "Prefer focused unit tests.",
-        added: localIso(9, 18, 30),
-      },
-      {
-        number: 2,
-        section: "Must",
-        domain: "deploy",
-        trigger: "when releasing",
-        tags: null,
-        text: "Dry-run migrations first.",
-        added: localIso(7, 11, 0),
-      },
-    ],
-  };
-  stubTodayApi(day, {
-    onApprove: (body) => {
-      approved.push(body);
-      day.earlierCandidates = day.earlierCandidates.slice(1);
-    },
-  });
-  open("/");
-
-  expect(await screen.findByRole("heading", { level: 1, name: text.headingWaiting(2) })).toBeTruthy();
-  expect(screen.queryByText(text.quiet)).toBeNull();
-  const board = screen.getByRole("region", { name: text.board.heading });
-  expect(within(board).getByText(text.board.earlierYesterday)).toBeTruthy();
-  expect(within(board).getByText(text.board.earlierDaysAgo(3))).toBeTruthy();
-
-  const firstKeep = screen.getAllByRole("button", { name: text.ask.keep })[0];
-  expect(firstKeep).toBeDefined();
-  if (firstKeep) {
-    await userEvent.click(firstKeep);
-  }
-
-  expect(approved).toEqual([{ numbers: [1], expected: ["Prefer focused unit tests."] }]);
-  expect(await screen.findByText(text.ask.kept, { exact: false })).toBeTruthy();
-  // Approving the first sticky note keeps it in slot 0 ahead of the second note so the grid does not jump.
-  const cards = within(board).getAllByRole("article");
-  expect(cards[0]?.textContent).toContain("Prefer focused unit tests.");
-  expect(cards[1]?.textContent).toContain("Dry-run migrations first.");
-});
-
-test("a day with writes and zero sessions leads with writes and folds same-target writes with excerpts", async () => {
+test("a day with writes and zero sessions leads with writes, folds same-target writes and renders historical rule-add entries", async () => {
   stubTodayApi({
     date: "2026-12-10",
     sessions: [],
@@ -208,43 +136,25 @@ test("a day with writes and zero sessions leads with writes and folds same-targe
         title: null,
         excerpt: "paused",
       },
+      {
+        at: localIso(10, 2, 30),
+        kind: "rule-add",
+        target: null,
+        title: null,
+        excerpt: "Prefer focused unit tests.",
+      },
     ],
-    candidates: [],
-    earlierCandidates: [],
   });
   open("/");
 
-  expect(await screen.findByRole("heading", { level: 1, name: text.headingWrites(4) })).toBeTruthy();
+  expect(await screen.findByRole("heading", { level: 1, name: text.headingWrites(5) })).toBeTruthy();
   expect(screen.queryByText(/聊了 0 次/)).toBeNull();
   expect(screen.getByText("Verified release checklist.")).toBeTruthy();
   expect(screen.getByText(/记了一笔 · 改写了正文/)).toBeTruthy();
   expect(screen.getByText(/变更了状态 · 改写了正文/)).toBeTruthy();
+  expect(screen.getByText("Prefer focused unit tests.")).toBeTruthy();
   expect(screen.queryByText("2 笔")).toBeNull();
   expect(screen.getByText(text.chapter.statusChanged("已暂停"))).toBeTruthy();
-});
-
-test("past days ignore earlier carryover candidates from other days", async () => {
-  stubTodayApi({
-    date: "2026-12-08",
-    sessions: [],
-    writes: [],
-    candidates: [],
-    earlierCandidates: [
-      {
-        number: 1,
-        section: "Must",
-        domain: null,
-        trigger: null,
-        tags: null,
-        text: "Should not appear on past day.",
-        added: localIso(5, 10, 0),
-      },
-    ],
-  });
-  open("/day/2026-12-08");
-
-  expect(await screen.findByRole("heading", { level: 1, name: text.quietHeading })).toBeTruthy();
-  expect(screen.queryByText("Should not appear on past day.")).toBeNull();
 });
 
 test("daylight ribbon filters chapters by period, cooperates with summary filters, and chat strip previews two sessions", async () => {
@@ -285,18 +195,6 @@ test("daylight ribbon filters chapters by period, cooperates with summary filter
         excerpt: "Cap pool size at 20.",
       },
     ],
-    candidates: [
-      {
-        number: 1,
-        section: "Defaults",
-        domain: null,
-        trigger: null,
-        tags: null,
-        text: "Run format before committing.",
-        added: localIso(10, 15, 20),
-      },
-    ],
-    earlierCandidates: [],
   });
   open("/");
 
@@ -310,17 +208,17 @@ test("daylight ribbon filters chapters by period, cooperates with summary filter
   expect(expand.getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByText("Morning chat one")).toBeTruthy();
 
-  // Clicking "上午" on the ribbon hides the afternoon note card and candidate.
+  // Clicking "上午" on the ribbon hides the afternoon note card.
   const ribbon = screen.getByRole("region", { name: text.ribbon.label });
   const morningButton = within(ribbon).getByRole("button", { name: text.ribbon.periodLabel(text.periods.morning, 3) });
   await userEvent.click(morningButton);
   expect(morningButton.getAttribute("aria-pressed")).toBe("true");
   await waitFor(() => expect(screen.queryByText("DB pool")).toBeNull());
-  expect(screen.queryByText("Run format before committing.")).toBeNull();
 
-  // Picking "1 条规则" in the summary resets period and focuses the sticky board.
-  await userEvent.click(screen.getByRole("button", { name: text.summary.rules(1) }));
-  expect(screen.getByText("Run format before committing.")).toBeTruthy();
+  // Clearing the period filter and picking "1 件事" focuses the note card and hides chats.
+  await userEvent.click(morningButton);
+  await userEvent.click(screen.getByRole("button", { name: text.summary.things(1) }));
+  expect(await screen.findByText("DB pool")).toBeTruthy();
   await waitFor(() => expect(screen.queryByText("Morning chat three")).toBeNull());
 });
 
@@ -346,8 +244,6 @@ test("places today's closing mood line below the daylight ribbon and above chapt
         excerpt: "Shipped layout pass.",
       },
     ],
-    candidates: [],
-    earlierCandidates: [],
   });
   open("/");
 
@@ -374,8 +270,6 @@ test("wraps sidebar status in a pinned warning card when a problem needs attenti
       date: "2026-12-10",
       sessions: [],
       writes: [],
-      candidates: [],
-      earlierCandidates: [],
     },
     {
       status: {
@@ -394,7 +288,7 @@ test("wraps sidebar status in a pinned warning card when a problem needs attenti
   expect(card?.getAttribute("data-tone")).toBe("warn");
 });
 
-test("links daylight slot, historical patina and semantic ink drops to Today interactions", async () => {
+test("links daylight slot and historical patina to Today interactions", async () => {
   resetPaperScene();
   stubTodayApi({
     date: "2026-12-10",
@@ -402,33 +296,12 @@ test("links daylight slot, historical patina and semantic ink drops to Today int
     writes: [
       {
         at: localIso(10, 10, 15),
-        kind: "workstream_log",
+        kind: "ws-log",
         target: "my-app",
         title: null,
         excerpt: "Morning check-in.",
       },
     ],
-    candidates: [
-      {
-        number: 1,
-        added: localIso(10, 10, 30),
-        section: "Defaults",
-        domain: null,
-        trigger: null,
-        tags: null,
-        text: "Keep rules concise.",
-      },
-      {
-        number: 2,
-        added: localIso(10, 10, 31),
-        section: "Defaults",
-        domain: null,
-        trigger: null,
-        tags: null,
-        text: "Drop noisy alerts.",
-      },
-    ],
-    earlierCandidates: [],
   });
 
   const events: PaperEvent[] = [];
@@ -445,20 +318,6 @@ test("links daylight slot, historical patina and semantic ink drops to Today int
     // Clicking plain body text must not trigger ink drops.
     await userEvent.click(screen.getByText("Morning check-in."));
     expect(events.filter((event) => event.type === "ink")).toHaveLength(0);
-
-    // Approving emits a forest ink drop; rejecting emits an erase wash.
-    const [firstKeep] = screen.getAllByRole("button", { name: text.ask.keep });
-    if (!firstKeep) {
-      throw new Error("missing keep button");
-    }
-    await userEvent.click(firstKeep);
-    await waitFor(() => expect(events.some((event) => event.type === "ink" && event.kind === "forest")).toBe(true));
-    const [firstDrop] = screen.getAllByRole("button", { name: text.ask.drop });
-    if (!firstDrop) {
-      throw new Error("missing drop button");
-    }
-    await userEvent.click(firstDrop);
-    await waitFor(() => expect(events.some((event) => event.type === "ink" && event.kind === "erase")).toBe(true));
 
     // Navigating to an earlier day raises paper age and triggers a developing sweep; returning to today clears age.
     await router.navigate("/day/2026-12-03");

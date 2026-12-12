@@ -114,59 +114,6 @@ public sealed class DocumentFormatTests
     }
 
     [Fact]
-    public void Candidates_read_section_domain_trigger_tags_and_text()
-    {
-        var list = CandidateList.Parse(
-            """
-            - [defaults] {workstation} Prefer pwsh over PowerShell 5.1
-            - [must @network] Always verify TLS chain
-
-            - [defaults @db trigger: Touching database migrations] {claude|omp} Run migrations on a copy first
-            - [about me] Works on two machines
-            not a candidate
-            - [wishes] unknown section
-            """);
-
-        Assert.Equal(4, list.Items.Count);
-        Assert.Equal(new Candidate(1, "Defaults", null, null, list.Items[0].Tags, "Prefer pwsh over PowerShell 5.1", 0), list.Items[0]);
-        Assert.Equal("{workstation}", list.Items[0].Tags!.ToString());
-        Assert.Equal(new Candidate(2, "Must", "network", null, null, "Always verify TLS chain", 1), list.Items[1]);
-        Assert.Equal(("Defaults", "db", "Touching database migrations", "Run migrations on a copy first"),
-            (list.Items[2].Section, list.Items[2].Domain, list.Items[2].Trigger, list.Items[2].Text));
-        Assert.Equal("{claude|omp}", list.Items[2].Tags!.ToString());
-        Assert.Equal(("About me", 4), (list.Items[3].Section, list.Items[3].Number));
-        Assert.Equal([6, 7], list.Problems.Select(problem => problem.Line));
-    }
-
-    [Fact]
-    public void Candidate_lines_appended_in_two_clones_both_survive_a_union_merge()
-    {
-        using var home = new TestHome();
-        var a = home.PathFor("a");
-        Directory.CreateDirectory(a);
-        TestHome.Git(a, "init", "-q", "-b", "main");
-        File.WriteAllText(Path.Combine(a, ".git", "info", "attributes"), Settings.TacitInit.MemoryAttributes);
-        File.WriteAllText(Path.Combine(a, "candidates.md"), "- [defaults] Keep replies short\n");
-        TestHome.Git(a, "add", "candidates.md");
-        TestHome.Git(a, "commit", "-q", "-m", "seed");
-        var b = home.PathFor("b");
-        TestHome.Git(home.Root, "clone", "-q", a, b);
-        File.WriteAllText(Path.Combine(b, ".git", "info", "attributes"), Settings.TacitInit.MemoryAttributes);
-
-        File.AppendAllText(Path.Combine(a, "candidates.md"), "- [must @network] Always verify TLS chain\n");
-        TestHome.Git(a, "commit", "-q", "-am", "a");
-        File.AppendAllText(Path.Combine(b, "candidates.md"), "- [defaults] {workstation} Prefer pwsh\n");
-        TestHome.Git(b, "commit", "-q", "-am", "b");
-        TestHome.Git(b, "pull", "-q", "--no-rebase", "--no-edit", "origin", "main");
-
-        var merged = CandidateList.Parse(File.ReadAllText(Path.Combine(b, "candidates.md")));
-        Assert.Empty(merged.Problems);
-        Assert.Equal(
-            ["Always verify TLS chain", "Keep replies short", "Prefer pwsh"],
-            merged.Items.Select(item => item.Text).Order(StringComparer.Ordinal));
-    }
-
-    [Fact]
     public void Workstream_with_template_and_custom_sections_reads_status_and_summary()
     {
         var workstream = WorkstreamText.Parse(

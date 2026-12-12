@@ -22,21 +22,16 @@ internal sealed record DaySession(string Id, string Machine, string Client, Date
 /// </summary>
 internal sealed record DayWrite(DateTimeOffset At, string Kind, string? Target, string? Title, string? Excerpt);
 
-internal sealed record DayCandidate(int Number, string Section, string? Domain, string? Trigger, string? Tags, string Text, DateTimeOffset Added);
-
 internal sealed record ActivityDay(
     DateOnly Date,
     IReadOnlyList<DaySession> Sessions,
-    IReadOnlyList<DayWrite> Writes,
-    IReadOnlyList<DayCandidate> Candidates,
-    IReadOnlyList<DayCandidate> EarlierCandidates);
+    IReadOnlyList<DayWrite> Writes);
 
 /// <summary>
 /// What happened on a day, in a given time zone: the sessions active on that day by their last message time (from raw/),
-/// the service writes to memory/ (commits that carry a Tacit-Op trailer: not hand edits, not syncs), and the candidates
-/// still waiting that were added that day (by the commit that added each line).
+/// and the service writes to memory/ (commits that carry a Tacit-Op trailer: not hand edits, not syncs).
 /// </summary>
-internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvider time)
+internal sealed class ActivityReads(string memoryPath, string rawPath)
 {
     /// <summary>The most days one request for counts covers: eighteen weeks.</summary>
     public const int MaxDays = 18 * 7;
@@ -78,13 +73,7 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
         var end = Midnight(date.AddDays(1), zone);
         var sessions = Sessions(start, end).OrderBy(session => session.Ended).ToList();
         var writes = await WritesAsync(start, end, cancellationToken);
-        var allCandidates = await CandidatesAsync(cancellationToken);
-        var candidates = allCandidates.Where(candidate => candidate.Added >= start && candidate.Added < end).ToList();
-        var earlierCandidates = allCandidates
-            .Where(candidate => candidate.Added < start)
-            .OrderByDescending(candidate => candidate.Added)
-            .ToList();
-        return new ActivityDay(date, sessions, writes, candidates, earlierCandidates);
+        return new ActivityDay(date, sessions, writes);
     }
 
     private static DateTimeOffset Midnight(DateOnly date, TimeZoneInfo zone)
@@ -545,63 +534,6 @@ internal sealed class ActivityReads(string memoryPath, string rawPath, TimeProvi
             output.Append(text[i++]);
         }
         return output.ToString();
-    }
-
-    // Each waiting candidate with the time of the commit that added its line; a line not yet committed counts from now.
-    private async Task<IReadOnlyList<DayCandidate>> CandidatesAsync(CancellationToken cancellationToken)
-    {
-        var path = Path.Combine(memoryPath, "candidates.md");
-        if (Load(path) is not { } text)
-            return [];
-        var list = CandidateList.Parse(text);
-        if (list.Items.Count == 0)
-            return [];
-        var added = await LineTimesAsync(cancellationToken);
-        var now = time.GetUtcNow();
-        return list.Items
-            .Select(item => new DayCandidate(item.Number, item.Section, item.Domain, item.Trigger, item.Tags?.ToString(), item.Text,
-                added.TryGetValue(item.Line, out var at) ? at : now))
-            .ToList();
-    }
-
-    // 0-based line of candidates.md -> when the commit that last changed it was authored.
-    private async Task<Dictionary<int, DateTimeOffset>> LineTimesAsync(CancellationToken cancellationToken)
-    {
-        var times = new Dictionary<int, DateTimeOffset>();
-        var git = new GitCli(memoryPath);
-        if (!git.IsRepositoryRoot())
-            return times;
-        var (exitCode, output, _) = await git.TryRunAsync(cancellationToken, "blame", "--line-porcelain", "--", "candidates.md");
-        if (exitCode != 0)
-            return times;
-        int? line = null;
-        DateTimeOffset? at = null;
-        var committed = true;
-        foreach (var row in output.Split('\n'))
-        {
-            if (row.StartsWith('\t'))
-            {
-                if (line is { } number && at is { } time && committed)
-                    times[number - 1] = time;
-                line = null;
-                at = null;
-                committed = true;
-            }
-            else if (line is null)
-            {
-                var parts = row.Split(' ');
-                if (parts.Length >= 3 && int.TryParse(parts[2], CultureInfo.InvariantCulture, out var final))
-                {
-                    line = final;
-                    committed = parts[0].Any(c => c != '0');
-                }
-            }
-            else if (row.StartsWith("author-time ", StringComparison.Ordinal) && long.TryParse(row["author-time ".Length..], CultureInfo.InvariantCulture, out var seconds))
-            {
-                at = DateTimeOffset.FromUnixTimeSeconds(seconds);
-            }
-        }
-        return times;
     }
 
     private static string? Load(string path) => File.Exists(path) ? TextFile.Read(path)?.Text : null;
