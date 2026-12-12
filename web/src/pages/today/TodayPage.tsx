@@ -254,7 +254,7 @@ function Pick({
       className="relative mx-1 min-h-6 cursor-pointer border-0 border-b-[1.5px] border-dashed border-forest-mist bg-transparent p-0 text-lg font-medium text-ink hover:border-solid"
     >
       {children}
-      {on && <Encircle tone="forest" />}
+      {on && <Encircle />}
     </button>
   );
 }

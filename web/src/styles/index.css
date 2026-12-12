@@ -25,7 +25,6 @@
   --color-rust-wash: #f6ded0;
   --color-rust-paper: #fcf0e8;
   --color-rust-line: #d39a7c;
-  --color-tape: #e9ddbcb8;
   /* A sticky note: the paper of notes that float over the page. */
   --color-note: #fffbef;
   /* The colours of the one client mark drawn here rather than taken from the icon set. */
@@ -143,8 +142,8 @@
   }
 }
 
-/* Strokes that draw themselves once, in answer to an action (a tick when a rule is kept, a line through one that is
-   dropped). Their paths set pathLength="1", so one dash covers any stroke. Without motion they simply appear finished. */
+/* Strokes that draw themselves once, in answer to an action (a tick or encircle mark). Their paths set pathLength="1",
+   so one dash covers any stroke. Without motion they simply appear finished. */
 .pen-draw path {
   @media (prefers-reduced-motion: no-preference) {
     stroke-dasharray: 1;
@@ -290,7 +289,7 @@
   }
 }
 
-/* Motion that runs by itself is kept for what waits on you: the star of a rule waiting to be confirmed, swaying slightly. */
+/* Motion that runs by itself is kept for what waits on you, swaying slightly. */
 .pen-sway {
   @media (prefers-reduced-motion: no-preference) {
     animation: pen-sway 3.2s ease-in-out infinite;

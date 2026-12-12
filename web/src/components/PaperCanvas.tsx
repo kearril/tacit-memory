@@ -34,7 +34,7 @@ uniform float u_mouseEnergy;
 uniform vec2 u_trail[8];
 uniform float u_trailAge[8];
 uniform vec4 u_ripples[4];     // (x, y, ageSec, strength)
-uniform vec4 u_drops[6];       // (x, y, ageSec, kind: 1=forest, 2=erase)
+uniform vec4 u_drops[6];       // (x, y, ageSec, kind: 1=forest)
 
 out vec4 outColor;
 
@@ -183,18 +183,16 @@ void main() {
       float warp2 = vnoise(vec2(px.x * 0.03, px.y * 0.14) + float(i) * 2.0);
       float feather = (warp1 - 0.5) * 46.0 + (warp2 - 0.5) * 16.0 + sin(angle * 5.0 + float(i)) * 4.0;
 
-      float maxR = (drop.w > 1.5) ? 140.0 : 185.0;
-      float radius = maxR * (1.0 - exp(-age * 2.4)) + 14.0;
+      float radius = 185.0 * (1.0 - exp(-age * 2.4)) + 14.0;
       float effDist = dist + feather * clamp(age * 0.8, 0.2, 1.0);
 
       float body = 1.0 - smoothstep(radius - 26.0, radius + 6.0, effDist);
       float ring = exp(-pow((effDist - (radius - 5.0)) / 11.0, 2.0)) * smoothstep(0.15, 1.4, age);
       float fade = smoothstep(8.5, 2.0, age);
 
-      vec3 inkCol = (drop.w < 1.5) ? cForest : cPencil;
       float alpha = (body * 0.16 + ring * 0.14) * fade * clamp(w, 0.0, 1.35);
       float fiberHold = 0.82 + 0.36 * ph;
-      col = mix(col, mix(col * (1.0 - 0.20 * fiberHold), inkCol, 0.56), clamp(alpha, 0.0, 0.42));
+      col = mix(col, mix(col * (1.0 - 0.20 * fiberHold), cForest, 0.56), clamp(alpha, 0.0, 0.42));
     }
   }
 
@@ -290,7 +288,6 @@ void main() {
 
 const INK_KIND_CODE: Record<InkDropKind, number> = {
   forest: 1,
-  erase: 2,
 };
 
 const DOT_STYLE_CODE = {

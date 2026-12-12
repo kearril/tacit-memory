@@ -19,9 +19,6 @@ internal sealed partial record ApplyTags(IReadOnlyList<IReadOnlyList<string>> Cl
         return (new ApplyTags(clauses), text[match.Length..]);
     }
 
-    /// <summary>An expression as written inside the braces, such as "workstation,claude|omp"; null when it is not one.</summary>
-    public static ApplyTags? Parse(string expression) => Split("{" + expression.Trim() + "} ").Tags;
-
     public bool Matches(string machine, string client) =>
         Clauses.All(clause => clause.Any(tag => tag.Equals(machine, StringComparison.OrdinalIgnoreCase) || tag.Equals(client, StringComparison.OrdinalIgnoreCase)));
 

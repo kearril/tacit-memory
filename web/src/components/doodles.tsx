@@ -111,16 +111,10 @@ export function BrandDoodle(props: DoodleProps) {
   );
 }
 
-/** A rule waiting for you: an amber star. */
-export function StarDoodle({ sway = false, ...props }: DoodleProps & { readonly sway?: boolean }) {
+/** A small amber star. */
+export function StarDoodle(props: DoodleProps) {
   return (
-    <Doodle
-      size={18}
-      viewBox="0 0 16 16"
-      className={`text-amber ${sway ? "pen-sway" : ""}`}
-      strokeWidth={1.2}
-      {...props}
-    >
+    <Doodle size={18} viewBox="0 0 16 16" className="text-amber" strokeWidth={1.2} {...props}>
       <path
         className="fill-amber-fill"
         d="M8 1.6c.5 1.6 1 3 1.6 4.1 1.6.1 3.2.2 4.6.6-1.2 1-2.4 1.8-3.4 2.8.4 1.5.9 3 1.1 4.4-1.4-.8-2.6-1.7-3.9-2.4-1.3.8-2.6 1.7-4 2.3.4-1.5.9-2.9 1.3-4.4-1.1-.9-2.3-1.9-3.4-2.9 1.5-.2 3-.3 4.5-.4.6-1.4 1.1-2.8 1.6-4.1z"
@@ -162,21 +156,6 @@ export function TickDoodle({ drawn = false, ...props }: DoodleProps & { readonly
       {...props}
     >
       <path d="M2 10c2 1.6 3.6 3.6 5 6 3-5.6 7.4-10.4 13-14" pathLength={1} />
-    </Doodle>
-  );
-}
-
-/** A line through something dropped. */
-export function StrikeDoodle({ drawn = false, ...props }: DoodleProps & { readonly drawn?: boolean }) {
-  return (
-    <Doodle
-      size={22}
-      viewBox="0 0 22 14"
-      className={`text-pencil ${drawn ? "pen-draw" : ""}`}
-      strokeWidth={2}
-      {...props}
-    >
-      <path d="M2 8c5-2 11-3.4 18-2.6" pathLength={1} />
     </Doodle>
   );
 }

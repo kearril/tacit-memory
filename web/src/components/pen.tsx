@@ -139,23 +139,6 @@ export function CardHeading({ tone = "plain", children }: { readonly tone?: Tone
   );
 }
 
-/** A small label in a hand-drawn box, for structure words such as Must or Defaults. */
-export function Tag({
-  tone = "amber",
-  children,
-}: {
-  readonly tone?: "amber" | "forest";
-  readonly children: ReactNode;
-}) {
-  const colours =
-    tone === "amber" ? "border-amber text-amber-ink bg-amber-wash" : "border-forest text-forest-deep bg-forest-wash";
-  return (
-    <span className={`mx-0.5 inline-block rounded-sketch border-pen px-2 text-sm leading-relaxed ${colours}`}>
-      {children}
-    </span>
-  );
-}
-
 const sketchLook = {
   primary:
     "border-forest-deep bg-forest text-ink-on-forest shadow-[2px_3px_0_var(--color-forest-deep)] enabled:hover:shadow-[3px_4px_0_var(--color-forest-deep)]",
@@ -255,7 +238,7 @@ export function IconButton({
 }
 
 /** A loop drawn around something picked, such as a number used as a filter. */
-export function Encircle({ tone = "forest" }: { readonly tone?: "forest" | "amber" }) {
+export function Encircle() {
   return (
     <svg
       aria-hidden="true"
@@ -264,7 +247,7 @@ export function Encircle({ tone = "forest" }: { readonly tone?: "forest" | "ambe
       preserveAspectRatio="none"
     >
       <path
-        className={tone === "amber" ? "stroke-amber" : "stroke-forest"}
+        className="stroke-forest"
         d="M60 4C30 1 4 8 3 20c-1 12 30 17 58 16 24-1 37-8 36-18C96 8 74 2 50 4"
         pathLength={1}
         fill="none"
