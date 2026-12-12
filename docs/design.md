@@ -9,7 +9,7 @@ TacitMemory 是围绕人本身、跨客户端与跨设备的本地个人记忆�
 | 层级 | 真相源 | 核心不变量 | 进入上下文方式 |
 | :--- | :--- | :--- | :--- |
 | **Persona** | `memory/persona.md` | 四固定节（`Must` / `Defaults` / `About me` / `Capabilities`）+ 按需 `Domain`；支持 `{machine,client\|client}` 过滤 | 过滤后注入托管区块；`Domain` 仅注触发器，正文按需经 `tacit persona` 读取 |
-| **Workstreams** | `memory/workstreams/<slug>.md` | `status` 取 `active \| paused \| done`；`## Log` 滚动保留最近 10 条 | `active` 主线单行摘要注入托管区块；全文按需读取 |
+| **Workstreams** | `memory/workstreams/<slug>.md` | `status` 取 `active \| paused \| done`；`## Log` 滚动保留最近 4 条 | `active` 主线单行摘要注入托管区块；全文按需读取 |
 | **Pages** | `memory/pages/<slug>.md` | 扁平目录、永不硬删除；`deprecated: true` 为唯一废弃开关；`[[slug]]` 与 `supersedes` 构图 | 不注入；经检索管道按需召回并优先于 Transcripts |
 | **Transcripts** | `raw/<machine>/<client>/<YYYY-MM>/<session>.jsonl` | 仅存脱敏主会话文本与单行工具意图，只追加/原位更新不手改 | 不注入；作为检索兜底层，返回精确行号引用 `raw:<id>#L<from>-<to>` |
 
@@ -63,7 +63,7 @@ flowchart LR
 2. **1 步查重守门员（`Gatekeeper`）**：仅 `page new` 触发（`update` / `corroborate` / `supersede` 或 `--force` 跳过）：
    - Page 在未废弃页中以向量 + FTS5 取 Top-5；无候选直接放行；
    - 否则发起 1 次 Top-5 + `none` 决策：`P(none) >= 0.50` 放行；`< 0.50` 拒绝落盘并返回相似条目列表，由主会话决定改用 `update` / `corroborate` / `supersede` 或 `--force`；决策模型运行时不可用时中止写入，不盲写。
-3. **原子落盘与语义不变量**：所有服务写入均以 UTF-8 无 BOM / LF 原子替换写盘并在单次提交落库（含 `supersede` 同时更新新页与标记旧页 `deprecated: true`）；`persona.md` 不再经服务端队列或 CLI 写入，而是在用户要求或同意后由 Agent 直接用原生文件工具编辑（路径与格式由 `tacit guide` 离线给出），随后运行 `tacit check` 校验；新建主线与修改 `Conventions` 同样由 `tacit guide` 约定先征得用户同意，服务端不另建审批队列。
+3. **原子落盘与语义不变量**：所有服务写入均以 UTF-8 无 BOM / LF 原子替换写盘并在单次提交落库（含 `supersede` 同时更新新页与标记旧页 `deprecated: true`，以及 `ws new` / `ws update` 单次提交多字段更新）；`persona.md` 不再经服务端队列或 CLI 写入，而是在用户要求或同意后由 Agent 直接用原生文件工具编辑（`memory/` 根目录路径与格式由 `tacit guide` 离线给出），随后运行 `tacit check` 校验；新建主线由 `tacit guide` 约定先征得用户同意，低频精修主线或编辑自定义小节亦可直接编辑 `workstreams/<slug>.md`，服务端不另建审批队列。
 4. **手工编辑闭环**：文件监听忽略编辑器临时/交换文件，在 `memory/` 静默 **5 秒**后按文件逐个提交为 `manual: <path>`，刷新索引、托管区块并触发异步推送。
 
 ## 4. 双仓 Git 同步与冲突重放机制（Dual-Repo Sync & Replay）
@@ -89,7 +89,7 @@ flowchart LR
 服务按 `config.yaml` 中每个客户端（`name` + `contextFile`，禁止多个客户端共用同一文件）独立渲染 `<!-- tacit:begin ... -->` 至 `<!-- tacit:end -->` 区块：
 
 - 区块外手写内容字节级保留，仅当渲染输出变化时写盘，目标文件不存在时自动创建。
-- 渲染内容统一使用英文结构词，依次包含：本机标识、经当前机器名与客户端名 `{expr}` 过滤并剥离前缀后的 Persona 四节、过滤后非空的 `Domain` 触发器列表（命令提示为 `tacit persona <domain> --client <name>`）、所有 `active` 主线单行索引，以及精炼读写与协作引导（不在托管区块输出本地 `persona.md` 路径，写前由 `tacit guide` 提供本机实际路径与格式规范）。
+- 渲染内容统一使用英文结构词，依次包含：本机标识、经当前机器名与客户端名 `{expr}` 过滤并剥离前缀后的 Persona 四节、过滤后非空的 `Domain` 触发器列表（命令提示为 `tacit persona <domain> --client <name>`）、所有 `active` 主线单行索引，以及精炼读写与协作引导（不在托管区块输出本地路径，写前由 `tacit guide` 提供本机 `memory/` 根目录实际路径与格式规范）。
 - `raw/` 永不注入托管区块。
 
 ## 7. 安全模型与网络边界（Security Model）

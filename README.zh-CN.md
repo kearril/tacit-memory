@@ -54,7 +54,7 @@ TacitMemory 将个人记忆从工具里抽离出来，变成归你所有、人�
 | 层级 | 存储位置 | 内容 | 进入上下文方式 |
 | :--- | :--- | :--- | :--- |
 | **画像（Persona）** | `memory/persona.md` | 长期红线（`Must`）、默认偏好（`Defaults`）、个人背景（`About me`）、工具环境（`Capabilities`）与按场景触发的 `Domain` 规则 | 按当前机器与客户端过滤后注入托管区块；`Domain` 仅注入触发器，正文按需经 `tacit persona <domain>` 读取 |
-| **主线（Workstreams）** | `memory/workstreams/<slug>.md` | 持续推进事项（`Background`、`Conventions`、`State`、滚动 10 条 `Log`）与 `active \| paused \| done` 状态 | 活跃主线的一行摘要常驻托管区块；进入主线时 `tacit ws show` 读取全文 |
+| **主线（Workstreams）** | `memory/workstreams/<slug>.md` | 持续推进事项（`Background`、`Conventions`、`State`、滚动 4 条 `Log`）与 `active \| paused \| done` 状态 | 活跃主线的一行摘要常驻托管区块；进入主线时 `tacit ws show` 读取全文 |
 | **细节页（Pages）** | `memory/pages/<slug>.md` | 扁平存放的决策（`decision`）、教训（`lesson`）与参考（`reference`），含 `[[slug]]` 互链、`supersedes` 演进链与 `## Sources` | 按需经 `tacit search` 检索，优先于原始对话返回 |
 | **原始对话（Transcripts）** | `raw/<machine>/<client>/<YYYY-MM>/<session>.jsonl` | 带原生标题与单行工具意图摘要的脱敏主会话归档 | 不注入上下文；作为兜底检索层，返回精确行号引用 `raw:<id>#L<from>-<to>` |
 

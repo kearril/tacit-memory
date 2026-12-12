@@ -5,10 +5,13 @@ namespace TacitMemory.Core.Writing;
 
 internal static class WorkstreamEdit
 {
+    public const string BackgroundSection = "Background";
+    public const string ConventionsSection = "Conventions";
+    public const string StateSection = "State";
     public const string LogSection = "Log";
-    public const int KeptLogLines = 10;
+    public const int KeptLogLines = 4;
 
-    public static readonly IReadOnlyList<string> Template = ["Background", "Conventions", "State", LogSection];
+    public static readonly IReadOnlyList<string> Template = [BackgroundSection, ConventionsSection, StateSection, LogSection];
 
     public static string Skeleton() =>
         MarkdownEdit.Join(["---", "status: active", "---", "", .. Template.SelectMany((name, i) => i == 0 ? ["## " + name] : (string[])["", "## " + name])]);
@@ -26,7 +29,7 @@ internal static class WorkstreamEdit
         return MarkdownEdit.Join(lines);
     }
 
-    /// <summary>Appends one line per non-empty line of text, each as "- YYYY-MM-DD (machine): ...", keeping the latest ten.</summary>
+    /// <summary>Appends one line per non-empty line of text, each as "- YYYY-MM-DD (machine): ...", keeping the latest four.</summary>
     public static List<string> AppendLog(List<string> body, string text, DateOnly day, string machine)
     {
         var section = Markdown.Sections(body, 0, body.Count, level: 2)

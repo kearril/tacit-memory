@@ -40,8 +40,10 @@ function stubTodayApi(
   day: ActivityDay,
   {
     status = healthyStatus,
+    workstreams = [],
   }: {
     readonly status?: TacitStatus;
+    readonly workstreams?: readonly { readonly name: string; readonly status: string; readonly summary: string }[];
   } = {},
 ) {
   vi.stubGlobal(
@@ -58,7 +60,7 @@ function stubTodayApi(
         return json(status);
       }
       if (url.pathname === "/api/workstreams") {
-        return json({ workstreams: [] });
+        return json({ workstreams });
       }
       if (url.pathname === "/api/release") {
         return json({ latestVersion: null, releaseUrl: null });
@@ -286,6 +288,24 @@ test("wraps sidebar status in a pinned warning card when a problem needs attenti
   });
   const card = warnHeading.closest(".pen-card");
   expect(card?.getAttribute("data-tone")).toBe("warn");
+});
+
+test("shows only active workstreams in the sidebar card", async () => {
+  stubTodayApi(
+    { date: "2026-12-10", sessions: [], writes: [] },
+    {
+      workstreams: [
+        { name: "alpha-active", status: "active", summary: "Running now" },
+        { name: "beta-paused", status: "paused", summary: "On hold" },
+        { name: "gamma-done", status: "done", summary: "Finished" },
+      ],
+    },
+  );
+  open("/");
+
+  expect(await screen.findByText("alpha-active")).toBeTruthy();
+  expect(screen.queryByText("beta-paused")).toBeNull();
+  expect(screen.queryByText("gamma-done")).toBeNull();
 });
 
 test("links daylight slot and historical patina to Today interactions", async () => {

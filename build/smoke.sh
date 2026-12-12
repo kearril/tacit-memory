@@ -219,13 +219,14 @@ case $(cli page get smoke-check) in
     *"every kind of request"*) ;;
     *) fail "tacit page get did not return the page it wrote" ;;
 esac
-cli page update smoke-check --append --body "Checked again." > /dev/null
+echo "Checked again." | cli page update smoke-check --append > /dev/null
 cli page corroborate smoke-check --sources raw:smoke-box/claude/2026-12/s1 > /dev/null
 cli page history smoke-check > /dev/null
 cli page list --json > /dev/null
-echo "Written through standard input." | cli ws log smoke > /dev/null
-cli ws status smoke done > /dev/null
+cli ws new smoke --summary "Smoke workstream" --state "Checking release" > /dev/null
+cli ws update smoke --status done --log "Smoke finished." > /dev/null
 cli ws show smoke > /dev/null
+cli ws list > /dev/null
 cat >> "$tacit_home/memory/persona.md" << 'MD'
 
 ## Domain: release

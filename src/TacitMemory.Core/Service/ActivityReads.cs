@@ -46,6 +46,8 @@ internal sealed class ActivityReads(string memoryPath, string rawPath)
         ("page: new ", WriteOp.PageNew),
         ("page: update ", WriteOp.PageUpdate),
         ("page: supersede ", WriteOp.PageSupersede),
+        ("ws: new ", WriteOp.WorkstreamNew),
+        ("ws: update ", WriteOp.WorkstreamUpdate),
         ("ws: set ", WriteOp.WorkstreamSet),
         ("ws: log ", WriteOp.WorkstreamLog),
         ("ws: status ", WriteOp.WorkstreamStatus),
@@ -247,7 +249,7 @@ internal sealed class ActivityReads(string memoryPath, string rawPath)
         {
             WriteOp.RuleAdd => "persona.md",
             WriteOp.PageNew or WriteOp.PageUpdate or WriteOp.PageSupersede when target is not null => $"pages/{target}.md",
-            WriteOp.WorkstreamSet or WriteOp.WorkstreamLog or WriteOp.WorkstreamStatus when target is not null => $"workstreams/{target}.md",
+            WriteOp.WorkstreamNew or WriteOp.WorkstreamUpdate or WriteOp.WorkstreamSet or WriteOp.WorkstreamLog or WriteOp.WorkstreamStatus when target is not null => $"workstreams/{target}.md",
             _ => null,
         };
         var hasFrontMatter = kind != WriteOp.RuleAdd;
@@ -387,6 +389,12 @@ internal sealed class ActivityReads(string memoryPath, string rawPath)
                 continue;
             }
 
+            if (kind == WriteOp.WorkstreamUpdate && IsBullet(trimmed) && HasLogDatePrefix(trimmed[2..].TrimStart()))
+            {
+                bulletLine ??= CleanExcerpt(trimmed, stripLogPrefix: true);
+                continue;
+            }
+
             if (kind is WriteOp.PageNew or WriteOp.PageUpdate or WriteOp.PageSupersede
                 && IsBullet(trimmed) && trimmed[2..].TrimStart().StartsWith("raw:", StringComparison.Ordinal))
                 continue;
@@ -397,6 +405,8 @@ internal sealed class ActivityReads(string memoryPath, string rawPath)
         var chosen = kind switch
         {
             WriteOp.RuleAdd => bulletLine ?? bodyLine,
+            WriteOp.WorkstreamNew => CleanScalar(addedSummary) ?? bodyLine ?? CleanExcerpt(headingLine, stripLogPrefix: false),
+            WriteOp.WorkstreamUpdate => bulletLine ?? bodyLine ?? CleanScalar(addedSummary) ?? CleanScalar(addedStatus) ?? CleanExcerpt(headingLine, stripLogPrefix: false),
             WriteOp.WorkstreamLog => bulletLine ?? bodyLine,
             WriteOp.WorkstreamStatus => CleanScalar(addedSummary) ?? CleanScalar(addedStatus),
             WriteOp.WorkstreamSet => bodyLine ?? CleanScalar(addedSummary) ?? CleanExcerpt(headingLine, stripLogPrefix: false),
@@ -470,10 +480,13 @@ internal sealed class ActivityReads(string memoryPath, string rawPath)
         return text.Length == 0 ? null : text;
     }
 
+    private static bool HasLogDatePrefix(string text) =>
+        text.Length >= 10 && DateOnly.TryParseExact(text.AsSpan(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+
     // Strips leading "YYYY-MM-DD (machine): " or "YYYY-MM-DD: " from ws-log entries so the card shows the note itself.
     private static string StripWorkstreamLogPrefix(string text)
     {
-        if (text.Length < 10 || !DateOnly.TryParseExact(text.AsSpan(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+        if (!HasLogDatePrefix(text))
             return text;
         var rest = text.AsSpan(10).TrimStart();
         if (rest.StartsWith("("))

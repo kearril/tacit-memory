@@ -35,11 +35,9 @@ internal sealed record PageBody(
 
 internal sealed record CorroborateBody(IReadOnlyList<string>? Sources = null, bool ConfirmNoSecret = false);
 
-internal sealed record SectionBody(string Section, string Body, string? Summary = null, bool ConfirmNoSecret = false);
-
-internal sealed record LogBody(string Body, bool ConfirmNoSecret = false);
-
-internal sealed record StatusBody(string Status, string? Summary = null);
+internal sealed record WorkstreamBody(
+    string? Name = null, string? Status = null, string? Summary = null, string? Background = null, string? Conventions = null,
+    string? State = null, string? Log = null, bool ConfirmNoSecret = false);
 
 internal sealed record SyncBody(SyncTarget Repo = SyncTarget.All);
 
@@ -246,25 +244,24 @@ internal static class TacitApi
             Reply(reads.PersonaDomain(domain, client) ?? throw NotFound($"There is no domain {domain} in persona.md.")))
             .Produces<DomainRules>().Errors(StatusCodes.Status404NotFound);
 
-        api.MapGet("/workstreams", (string? status) => Reply(new WorkstreamsReply(reads.Workstreams(status))))
+        api.MapGet("/workstreams", () => Reply(new WorkstreamsReply(reads.Workstreams())))
             .Produces<WorkstreamsReply>().Errors();
+        api.MapPost("/workstreams", async Task<IResult> (HttpContext context) =>
+        {
+            var body = await Body<WorkstreamBody>(context);
+            return Written(await writes.NewWorkstreamAsync(
+                new WorkstreamInput(body.Name ?? "", Summary: body.Summary, Background: body.Background, Conventions: body.Conventions, State: body.State, ConfirmNoSecret: body.ConfirmNoSecret),
+                context.RequestAborted));
+        }).Accepts<WorkstreamBody>("application/json").Writes(service);
         api.MapGet("/workstreams/{name}", (string name) => Reply(reads.Workstream(name) ?? throw NotFound($"There is no workstream {name}.")))
             .Produces<WorkstreamDocument>().Errors(StatusCodes.Status404NotFound);
-        api.MapPut("/workstreams/{name}/section", async (string name, HttpContext context) =>
+        api.MapPut("/workstreams/{name}", async (string name, HttpContext context) =>
         {
-            var body = await Body<SectionBody>(context);
-            return Written(await writes.SetWorkstreamAsync(name, body.Section, body.Body, body.Summary, body.ConfirmNoSecret, context.RequestAborted));
-        }).Accepts<SectionBody>("application/json").Writes(service);
-        api.MapPost("/workstreams/{name}/log", async (string name, HttpContext context) =>
-        {
-            var body = await Body<LogBody>(context);
-            return Written(await writes.LogWorkstreamAsync(name, body.Body, body.ConfirmNoSecret, context.RequestAborted));
-        }).Accepts<LogBody>("application/json").Writes(service);
-        api.MapPut("/workstreams/{name}/status", async (string name, HttpContext context) =>
-        {
-            var body = await Body<StatusBody>(context);
-            return Written(await writes.SetWorkstreamStatusAsync(name, body.Status, body.Summary, context.RequestAborted));
-        }).Accepts<StatusBody>("application/json").Writes(service);
+            var body = await Body<WorkstreamBody>(context);
+            return Written(await writes.UpdateWorkstreamAsync(
+                new WorkstreamInput(name, body.Status, body.Summary, body.Background, body.Conventions, body.State, body.Log, body.ConfirmNoSecret),
+                context.RequestAborted));
+        }).Accepts<WorkstreamBody>("application/json").Writes(service);
 
         api.MapGet("/pages", (string? tag, string? type, bool? deprecated) => Reply(new PagesReply(reads.Pages(tag, type, deprecated ?? false))))
             .Produces<PagesReply>().Errors();

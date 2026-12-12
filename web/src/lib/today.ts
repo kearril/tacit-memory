@@ -172,8 +172,10 @@ export interface Chapter {
 }
 
 const EXCERPT_PRIORITY: Record<string, number> = {
+  "ws-update": 5,
   "ws-log": 5,
   "rule-add": 5,
+  "ws-new": 4,
   "page-new": 4,
   "page-supersede": 4,
   "page-update": 4,
@@ -328,7 +330,7 @@ export function buildChapters(
     .sort((a, b) => b.end.getTime() - a.end.getTime());
 }
 
-const WORKSTREAM_WRITES = new Set(["ws-set", "ws-log", "ws-status"]);
+const WORKSTREAM_WRITES = new Set(["ws-new", "ws-update", "ws-set", "ws-log", "ws-status"]);
 
 /** What the summary under the heading counts: things written down and workstreams that moved. */
 export interface Summary {

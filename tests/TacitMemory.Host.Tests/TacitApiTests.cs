@@ -154,9 +154,15 @@ public sealed class TacitApiTests : TacitApiTestBase
             using var response = await _local.GetAsync(Url(path));
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         }
-        foreach (var path in new[] { "/api/rules", "/api/candidates/approve", "/api/candidates/reject" })
+        foreach (var path in new[] { "/api/rules", "/api/candidates/approve", "/api/candidates/reject", "/api/workstreams/app/log" })
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, Url(path)) { Content = Json(new { }) };
+            using var response = await _local.SendAsync(request);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+        foreach (var path in new[] { "/api/workstreams/app/section", "/api/workstreams/app/status" })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put, Url(path)) { Content = Json(new { }) };
             using var response = await _local.SendAsync(request);
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         }
@@ -190,14 +196,22 @@ public sealed class TacitApiTests : TacitApiTestBase
     }
 
     [Fact]
-    public async Task Workstreams_are_logged_shown_and_closed()
+    public async Task Workstreams_are_created_updated_listed_and_refused_when_invalid()
     {
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/workstreams/app/log", new { body = "done X" })).Status);
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Put, "/api/workstreams/app/status", new { status = "done" })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/workstreams", new { name = "done-ws", summary = "Done one" })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Put, "/api/workstreams/done-ws", new { status = "done", log = "Finished." })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/workstreams", new { name = "paused-ws", summary = "Paused one" })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Put, "/api/workstreams/paused-ws", new { status = "paused" })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/api/workstreams", new { name = "active-ws", summary = "Active one", state = "In flight." })).Status);
 
-        Assert.Contains("(workstation): done X", (await GetAsync("/api/workstreams/app"))["text"]!.GetValue<string>(), StringComparison.Ordinal);
-        Assert.Equal("done", (await GetAsync("/api/workstreams?status=done"))["workstreams"]![0]!["status"]!.GetValue<string>());
-        Assert.Empty((await GetAsync("/api/workstreams?status=active"))["workstreams"]!.AsArray());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SendAsync(HttpMethod.Post, "/api/workstreams", new { name = "active-ws", summary = "Dup" })).Status);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SendAsync(HttpMethod.Put, "/api/workstreams/missing", new { log = "Hi" })).Status);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SendAsync(HttpMethod.Put, "/api/workstreams/active-ws", new { })).Status);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SendAsync(HttpMethod.Put, "/api/workstreams/active-ws", new { status = "bogus" })).Status);
+
+        Assert.Contains("(workstation): Finished.", (await GetAsync("/api/workstreams/done-ws"))["text"]!.GetValue<string>(), StringComparison.Ordinal);
+        var list = (await GetAsync("/api/workstreams"))["workstreams"]!.AsArray();
+        Assert.Equal(["active-ws", "paused-ws", "done-ws"], list.Select(item => item!["name"]!.GetValue<string>()));
     }
 
     [Fact]
@@ -454,7 +468,7 @@ public sealed class TacitApiTests : TacitApiTestBase
     public async Task A_body_without_a_required_field_is_a_bad_request()
     {
         Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(HttpMethod.Post, "/api/search", new { })).Status);
-        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(HttpMethod.Post, "/api/workstreams/app/log", new { })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(HttpMethod.Put, "/api/settings", new { })).Status);
     }
 
     [Fact]
@@ -554,7 +568,7 @@ public sealed class UnconfiguredModelsTests : TacitApiTestBase
         {
             await SendAsync(HttpMethod.Post, "/api/search", new { query = "anything" }),
             await SendAsync(HttpMethod.Post, "/api/pages", new { slug = "cache", type = "decision", title = "Cache", body = "Use Valkey.", force = true }),
-            await SendAsync(HttpMethod.Post, "/api/workstreams/app/log", new { body = "Shipped." }),
+            await SendAsync(HttpMethod.Post, "/api/workstreams", new { name = "app", summary = "Shipped." }),
         };
 
         foreach (var (status, body) in refused)

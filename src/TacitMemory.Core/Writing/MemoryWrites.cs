@@ -39,6 +39,16 @@ internal sealed record PageInput(
     bool Force = false,
     bool ConfirmNoSecret = false);
 
+internal sealed record WorkstreamInput(
+    string Name,
+    string? Status = null,
+    string? Summary = null,
+    string? Background = null,
+    string? Conventions = null,
+    string? State = null,
+    string? Log = null,
+    bool ConfirmNoSecret = false);
+
 /// <summary>
 /// One write as the main session asked it. Writes are recorded so that, when a pull conflicts with commits not yet
 /// pushed, the commits can be dropped and the writes done again on top of the remote.
@@ -48,6 +58,7 @@ internal sealed record WriteOp(
     PageInput? Page = null,
     string? OldSlug = null,
     IReadOnlyList<string>? Sources = null,
+    WorkstreamInput? Workstream = null,
     string? Name = null,
     string? Section = null,
     string? Content = null,
@@ -64,11 +75,13 @@ internal sealed record WriteOp(
     public const string PageUpdate = "page-update";
     public const string PageCorroborate = "page-corroborate";
     public const string PageSupersede = "page-supersede";
+    public const string WorkstreamNew = "ws-new";
+    public const string WorkstreamUpdate = "ws-update";
+
+    // Retired write kinds kept for replaying/skipping old journal entries and rendering historical activity commits.
     public const string WorkstreamSet = "ws-set";
     public const string WorkstreamLog = "ws-log";
     public const string WorkstreamStatus = "ws-status";
-
-    // Retired write kinds kept for skipping old journal entries on replay and rendering historical activity commits.
     public const string RuleAdd = "rule-add";
     public const string ReviewApprove = "review-approve";
     public const string ReviewReject = "review-reject";
@@ -112,16 +125,13 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
     public Task<WriteResult> SupersedePageAsync(PageInput input, string oldSlug, CancellationToken cancellationToken) =>
         RunAsync(new WriteOp(WriteOp.PageSupersede, Page: input, OldSlug: oldSlug), cancellationToken);
 
-    /// <summary>Replaces one section of a workstream, creating the workstream from the template when it does not exist.</summary>
-    public Task<WriteResult> SetWorkstreamAsync(string name, string section, string content, string? summary, bool confirmNoSecret, CancellationToken cancellationToken) =>
-        RunAsync(new WriteOp(WriteOp.WorkstreamSet, Name: name, Section: section, Content: content, Summary: summary, ConfirmNoSecret: confirmNoSecret), cancellationToken);
+    /// <summary>Creates a new active workstream from the template, filling any provided sections in one commit.</summary>
+    public Task<WriteResult> NewWorkstreamAsync(WorkstreamInput input, CancellationToken cancellationToken) =>
+        RunAsync(new WriteOp(WriteOp.WorkstreamNew, Workstream: input), cancellationToken);
 
-    /// <summary>Appends handoff lines to the Log of a workstream, dated and signed by this machine, keeping the latest ten.</summary>
-    public Task<WriteResult> LogWorkstreamAsync(string name, string content, bool confirmNoSecret, CancellationToken cancellationToken) =>
-        RunAsync(new WriteOp(WriteOp.WorkstreamLog, Name: name, Content: content, ConfirmNoSecret: confirmNoSecret), cancellationToken);
-
-    public Task<WriteResult> SetWorkstreamStatusAsync(string name, string status, string? summary, CancellationToken cancellationToken) =>
-        RunAsync(new WriteOp(WriteOp.WorkstreamStatus, Name: name, Status: status, Summary: summary), cancellationToken);
+    /// <summary>Updates an existing workstream's status, summary, sections, and/or rolling log in one commit.</summary>
+    public Task<WriteResult> UpdateWorkstreamAsync(WorkstreamInput input, CancellationToken cancellationToken) =>
+        RunAsync(new WriteOp(WriteOp.WorkstreamUpdate, Workstream: input), cancellationToken);
 
     /// <summary>
     /// Does a recorded write again after its commit was dropped, without the gatekeeper (it passed it once) but with the
@@ -187,9 +197,11 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         WriteOp.PageUpdate when op.Page is { } page => DoUpdatePageAsync(page, cancellationToken),
         WriteOp.PageCorroborate when op.Page is { } page => DoCorroboratePageAsync(page.Slug, op.Sources ?? [], op.ConfirmNoSecret, cancellationToken),
         WriteOp.PageSupersede when op.Page is { } page && op.OldSlug is { } old => DoSupersedePageAsync(page, old, cancellationToken),
-        WriteOp.WorkstreamSet when op.Name is not null => DoSetWorkstreamAsync(op, cancellationToken),
-        WriteOp.WorkstreamLog when op.Name is not null => DoLogWorkstreamAsync(op, cancellationToken),
-        WriteOp.WorkstreamStatus when op.Name is not null => DoSetWorkstreamStatusAsync(op, cancellationToken),
+        WriteOp.WorkstreamNew when op.Workstream is { } ws => DoNewWorkstreamAsync(ws, cancellationToken),
+        WriteOp.WorkstreamUpdate when op.Workstream is { } ws => DoUpdateWorkstreamAsync(ws, op.Date ?? Today, cancellationToken),
+        WriteOp.WorkstreamSet when op.Name is not null => DoLegacySetWorkstreamAsync(op, cancellationToken),
+        WriteOp.WorkstreamLog when op.Name is not null => DoLegacyLogWorkstreamAsync(op, cancellationToken),
+        WriteOp.WorkstreamStatus when op.Name is not null => DoLegacyWorkstreamStatusAsync(op, cancellationToken),
         _ => Task.FromResult(WriteResult.Refuse($"Not a write: {op.Kind}.")),
     };
 
@@ -321,30 +333,102 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         return WriteResult.Done($"Page {input.Slug} supersedes {oldSlug}, which is now deprecated.{note}");
     }
 
-    private Task<WriteResult> DoSetWorkstreamAsync(WriteOp op, CancellationToken cancellationToken)
+    private async Task<WriteResult> DoNewWorkstreamAsync(WorkstreamInput input, CancellationToken cancellationToken)
+    {
+        if (!Markdown.IsSlug(input.Name))
+            return WriteResult.Refuse($"\"{input.Name}\" is not a workstream name: use a-z, 0-9 and '-'.");
+        if (File.Exists(WorkstreamPath(input.Name)))
+            return WriteResult.Refuse($"Workstream {input.Name} exists. Use ws update instead.");
+        if (string.IsNullOrWhiteSpace(input.Summary))
+            return WriteResult.Refuse("A new workstream needs a summary.");
+        if (IsMultiline(input.Summary))
+            return WriteResult.Refuse("A summary is one line.");
+        if (Secrets(input) is { } secret)
+            return secret;
+
+        var body = MarkdownEdit.Body(WorkstreamEdit.Skeleton());
+        if (input.Background is not null)
+            body = MarkdownEdit.SetSection(body, WorkstreamEdit.BackgroundSection, input.Background);
+        if (input.Conventions is not null)
+            body = MarkdownEdit.SetSection(body, WorkstreamEdit.ConventionsSection, input.Conventions);
+        if (input.State is not null)
+            body = MarkdownEdit.SetSection(body, WorkstreamEdit.StateSection, input.State);
+
+        var text = WorkstreamEdit.Compose("active", input.Summary.Trim(), body);
+        var note = await WriteAsync([(WorkstreamPath(input.Name), text)], $"ws: new {input.Name}", cancellationToken);
+        return WriteResult.Done($"Created workstream {input.Name}.{note}");
+    }
+
+    private async Task<WriteResult> DoUpdateWorkstreamAsync(WorkstreamInput input, DateOnly day, CancellationToken cancellationToken)
+    {
+        if (!Markdown.IsSlug(input.Name))
+            return WriteResult.Refuse($"\"{input.Name}\" is not a workstream name: use a-z, 0-9 and '-'.");
+        if (input.Status is null && input.Summary is null && input.Background is null && input.Conventions is null && input.State is null && input.Log is null)
+            return WriteResult.Refuse("Nothing to update: pass at least one of status, summary, background, conventions, state or log.");
+        if (input.Status is not null && !WorkstreamText.Statuses.Contains(input.Status))
+            return WriteResult.Refuse($"Status must be one of {string.Join(", ", WorkstreamText.Statuses)}.");
+        if (input.Summary is not null)
+        {
+            if (IsMultiline(input.Summary))
+                return WriteResult.Refuse("A summary is one line.");
+            if (string.IsNullOrWhiteSpace(input.Summary))
+                return WriteResult.Refuse("A summary cannot be empty.");
+        }
+        if (input.Log is not null && string.IsNullOrWhiteSpace(input.Log))
+            return WriteResult.Refuse("A log entry cannot be empty.");
+
+        var path = WorkstreamPath(input.Name);
+        if (!File.Exists(path))
+            return WriteResult.Refuse($"Workstream {input.Name} does not exist. Use ws new to create it.");
+        if (Secrets(input) is { } secret)
+            return secret;
+        if (Read(path) is not { } text)
+            return Unreadable($"workstreams/{input.Name}.md");
+        var workstream = WorkstreamText.Parse(text);
+        if (Broken(workstream.Problems, $"workstreams/{input.Name}.md") is { } broken)
+            return broken;
+
+        var body = MarkdownEdit.Body(text);
+        if (input.Background is not null)
+            body = MarkdownEdit.SetSection(body, WorkstreamEdit.BackgroundSection, input.Background);
+        if (input.Conventions is not null)
+            body = MarkdownEdit.SetSection(body, WorkstreamEdit.ConventionsSection, input.Conventions);
+        if (input.State is not null)
+            body = MarkdownEdit.SetSection(body, WorkstreamEdit.StateSection, input.State);
+        if (input.Log is not null)
+            body = WorkstreamEdit.AppendLog(body, input.Log, day, machine);
+
+        var lines = Markdown.Lines(text);
+        var summary = input.Summary?.Trim() ?? Markdown.ReadFrontMatter(lines).Scalar("summary")?.Trim();
+        var status = input.Status ?? workstream.Status ?? "active";
+        var note = await WriteAsync([(path, WorkstreamEdit.Compose(status, summary, body))], $"ws: update {input.Name}", cancellationToken);
+        return WriteResult.Done($"Updated workstream {input.Name}.{note}");
+    }
+
+    private Task<WriteResult> DoLegacySetWorkstreamAsync(WriteOp op, CancellationToken cancellationToken)
     {
         var section = op.Section ?? "";
         var content = op.Content ?? "";
         return Heading(section) is { } refused
             ? Task.FromResult(refused)
-            : EditWorkstreamAsync(op.Name!, op.ConfirmNoSecret ? null : section + "\n" + content + "\n" + op.Summary, $"ws: set {op.Name} {section.Trim()}",
+            : EditLegacyWorkstreamAsync(op.Name!, op.ConfirmNoSecret ? null : section + "\n" + content + "\n" + op.Summary, $"ws: set {op.Name} {section.Trim()}",
                 body => MarkdownEdit.SetSection(body, section.Trim(), content), op.Summary, null, cancellationToken);
     }
 
-    private Task<WriteResult> DoLogWorkstreamAsync(WriteOp op, CancellationToken cancellationToken) =>
-        EditWorkstreamAsync(op.Name!, op.ConfirmNoSecret ? null : op.Content, $"ws: log {op.Name}",
+    private Task<WriteResult> DoLegacyLogWorkstreamAsync(WriteOp op, CancellationToken cancellationToken) =>
+        EditLegacyWorkstreamAsync(op.Name!, op.ConfirmNoSecret ? null : op.Content, $"ws: log {op.Name}",
             body => WorkstreamEdit.AppendLog(body, op.Content ?? "", op.Date ?? Today, machine), null, null, cancellationToken);
 
-    private Task<WriteResult> DoSetWorkstreamStatusAsync(WriteOp op, CancellationToken cancellationToken) =>
+    private Task<WriteResult> DoLegacyWorkstreamStatusAsync(WriteOp op, CancellationToken cancellationToken) =>
         op.Status is { } status && WorkstreamText.Statuses.Contains(status)
-            ? EditWorkstreamAsync(op.Name!, op.Summary, $"ws: status {op.Name} {status}", body => body, op.Summary, status, cancellationToken)
+            ? EditLegacyWorkstreamAsync(op.Name!, op.Summary, $"ws: status {op.Name} {status}", body => body, op.Summary, status, cancellationToken)
             : Task.FromResult(WriteResult.Refuse($"Status must be one of {string.Join(", ", WorkstreamText.Statuses)}."));
 
-    private async Task<WriteResult> EditWorkstreamAsync(
+    private async Task<WriteResult> EditLegacyWorkstreamAsync(
         string name, string? checkedText, string message, Func<List<string>, List<string>> edit, string? newSummary, string? status,
         CancellationToken cancellationToken)
     {
-        if (newSummary?.Contains('\n') == true)
+        if (newSummary is not null && IsMultiline(newSummary))
             return WriteResult.Refuse("A summary is one line.");
         if (!Markdown.IsSlug(name))
             return WriteResult.Refuse($"\"{name}\" is not a workstream name: use a-z, 0-9 and '-'.");
@@ -363,6 +447,19 @@ internal sealed class MemoryWrites(string memoryPath, string machine, TimeProvid
         var note = await WriteAsync([(path, WorkstreamEdit.Compose(status ?? workstream.Status ?? "active", summary, body))], message, cancellationToken);
         return WriteResult.Done($"Updated workstream {name}.{note}");
     }
+
+    private static bool IsMultiline(string value) => value.Contains('\n') || value.Contains('\r');
+
+    private static WriteResult? Secrets(WorkstreamInput input) =>
+        input.ConfirmNoSecret
+            ? null
+            : Secrets([
+                new WrittenText("summary", input.Summary ?? ""),
+                new WrittenText("background", input.Background ?? ""),
+                new WrittenText("conventions", input.Conventions ?? ""),
+                new WrittenText("state", input.State ?? ""),
+                new WrittenText("log", input.Log ?? ""),
+            ]);
 
     private static WriteResult? Stopped(GateResult gate) => gate.Verdict switch
     {

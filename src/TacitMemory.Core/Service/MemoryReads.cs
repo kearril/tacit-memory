@@ -60,7 +60,7 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
         return history.Trim().Length == 0 ? null : history;
     }
 
-    public IReadOnlyList<WorkstreamItem> Workstreams(string? status)
+    public IReadOnlyList<WorkstreamItem> Workstreams()
     {
         var folder = Path.Combine(memoryPath, "workstreams");
         if (!Directory.Exists(folder))
@@ -70,10 +70,18 @@ internal sealed partial class MemoryReads(string memoryPath, string rawPath, str
             .Where(file => Markdown.IsSlug(file.Name))
             .SelectMany(file => file.Text is { } text ? [(file.Name, Workstream: WorkstreamText.Parse(text))] : Array.Empty<(string Name, WorkstreamText Workstream)>())
             .Select(file => new WorkstreamItem(file.Name, file.Workstream.Status ?? "active", file.Workstream.Summary))
-            .Where(item => status is null || item.Status == status)
-            .OrderBy(item => item.Name, StringComparer.Ordinal)
+            .OrderBy(item => StatusOrder(item.Status))
+            .ThenBy(item => item.Name, StringComparer.Ordinal)
             .ToList();
     }
+
+    private static int StatusOrder(string status) => status switch
+    {
+        "active" => 0,
+        "paused" => 1,
+        "done" => 2,
+        _ => 3,
+    };
 
     public WorkstreamDocument? Workstream(string name) =>
         Markdown.IsSlug(name) && Load(Path.Combine(memoryPath, "workstreams", name + ".md")) is { } text ? new WorkstreamDocument(name, text) : null;

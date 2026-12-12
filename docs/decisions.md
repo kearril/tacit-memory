@@ -18,7 +18,7 @@
 - **弃选**：按专题分目录存放 Pages；维护 `aliases` 或从正文推导废弃状态。
 
 ## 4. Persona 极简化：直接编辑 `persona.md` 与单层 `tacit persona <domain>`
-- **决定**：取消条目短码与字数/条数硬限制，保留 `{machine,client|client}` 复合过滤；退役 `candidates.md` 两阶段审批流与 Persona 规则查重；CLI 仅保留按需过滤单个领域的只读命令 `tacit persona <domain> [--client <name>]`，`persona.md` 的增删改交由 Agent 在用户同意后使用原生文件工具直接编辑（由 `tacit guide` 离线输出本机绝对路径与格式规范，配合 `tacit check` 校验与文件监听 5 秒静默自动热刷新托管区块与提交）。
+- **决定**：取消条目短码与字数/条数硬限制，保留 `{machine,client|client}` 复合过滤；退役 `candidates.md` 两阶段审批流与 Persona 规则查重；CLI 仅保留按需过滤单个领域的只读命令 `tacit persona <domain> [--client <name>]`，`persona.md` 的增删改交由 Agent 在用户同意后使用原生文件工具直接编辑（由 `tacit guide` 离线输出本机 `memory/` 根目录绝对路径与格式规范，配合 `tacit check` 校验与文件监听 5 秒静默自动热刷新托管区块与提交）。
 - **理由**：全局四节常驻上下文、Domain 条目精简，服务端规则查重与异步候选队列弊大于利且显著增加 Agent 判断心智；单层只读命令避免暗示写入子命令，原生文件编辑叠加现有文件监听即可闭环。
 - **弃选**：继续维护 `candidates.md` 审批流与 `tacit review`；为 Persona 设计结构化 CLI 增删改子命令；在托管区块内直接塞入本地文件路径。
 

@@ -28,6 +28,9 @@ export function useHistory(today: string) {
 export function useActiveWorkstreams() {
   return useQuery({
     queryKey: ["workstreams", "active"],
-    queryFn: () => call(api.GET("/api/workstreams", { params: { query: { status: "active" } } })),
+    queryFn: async () => {
+      const reply = await call(api.GET("/api/workstreams"));
+      return { workstreams: reply.workstreams.filter((workstream) => workstream.status === "active") };
+    },
   });
 }

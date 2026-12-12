@@ -173,12 +173,14 @@ describe("summarize", () => {
       writes: [
         { at: at(10), kind: "ws-log", target: "my-app", title: null, excerpt: "Shipped patch." },
         { at: at(11), kind: "ws-status", target: "my-app", title: null, excerpt: "paused" },
+        { at: at(11.5), kind: "ws-new", target: "db-mig", title: null, excerpt: "Start migration." },
+        { at: at(11.75), kind: "ws-update", target: "db-mig", title: null, excerpt: "Ready." },
         { at: at(12), kind: "page-new", target: "db-upgrade", title: "DB upgrade", excerpt: "Plan." },
         { at: at(13), kind: "rule-add", target: null, title: null, excerpt: "Prefer small diffs." },
       ],
     });
 
-    expect(summary).toEqual({ sessions: 2, writes: 4, workstreams: ["my-app"] });
+    expect(summary).toEqual({ sessions: 2, writes: 6, workstreams: ["my-app", "db-mig"] });
   });
 });
 

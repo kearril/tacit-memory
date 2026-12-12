@@ -168,13 +168,13 @@ export function fakeMemory(): FakeMemory {
         })),
       });
     }
-    const ws = /^\/api\/workstreams\/([^/]+)(\/status)?$/.exec(path);
+    const ws = /^\/api\/workstreams\/([^/]+)$/.exec(path);
     if (ws?.[1] !== undefined) {
       const text = memory.workstreams.get(ws[1]);
       if (text === undefined) {
         return json(404, { error: "MemoryNotFound", message: `There is no workstream ${ws[1]}.` });
       }
-      if (method === "PUT" && ws[2]) {
+      if (method === "PUT") {
         memory.workstreams.set(ws[1], text.replace(/status: \w+/, `status: ${(body as { status: string }).status}`));
         return json(200, { status: "written", message: "Written.", similar: [] });
       }

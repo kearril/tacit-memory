@@ -166,7 +166,7 @@ export interface LogEntry {
   readonly text: string;
 }
 
-/** A workstream's `## Log`, newest first; a line not written by `tacit ws log` keeps its whole text. */
+/** A workstream's `## Log`, newest first; a line not written by `tacit ws update --log` keeps its whole text. */
 function parseLog(body: string): LogEntry[] {
   return listItems(body)
     .map((item) => {
