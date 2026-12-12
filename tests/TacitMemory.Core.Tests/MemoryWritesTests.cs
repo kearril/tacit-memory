@@ -331,6 +331,23 @@ public sealed class MemoryWritesTests : IDisposable
     }
 
     [Fact]
+    public async Task Workstream_blank_section_clears_idempotently_without_extra_blank_lines()
+    {
+        await Writes.NewWorkstreamAsync(new WorkstreamInput("my-app", Summary: "Demo", Background: "", State: "Running."), CancellationToken.None);
+        Assert.DoesNotContain("## Background\n\n\n## Conventions", File("workstreams/my-app.md"), StringComparison.Ordinal);
+
+        await Writes.UpdateWorkstreamAsync(new WorkstreamInput("my-app", State: ""), CancellationToken.None);
+        var afterFirstClear = File("workstreams/my-app.md");
+        Assert.DoesNotContain("## State\n\n\n## Log", afterFirstClear, StringComparison.Ordinal);
+        var commits = Commits();
+
+        var secondClear = await Writes.UpdateWorkstreamAsync(new WorkstreamInput("my-app", State: "   "), CancellationToken.None);
+        Assert.Equal(WriteStatus.Written, secondClear.Status);
+        Assert.Equal(afterFirstClear, File("workstreams/my-app.md"));
+        Assert.Equal(commits, Commits());
+    }
+
+    [Fact]
     public async Task Supersede_needs_the_old_page_and_changes_both_in_one_commit()
     {
         var missing = await Writes.SupersedePageAsync(new PageInput("new-dec", "Valkey", "decision", "Use Valkey."), "missing-slug", CancellationToken.None);
